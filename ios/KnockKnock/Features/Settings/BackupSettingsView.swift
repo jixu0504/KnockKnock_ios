@@ -173,7 +173,7 @@ struct BackupSettingsView: View {
             switch pending {
             case .fullBackup(_, let inspection):
                 title = "恢复完整备份？"
-                message = "将用所选备份覆盖当前全部数据（角色/会话/聊天/记忆/设置等）。\n\n文件自检：SQLite 头 \(inspection.headerValid ? "有效" : "无效") · integrity_check = \(inspection.integrityResult) · \(inspection.countsText)\n\n恢复写入 .restore-pending，需重启 App 后才会换入；暂存本身不修改当前数据，可随时撤销。"
+                message = "将用所选备份覆盖当前全部数据（角色/会话/聊天/记忆/设置等）。\n\n文件校验：\(inspection.headerValid ? "通过" : "未通过") · \(inspection.countsText)\n\n恢复会在重启 App 后换入；暂存本身不修改当前数据，可随时撤销。"
                 confirmTitle = "暂存并重启后恢复"
             case .roleCard(_, let preview):
                 title = "导入角色卡？"
@@ -273,7 +273,7 @@ struct BackupSettingsView: View {
             KnockPanel {
                 VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
                     KnockText(
-                        "导出当前数据库快照（导出前自动 WAL checkpoint，并做 SQLite 头 / integrity_check / 表计数自检）。",
+                        "把当前全部数据打包成一份备份文件，导出前会做完整性校验。",
                         role: .caption,
                         color: KnockTokens.textSecondary,
                         lineSpacing: 2
@@ -312,7 +312,7 @@ struct BackupSettingsView: View {
                         resultBlock(title: "最近导出", lines: [
                             "文件：\(URL(fileURLWithPath: info.path).lastPathComponent)",
                             "大小：\(info.sizeText) · SHA-256：\(info.sha256.prefix(24))…",
-                            "自检：SQLite 头 \(info.inspection.headerValid ? "有效" : "无效") · integrity=\(info.inspection.integrityResult) · 表 \(info.inspection.tableCount)",
+                            "校验：\(info.inspection.headerValid ? "文件完整" : "文件异常") · 共 \(info.inspection.tableCount) 项数据",
                             info.inspection.countsText,
                         ])
                     }
@@ -320,7 +320,7 @@ struct BackupSettingsView: View {
                     if let staged = stagedRestore {
                         resultBlock(title: "待恢复（重启后生效）", kind: .info, lines: [
                             "文件：\(URL(fileURLWithPath: staged.pendingPath).lastPathComponent)",
-                            "自检：SQLite 头 \(staged.inspection.headerValid ? "有效" : "无效") · integrity=\(staged.inspection.integrityResult)",
+                            "校验：\(staged.inspection.headerValid ? "文件完整" : "文件异常")",
                             staged.inspection.countsText,
                             "换入前现网计数：\(staged.currentCounts.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " · "))",
                         ])
@@ -363,7 +363,7 @@ struct BackupSettingsView: View {
     // MARK: 恢复后自检
 
     private var restoreCheckSection: some View {
-        SettingsKnockGroup("恢复后自检", systemImage: "checkmark.shield") {
+        SettingsKnockGroup("恢复结果", systemImage: "checkmark.shield") {
             KnockPanel {
                 VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
                     if let report = lastRestoreReport {
@@ -372,22 +372,22 @@ struct BackupSettingsView: View {
                             title: report.passed ? "上次恢复：自检通过" : "上次恢复：自检未通过",
                             detail: report.summary
                         )
-                        resultBlock(title: "自检明细", lines: [
-                            "integrity_check = \(report.integrityResult)",
+                        resultBlock(title: "核对明细", lines: [
+                            "数据一致性：\(report.integrityResult == "ok" ? "正常" : report.integrityResult)",
                             "期望：\(report.expectedCounts.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " · "))",
                             "实际：\(report.actualCounts.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " · "))",
                             "差异：\(report.mismatchesText)",
                         ])
                     } else if bridge.hasPendingRestore {
                         KnockText(
-                            "已暂存待恢复文件。重启 App 后自动换入并执行自检（比对暂存时期望表计数 vs 现网计数）。",
+                            "备份已准备好。重启 App 后会自动换入并核对数据条数。",
                             role: .caption,
                             color: KnockTokens.textSecondary,
                             lineSpacing: 2
                         )
                     } else {
                         KnockText(
-                            "暂无恢复记录。导入备份并重启后，这里会显示恢复后自检结果（integrity_check + 表计数比对）。",
+                            "暂无恢复记录。导入备份并重启后，这里会显示恢复结果。",
                             role: .caption,
                             color: KnockTokens.textSecondary,
                             lineSpacing: 2
@@ -542,7 +542,7 @@ struct BackupSettingsView: View {
     // MARK: 自动化自检
 
     private var automationCard: some View {
-        SettingsKnockGroup("备份自检矩阵（--backup-selftest）", systemImage: "checklist") {
+        SettingsKnockGroup("备份自检结果", systemImage: "checklist") {
             KnockPanel {
                 VStack(alignment: .leading, spacing: KnockTokens.spacingXS) {
                     if automation.lines.isEmpty {
@@ -711,7 +711,7 @@ struct BackupSettingsView: View {
                 return
             }
             guard inspection.integrityResult.lowercased() == "ok" else {
-                errorText = "备份文件自检未通过：integrity_check = \(inspection.integrityResult)\n文件可能已损坏，已拒绝恢复（当前数据未受影响）。"
+                errorText = "备份文件校验未通过，可能已损坏，已拒绝恢复（当前数据未受影响）。"
                 return
             }
             pendingImport = .fullBackup(path: localURL.path, inspection: inspection)

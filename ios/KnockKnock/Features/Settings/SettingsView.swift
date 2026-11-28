@@ -25,9 +25,6 @@ struct SettingsView: View {
     @EnvironmentObject private var router: AppRouter
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.openURL) private var openURL
 
@@ -37,6 +34,9 @@ struct SettingsView: View {
     /// 记忆设置（settings 键：`memory_v2_enabled` / `private_recall_relationship_memory`）
     @State private var memoryV2Enabled = true
     @State private var relationshipMemoryRecall = true
+    /// 记忆卡片当前页签（开关 / 保留期 / 维护）
+    @State private var memoryTab: MemoryTab = .switches
+
     /// 记忆保留期（settings 键：`clean_days_memory_items`；`-1` = 永久，shared 哨兵）
     @State private var memoryRetentionDays = -1
 
@@ -49,15 +49,14 @@ struct SettingsView: View {
                     VStack(spacing: KnockTokens.spacingXL) {
                         SettingsKnockPageTitle(
                             title: "设置",
-                            subtitle: "敲敲 · 本机离线可用 · 当前\(colorScheme == .dark ? "深色" : "浅色")"
+                            subtitle: "敲敲 · 本机离线可用"
                         )
                         .padding(.horizontal, KnockTokens.spacingXS)
 
                         environmentGroup
-                        memoryGroup
-                        appearanceGroup
                         navigationGroup
                             .id(Self.routeRowsAnchor)
+                        memoryGroup
                         aboutGroup
                     }
                     .padding(.horizontal, KnockTokens.screenPadding)
@@ -66,6 +65,13 @@ struct SettingsView: View {
                 }
                 .scrollIndicators(.hidden)
                 .task {
+                    // 截图证据钩子：`--memory-tab retention|maintenance` 切到对应记忆页签
+                    if let raw = Self.launchValue(for: "--memory-tab"),
+                       let tab = MemoryTab(rawValue: raw) {
+                        try? await Task.sleep(nanoseconds: 500_000_000)
+                        memoryTab = tab
+                        SelfTestLog.add("settings memoryTab=\(tab.rawValue)")
+                    }
                     // 截图证据钩子：`--settings-route-rows` 滚动到二级路由区（含「数据与备份」行）
                     guard ProcessInfo.processInfo.arguments.contains("--settings-route-rows") else { return }
                     try? await Task.sleep(nanoseconds: 600_000_000)
@@ -171,60 +177,114 @@ struct SettingsView: View {
 
     // MARK: 记忆
 
+    /// 读取 `--flag value` 形式的启动参数（仅截图/自检钩子使用）。
+    static func launchValue(for flag: String) -> String? {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: flag), index + 1 < args.count else { return nil }
+        return args[index + 1]
+    }
+
+    private var memoryTabItems: [KnockSegmentItem<MemoryTab>] {
+        MemoryTab.allCases.map { KnockSegmentItem(value: $0, title: $0.title) }
+    }
+
     private var memoryGroup: some View {
         SettingsKnockGroup("记忆", systemImage: "brain.head.profile") {
             KnockPanel {
                 VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
-                    SettingsKnockToggleRow(
-                        title: "记忆系统",
-                        detail: "关闭后停止生成新记忆，也不再向对话注入记忆；已有记忆仍可在「记忆管理」中查看、编辑或删除。",
-                        isOn: Binding(
-                            get: { memoryV2Enabled },
-                            set: { newValue in
-                                environment.bridge.setMemoryPrivacyFlag(key: "memory_v2_enabled", value: newValue)
-                                memoryV2Enabled = environment.bridge.memoryPrivacySettings().memoryV2Enabled
-                                SelfTestLog.add("settings memory_v2_enabled=\(memoryV2Enabled)")
-                            }
-                        )
+                    // 三块记忆相关控件收进同一卡片，用页签切换，避免纵向堆叠一屏
+                    KnockSegmentedBar(
+                        items: memoryTabItems,
+                        selection: $memoryTab,
+                        height: KnockTokens.segmentedSmallHeight,
+                        showsIcons: false
                     )
+                    .accessibilityLabel("记忆设置分类")
 
                     KnockDivider()
 
-                    SettingsKnockToggleRow(
-                        title: "跨角色关系回忆",
-                        detail: "开启后，你与某个角色的关系记忆可能被其他角色的对话引用；介意角色之间串味或需要角色隔离时请关闭。",
-                        isOn: Binding(
-                            get: { relationshipMemoryRecall },
-                            set: { newValue in
-                                environment.bridge.setRelationshipMemoryRecallEnabled(newValue)
-                                relationshipMemoryRecall = environment.bridge.relationshipMemoryRecallEnabled()
-                                SelfTestLog.add("settings private_recall_relationship_memory=\(relationshipMemoryRecall)")
-                            }
+                    switch memoryTab {
+                    case .switches:
+                        memorySwitchTab
+                    case .retention:
+                        memoryRetentionBlock
+                        KnockText(
+                            "保留期按记忆写入时的设置计算，已有条目不会因切换而改写；不同记忆层级与来源仍按各自策略决定是否提前过期。",
+                            role: .caption,
+                            color: KnockTokens.textTertiary,
+                            lineSpacing: 2
                         )
-                    )
-
-                    KnockDivider()
-
-                    KnockListRow(
-                        title: "记忆维护",
-                        subtitle: "整理记忆索引与长期印象",
-                        systemImage: "sparkles"
-                    ) {
-                        router.settingsPath.append(Route.memoryList)
+                    case .maintenance:
+                        memoryMaintenanceTab
                     }
-
-                    KnockDivider()
-
-                    memoryRetentionBlock
-
-                    KnockText(
-                        "保留期按记忆写入时的设置计算，已有条目不会因切换而改写；不同记忆层级与来源仍按各自策略决定是否提前过期。",
-                        role: .caption,
-                        color: KnockTokens.textTertiary,
-                        lineSpacing: 2
-                    )
                 }
             }
+        }
+    }
+
+    /// 记忆页签：开关 / 保留期 / 维护
+    enum MemoryTab: String, CaseIterable, Hashable {
+        case switches, retention, maintenance
+
+        var title: String {
+            switch self {
+            case .switches: return "开关"
+            case .retention: return "保留期"
+            case .maintenance: return "维护"
+            }
+        }
+    }
+
+    /// 「开关」页签：记忆系统 + 跨角色关系回忆
+    private var memorySwitchTab: some View {
+        VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
+            SettingsKnockToggleRow(
+                title: "记忆系统",
+                detail: "关闭后停止生成新记忆，也不再向对话注入记忆；已有记忆仍可在「记忆管理」中查看、编辑或删除。",
+                isOn: Binding(
+                    get: { memoryV2Enabled },
+                    set: { newValue in
+                        environment.bridge.setMemoryPrivacyFlag(key: "memory_v2_enabled", value: newValue)
+                        memoryV2Enabled = environment.bridge.memoryPrivacySettings().memoryV2Enabled
+                        SelfTestLog.add("settings memory_v2_enabled=\(memoryV2Enabled)")
+                    }
+                )
+            )
+
+            KnockDivider()
+
+            SettingsKnockToggleRow(
+                title: "跨角色关系回忆",
+                detail: "开启后，你与某个角色的关系记忆可能被其他角色的对话引用；介意角色之间串味或需要角色隔离时请关闭。",
+                isOn: Binding(
+                    get: { relationshipMemoryRecall },
+                    set: { newValue in
+                        environment.bridge.setRelationshipMemoryRecallEnabled(newValue)
+                        relationshipMemoryRecall = environment.bridge.relationshipMemoryRecallEnabled()
+                        SelfTestLog.add("settings private_recall_relationship_memory=\(relationshipMemoryRecall)")
+                    }
+                )
+            )
+        }
+    }
+
+    /// 「维护」页签：记忆维护入口
+    private var memoryMaintenanceTab: some View {
+        VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
+            KnockListRow(
+                title: "记忆维护",
+                subtitle: "整理记忆索引与长期印象",
+                systemImage: "sparkles"
+            ) {
+                router.settingsPath.append(Route.memoryList)
+            }
+
+            KnockText(
+                "索引异常、长期印象缺失或备份恢复后，可在这里重建与整理；已有记忆内容不会被改写。",
+                role: .caption,
+                color: KnockTokens.textTertiary,
+                lineSpacing: 2
+            )
         }
     }
 
@@ -303,110 +363,6 @@ struct SettingsView: View {
         )
     }
 
-    // MARK: 外观与可访问性
-
-    private var appearanceGroup: some View {
-        SettingsKnockGroup("外观与可访问性", systemImage: "circle.lefthalf.filled") {
-            KnockPanel {
-                VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
-                    HStack(spacing: KnockTokens.spacingS) {
-                        KnockText("外观模式", role: .captionStrong)
-                        Spacer(minLength: KnockTokens.spacingS)
-                        KnockText("当前：\(settings.appearance.label)", role: .caption, color: KnockTokens.textSecondary)
-                    }
-
-                    KnockSegmentedBar(
-                        items: appearanceItems,
-                        selection: Binding(
-                            get: { settings.appearance },
-                            set: { settings.setAppearance($0) }
-                        ),
-                        height: KnockTokens.segmentedSmallHeight,
-                        showsIcons: false
-                    )
-                    .accessibilityLabel("外观模式")
-
-                    Text("大字号预览：绳匠，今晚的巡逻记录已经整理好了。ABC abc 123")
-                        .font(.body)
-                        .foregroundStyle(KnockTokens.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 108), spacing: KnockTokens.spacingS)],
-                        alignment: .leading,
-                        spacing: KnockTokens.spacingS
-                    ) {
-                        stateChip("Dynamic Type", dynamicTypeText)
-                        stateChip("降低透明度", reduceTransparency ? "开" : "关")
-                        stateChip("增强对比度", colorSchemeContrast == .increased ? "开" : "关")
-                        stateChip("减弱动态", reduceMotion ? "开" : "关")
-                    }
-
-                    Button {
-                        if let url = URL(string: UIApplication.openSettingsURLString) {
-                            openURL(url)
-                        }
-                    } label: {
-                        HStack(spacing: KnockTokens.spacingS) {
-                            Image(systemName: "arrow.up.forward.app")
-                                .font(.system(size: 13, weight: .heavy))
-                            KnockText("打开系统设置（字号 / 对比度）", role: .captionStrong, lineLimit: 1)
-                            Spacer(minLength: 0)
-                        }
-                    }
-                    .buttonStyle(KnockSecondaryButtonStyle())
-
-                    KnockText(
-                        "浅色 / 深色立即生效；「跟随系统」随系统外观自动切换。字体大小档位在「外观设置」中调整。",
-                        role: .caption,
-                        color: KnockTokens.textTertiary,
-                        lineSpacing: 2
-                    )
-                }
-            }
-        }
-    }
-
-    private var appearanceItems: [KnockSegmentItem<SettingsStore.Appearance>] {
-        SettingsStore.Appearance.allCases.map {
-            KnockSegmentItem(value: $0, title: $0.label, systemImage: nil)
-        }
-    }
-
-    private var dynamicTypeText: String {
-        switch dynamicTypeSize {
-        case .xSmall: return "xS"
-        case .small: return "S"
-        case .medium: return "M"
-        case .large: return "L"
-        case .xLarge: return "xL"
-        case .xxLarge: return "xxL"
-        case .xxxLarge: return "xxxL"
-        case .accessibility1: return "AX1"
-        case .accessibility2: return "AX2"
-        case .accessibility3: return "AX3"
-        case .accessibility4: return "AX4"
-        case .accessibility5: return "AX5"
-        @unknown default: return "?"
-        }
-    }
-
-    private func stateChip(_ title: String, _ value: String) -> some View {
-        HStack(spacing: KnockTokens.spacingXS) {
-            KnockText(title, role: .caption, color: KnockTokens.textSecondary, lineLimit: 1)
-            KnockText(value, role: .badge, color: KnockTokens.textPrimary, lineLimit: 1)
-        }
-        .padding(.horizontal, KnockTokens.spacingM)
-        .frame(minHeight: KnockTokens.chipHeight)
-        .background(Capsule(style: .continuous).fill(KnockTokens.row))
-        .overlay {
-            Capsule(style: .continuous)
-                .strokeBorder(KnockTokens.strokeSecondary, lineWidth: KnockTokens.strokeWidth)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title) \(value)")
-    }
-
     // MARK: 二级路由（胶囊行）
 
     private var navigationGroup: some View {
@@ -434,17 +390,10 @@ struct SettingsView: View {
                     ) {
                         router.settingsPath.append(Route.settingsNotifications)
                     }
-                    KnockListRow(
-                        title: "可访问性子页",
-                        subtitle: "降低透明度 / 增强对比度 / 减弱动态",
-                        systemImage: "figure.arms.open"
-                    ) {
-                        router.settingsPath.append(Route.settingsAccessibility)
-                    }
                 }
             }
 
-            SettingsKnockGroup("模型与提示词", systemImage: "server.rack") {
+            SettingsKnockGroup("高级设置", systemImage: "slider.horizontal.3") {
                 VStack(spacing: KnockTokens.spacingS) {
                     KnockListRow(
                         title: "模型供应商",
