@@ -273,7 +273,6 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
             KnockListRow(
                 title: "记忆维护",
-                subtitle: "整理记忆索引与长期印象",
                 systemImage: "sparkles"
             ) {
                 router.settingsPath.append(Route.memoryList)
@@ -371,21 +370,18 @@ struct SettingsView: View {
                 VStack(spacing: KnockTokens.spacingS) {
                     KnockListRow(
                         title: "我的身份",
-                        subtitle: "昵称与角色卡对外展示",
                         systemImage: "person.crop.circle"
                     ) {
                         showProfile = true
                     }
                     KnockListRow(
                         title: "外观设置",
-                        subtitle: "主题 · 字体大小 · 落盘读回",
                         systemImage: "paintpalette"
                     ) {
                         router.settingsPath.append(Route.settingsAppearance)
                     }
                     KnockListRow(
                         title: "通知设置",
-                        subtitle: "授权状态 · 4 类提醒开关",
                         systemImage: "bell.badge"
                     ) {
                         router.settingsPath.append(Route.settingsNotifications)
@@ -397,21 +393,18 @@ struct SettingsView: View {
                 VStack(spacing: KnockTokens.spacingS) {
                     KnockListRow(
                         title: "模型供应商",
-                        subtitle: "11 家供应商 · 自定义端点 · 连接测试",
                         systemImage: "server.rack"
                     ) {
                         router.settingsPath.append(Route.settingsProviders)
                     }
                     KnockListRow(
                         title: "聊天表现",
-                        subtitle: "温度 · 深度思考 · 上下文 · 输出预算",
                         systemImage: "slider.horizontal.3"
                     ) {
                         router.settingsPath.append(Route.settingsChatPerformance)
                     }
                     KnockListRow(
                         title: "提示词编辑器",
-                        subtitle: "模板目录 · 保存 / 恢复默认 / 禁用",
                         systemImage: "text.book.closed"
                     ) {
                         router.settingsPath.append(Route.settingsPromptEditor)
@@ -422,7 +415,6 @@ struct SettingsView: View {
             SettingsKnockGroup("数据", systemImage: "externaldrive") {
                 KnockListRow(
                     title: "数据与备份",
-                    subtitle: "完整备份 · 角色卡 · 聊天记录导入导出",
                     systemImage: "externaldrive"
                 ) {
                     router.settingsPath.append(Route.settingsBackup)
