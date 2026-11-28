@@ -12,6 +12,7 @@ import com.rhodes.privatechat.shared.files.MediaStoreIos
 import com.rhodes.privatechat.shared.model.Moment
 import com.rhodes.privatechat.shared.model.MomentComment
 import com.rhodes.privatechat.shared.model.MomentLike
+import com.rhodes.privatechat.shared.model.Operator
 import com.rhodes.privatechat.shared.settings.SettingsRepository
 import kotlin.experimental.ExperimentalObjCName
 import kotlin.io.encoding.Base64
@@ -32,12 +33,16 @@ import platform.Foundation.NSLog
  * - 点赞/取消 = `MomentsViewModel.likeMoment`（operatorId="user"，operatorName=设置里的用户昵称；
  *   切换后回写 likeCount）；
  * - 评论 = `MainViewModel.commentOnMoment` 的「写评论」最小语义（operatorId="user"、isRead=true、
- *   回写 commentCount）；AI 自动评论（MomentReplyWorker / A7 延迟任务层，T22/T23）**不在本卡范围**，
- *   故此处不创建 reply_turns；
+ *   回写 commentCount）。**038-B**：落库成功后调用 [commentReplyHook]（生产 =
+ *   `A7Glue.onUserCommentAdded`）为「被回复角色 / 动态作者 / 旁观者」生成 reply_turns 并调度
+ *   角色续回（oracle `commentOnMoment` :2750-2807）；hook 失败不影响评论结果。
  * - 发布 = `MainViewModel.postUserMoment` 的「用户动态落库」最小语义（operatorId="user"、
  *   isUserPost=true、operatorName=用户昵称）。**T60**：发布成功后调用 [momentReplyHook]（生产 =
  *   `A7Glue.onUserMomentPublished`）调度干员自动评论/点赞（oracle `postUserMoment` :3038-3090）；
  *   hook 失败不影响发布结果。
+ * - **038-A 指定角色发动态**：`publishAsOperator` 以某位角色身份新建动态（`isUserPost=false`），
+ *   文案由 [operatorMomentHook]（生产 = `A7Glue.composeOperatorMoment`，真实 provider + `moment`
+ *   模板）生成，失败回退「角色人设摘要 + 用户引导语」兜底。
  * - 未读 = `countUnreadMomentsAfterId(settings.lastSeenMomentId)`（新动态）+
  *   `getUnreadCommentCount(30 天, 用户昵称)`（动态评论收件箱）；打开广场后 `markSeen` 落
  *   `last_seen_moment_id`（对齐 FeaturesScreen 打开即消角标）。
@@ -65,6 +70,18 @@ class MomentsBridge internal constructor(
      * 自检临时替换为测试层调度）。null = 不触发（如单测/无 A7 接线场景）。
      */
     internal var momentReplyHook: (suspend (Long) -> Unit)? = null,
+    /**
+     * 038-B：用户发表评论/回复成功后的「角色续回」调度钩子（生产由 IosAppGraph 注入
+     * `A7Glue.onUserCommentAdded(momentId, commentId)`）。null = 不触发。
+     * 失败只记日志，不影响评论落库结果。
+     */
+    internal var commentReplyHook: (suspend (Long, Long) -> Unit)? = null,
+    /**
+     * 038-A：指定角色发动态的文案生成钩子（生产由 IosAppGraph 注入
+     * `A7Glue.composeOperatorMoment(operatorId, guide)`；真实 provider + `moment` 模板）。
+     * 返回 null/空串 = 生成失败 → 桥用「角色人设摘要 + 用户引导语」兜底，保证一定有内容。
+     */
+    internal var operatorMomentHook: (suspend (String, String) -> String?)? = null,
 ) {
     private val mediaStore = MediaStoreIos()
     private val mediaRepository = MediaRepository(mediaStore)
@@ -135,6 +152,82 @@ class MomentsBridge internal constructor(
     }
 
     // ==================================================================
+    // 指定角色发动态（038-A，iOS 新增能力：用户主动让某位角色发布一条动态）
+    // ==================================================================
+
+    /**
+     * 指定角色发布动态（`isUserPost=false`，作者 = 该角色）。
+     *
+     * [guide] = 可选引导语（用户希望这条动态写什么方向；空串 = 让角色自由发挥）。
+     * [imageId] 为空 = 纯文本；非空必须是 [ingestImage] 返回的 `media/...` 媒体 ID。
+     *
+     * 文案生成走 [operatorMomentHook]（真实 provider + 既有 `moment` 模板）；生成失败/为空时
+     * 回退到「角色人设摘要 + 用户引导语」兜底文案（[OperatorMomentFallback]），保证用户操作一定有结果。
+     * 回调 (新动态 id, 错误)：id > 0 表示成功。
+     */
+    fun publishAsOperator(operatorId: String, guide: String, imageId: String, onDone: (Long, String?) -> Unit) {
+        workScope.launch {
+            try {
+                val id = publishAsOperatorSync(operatorId, guide, imageId)
+                mainScope.launch { onDone(id, null) }
+            } catch (t: Throwable) {
+                mainScope.launch { onDone(0L, t.message ?: "角色发布失败") }
+            }
+        }
+    }
+
+    /**
+     * 自检/UI 直调版本（挂起）：与 [publishAsOperator] 同路径。
+     * 返回新动态 id；校验失败抛 [IllegalStateException]。
+     */
+    internal suspend fun publishAsOperatorSync(operatorId: String, guide: String, imageId: String): Long {
+        val cleanOperatorId = operatorId.trim()
+        val cleanImage = validatePublishImage(imageId)
+        val cleanGuide = guide.trim()
+        if (cleanOperatorId.isBlank()) throw IllegalStateException("请选择要发布动态的角色")
+        if (cleanOperatorId == USER_OPERATOR_ID) throw IllegalStateException("请选择一名角色（不能是你自己）")
+        val operator = chatRepo.getOperator(cleanOperatorId)
+            ?: throw IllegalStateException("角色不存在（可能已被删除）")
+        val (content, fallbackUsed) = generateOperatorMomentContent(operator, cleanGuide)
+        val id = chatRepo.insertMoment(
+            Moment(
+                operatorId = operator.id,
+                operatorName = operator.name,
+                content = encodeContent(content, cleanImage),
+                isUserPost = false,
+                createdAt = Clock.System.now().toEpochMilliseconds(),
+            ),
+        )
+        NSLog(
+            ("[RhodesLink][Moments] publishAsOperator ok moment=" + id + " operator=" + operator.id +
+                " fallback=" + fallbackUsed + " chars=" + content.length).replace("%", "%%"),
+        )
+        MomentsSelfTestLog.log(
+            "operator.publish",
+            "moment=$id operator=${operator.id}/${operator.name} fallback=$fallbackUsed chars=${content.length} " +
+                "image=${cleanImage.ifBlank { "-" }}",
+        )
+        return id
+    }
+
+    /** 生成角色动态文案；返回 (正文, 是否走了兜底)。 */
+    private suspend fun generateOperatorMomentContent(operator: Operator, guide: String): Pair<String, Boolean> {
+        val hook = operatorMomentHook
+        if (hook != null) {
+            val generated = runCatching { hook(operator.id, guide) }
+                .onFailure {
+                    NSLog(("[RhodesLink][Moments] operator moment generate failed: " + (it.message ?: "")).replace("%", "%%"))
+                    MomentsSelfTestLog.log("operator.generate.fail", "operator=${operator.id} err=${it.message?.take(120)}")
+                }
+                .getOrNull()
+                ?.trim()
+                .orEmpty()
+            if (generated.isNotEmpty()) return generated to false
+        }
+        return OperatorMomentFallback.content(operator, guide) to true
+    }
+
+    // ==================================================================
     // 点赞 / 取消点赞
     // ==================================================================
 
@@ -170,7 +263,8 @@ class MomentsBridge internal constructor(
     /**
      * 发表评论（当前用户）。[parentCommentId] > 0 时为回复（回复目标名 [replyToName]）。
      * 语义 = MainViewModel.commentOnMoment 的用户评论最小面：写 moment_comments（isRead=true）+
-     * 回写 commentCount；AI 自动评论（reply_turns / A7）不在本卡触发。
+     * 回写 commentCount；**038-B**：落库成功后调用 [commentReplyHook] 调度角色续回（oracle
+     * `commentOnMoment` :2766-2787；失败不影响评论结果）。
      * 回调 (新评论 id, 错误)。
      */
     fun addComment(
@@ -182,24 +276,42 @@ class MomentsBridge internal constructor(
     ) {
         workScope.launch {
             try {
-                val cleanText = text.trim()
-                if (cleanText.isBlank()) {
-                    mainScope.launch { onDone(0L, "评论内容不能为空") }
-                    return@launch
-                }
-                chatRepo.getMoment(momentId) ?: throw IllegalStateException("动态不存在（可能已被删除）")
-                val parent = if (parentCommentId > 0) chatRepo.getCommentById(parentCommentId) else null
-                if (parentCommentId > 0) {
-                    if (parent == null) throw IllegalStateException("回复的评论不存在")
-                    if (parent.momentId != momentId) throw IllegalStateException("回复目标不属于该动态")
-                }
-                val rootParentId = parent?.parentCommentId?.takeIf { it > 0 } ?: parentCommentId
-                val id = insertUserComment(momentId, cleanText, rootParentId, replyToName.trim())
+                val id = addUserCommentSync(momentId, text, parentCommentId, replyToName)
                 mainScope.launch { onDone(id, null) }
             } catch (t: Throwable) {
                 mainScope.launch { onDone(0L, t.message ?: "评论失败") }
             }
         }
+    }
+
+    /** 自检/UI 直调版本（挂起）：与 [addComment] 同路径（含角色续回调度）。 */
+    internal suspend fun addCommentForSelfTest(
+        momentId: Long,
+        text: String,
+        parentCommentId: Long,
+        replyToName: String,
+    ): Long = addUserCommentSync(momentId, text, parentCommentId, replyToName)
+
+    /** 用户评论落库 + 角色续回调度（[addComment] / 自检共用）。 */
+    private suspend fun addUserCommentSync(
+        momentId: Long,
+        text: String,
+        parentCommentId: Long,
+        replyToName: String,
+    ): Long {
+        val cleanText = text.trim()
+        if (cleanText.isBlank()) throw IllegalStateException("评论内容不能为空")
+        chatRepo.getMoment(momentId) ?: throw IllegalStateException("动态不存在（可能已被删除）")
+        val parent = if (parentCommentId > 0) chatRepo.getCommentById(parentCommentId) else null
+        if (parentCommentId > 0) {
+            if (parent == null) throw IllegalStateException("回复的评论不存在")
+            if (parent.momentId != momentId) throw IllegalStateException("回复目标不属于该动态")
+        }
+        val rootParentId = parent?.parentCommentId?.takeIf { it > 0 } ?: parentCommentId
+        val id = insertUserComment(momentId, cleanText, rootParentId, replyToName.trim())
+        // 038-B：调度「被回复角色 / 动态作者 / 旁观者」回复这条用户评论。
+        scheduleCommentReplies(momentId, id)
+        return id
     }
 
     // ==================================================================
@@ -489,14 +601,8 @@ class MomentsBridge internal constructor(
 
     private suspend fun insertUserMoment(text: String, imageId: String): Long {
         val cleanText = text.trim()
-        val cleanImage = imageId.trim()
+        val cleanImage = validatePublishImage(imageId)
         if (cleanText.isBlank() && cleanImage.isBlank()) throw IllegalStateException("动态内容不能为空")
-        if (cleanImage.isNotBlank() && !cleanImage.startsWith(MediaRepository.MEDIA_ID_PREFIX)) {
-            throw IllegalStateException("图片未入库，请重新选择")
-        }
-        if (cleanImage.isNotBlank() && mediaRepository.resolve(cleanImage) == null) {
-            throw IllegalStateException("图片文件不存在，请重新选择")
-        }
         return chatRepo.insertMoment(
             Moment(
                 operatorId = USER_OPERATOR_ID,
@@ -508,11 +614,31 @@ class MomentsBridge internal constructor(
         )
     }
 
+    /** 校验发布用图片媒体 ID（空 = 纯文本；非空必须是已入库且文件存在的 `media/...`）。 */
+    private fun validatePublishImage(imageId: String): String {
+        val cleanImage = imageId.trim()
+        if (cleanImage.isEmpty()) return ""
+        if (!cleanImage.startsWith(MediaRepository.MEDIA_ID_PREFIX)) {
+            throw IllegalStateException("图片未入库，请重新选择")
+        }
+        if (mediaRepository.resolve(cleanImage) == null) {
+            throw IllegalStateException("图片文件不存在，请重新选择")
+        }
+        return cleanImage
+    }
+
     /** T60：发布成功后触发 AI 自动互动调度（失败只记日志，不影响发布结果）。 */
     private suspend fun scheduleMomentReplies(momentId: Long) {
         val hook = momentReplyHook ?: return
         runCatching { hook(momentId) }
             .onFailure { NSLog("[RhodesLink][T60] publish schedule failed: " + (it.message ?: "")) }
+    }
+
+    /** 038-B：用户评论成功后触发角色续回调度（失败只记日志，不影响评论结果）。 */
+    private suspend fun scheduleCommentReplies(momentId: Long, commentId: Long) {
+        val hook = commentReplyHook ?: return
+        runCatching { hook(momentId, commentId) }
+            .onFailure { NSLog("[RhodesLink][Moments] comment reply schedule failed: " + (it.message ?: "")) }
     }
 
     /** T60 自检：走与 [publish] 相同的「落库 + 调度 hook」路径（跳过图片校验），返回新动态 id。 */

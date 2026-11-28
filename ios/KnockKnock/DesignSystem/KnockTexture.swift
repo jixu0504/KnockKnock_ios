@@ -238,13 +238,22 @@ struct KnockCamoBackground: View {
     /// 关闭纹理时仍保留纯色底（默认 true）。
     var showsCanvas: Bool = true
     var intensity: Double = 1
+    /// 0.3.8：是否叠加斜向滚动的「ZENLESS ZONE ZERO」大字块。
+    /// 主界面（聊天列表 / 联系人 / 功能 / 设置及二级页）默认开启；
+    /// **聊天会话页显式关闭**（保持原有观感）。
+    var megaText: Bool = true
 
     var body: some View {
         ZStack {
             if showsCanvas {
                 KnockTokens.canvas
             }
-            KnockTexture(kind: .camo, intensity: intensity)
+            // 迷彩纹理在下，大字块在上（否则被纹理盖住）
+            KnockTexture(kind: .camo, intensity: intensity * 0.7)
+            if megaText {
+                KnockMegaTextBackground()
+                    .opacity(intensity)
+            }
         }
         .ignoresSafeArea()
     }

@@ -157,6 +157,33 @@ extension AppGraphClient {
         }
     }
 
+    /// 038-A：指定角色发布动态（作者 = 该角色，isUserPost=false）。
+    /// - Parameters:
+    ///   - operatorId: 角色 id（operators.id）
+    ///   - guide: 给该角色的一句引导语（空串 = 让角色自由发挥）
+    ///   - imageId: 可选媒体 ID（`ingestMomentImage` 返回值；空串 = 纯文本）
+    /// 成功返回新动态 id；生成失败时 shared 侧会回退「人设摘要 + 引导语」兜底，保证一定有内容。
+    func publishMomentAsOperator(
+        operatorId: String,
+        guide: String,
+        imageId: String
+    ) async -> Result<Int64, BridgeError> {
+        await withCheckedContinuation { continuation in
+            momentsBridge.publishAsOperator(
+                operatorId: operatorId,
+                guide: guide,
+                imageId: imageId
+            ) { momentId, error in
+                assertMainQueue("moments.publishAsOperator")
+                if let error {
+                    continuation.resume(returning: .failure(BridgeError(message: error)))
+                } else {
+                    continuation.resume(returning: .success(momentId.int64Value))
+                }
+            }
+        }
+    }
+
     /// 点赞/取消（切换）。失败返回 error。
     func toggleMomentLike(momentId: Int64) async -> Result<MomentLikeResultItem, BridgeError> {
         await withCheckedContinuation { continuation in

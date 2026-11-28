@@ -69,7 +69,7 @@ enum GlassTokens {
     /// 聊天页背景：固定敲敲底（纯色 + 斜切迷彩）。
     /// 计划书决策 6：删除 6 档聊天背景，改为固定风格；`ChatAppearance.swift` 暂留供设置页回滚。
     static var chatBackground: some View {
-        KnockCamoBackground()
+        KnockCamoBackground(megaText: false)
     }
     /// 未读角标：危险红 `#BF2207`（红 <1% 面积）。
     static let unreadBadge = KnockTokens.danger

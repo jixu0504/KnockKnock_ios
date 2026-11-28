@@ -124,6 +124,20 @@ class A7Glue internal constructor(
     internal val momentTask = buildMomentTask(momentAi, memoryIngest = { comment, momentId ->
         wiring.memoryV2.ingestMomentComment(comment, momentId)
     })
+    /** 038-A：指定角色发动态的文案生成器（真实 provider；复用 moment 模板 + 记忆/知识库上下文）。 */
+    internal val operatorMomentComposer = OperatorMomentComposer(
+        settings = settings,
+        chatRepo = chatRepo,
+        ai = momentAi,
+        clock = clock,
+        contextProviders = buildContextProviders(),
+    )
+    /** 038-B：用户评论/回复后的角色续回调度（oracle commentOnMoment 目标选择 + turn 生成/arm）。 */
+    internal val commentReplyScheduler = MomentCommentReplyScheduler(
+        settings = settings,
+        chatRepo = chatRepo,
+        clock = clock,
+    )
     internal val contextTask = ContextMaintenanceTask(
         store = contextPort,
         settings = settings,
@@ -758,6 +772,52 @@ class A7Glue internal constructor(
 - 10-35字，像朋友圈评论。
 - 只输出评论内容本身，不要加引号、前缀、冒号。
 """.trimIndent()
+
+    // ------------------------------------------------------------------
+    // 038：指定角色发动态（A）+ 用户评论后的角色续回（B）
+    // ------------------------------------------------------------------
+
+    /**
+     * 038-A 生产入口：`MomentsBridge.operatorMomentHook` → 真实 provider 以该角色身份生成一条动态文案。
+     * 返回 null = 生成失败（桥用「人设摘要 + 引导语」兜底）。异常由桥侧 runCatching 转换。
+     */
+    internal suspend fun composeOperatorMoment(operatorId: String, guide: String): String? {
+        val operator = chatRepo.getOperator(operatorId)
+        if (operator == null) {
+            A7GlueLog.log("moment.operator.compose.miss", "operator=$operatorId 角色不存在")
+            return null
+        }
+        val started = clock()
+        val content = operatorMomentComposer.compose(operator, guide)
+        A7GlueLog.log(
+            "moment.operator.compose",
+            "operator=${operator.id}/${operator.name} chars=${content?.length ?: 0} " +
+                "fallback=${content == null} ms=${clock() - started}",
+        )
+        return content
+    }
+
+    /**
+     * 038-B 生产入口：`MomentsBridge.commentReplyHook` → 用户评论/回复落库后，为
+     * 「被回复角色 + 动态作者 + 旁观者」生成 `moment_comment` reply turn 并入队；
+     * 返回本次入队（arm 成功）的数量。失败只记日志，不影响评论落库。
+     */
+    internal suspend fun onUserCommentAdded(momentId: Long, commentId: Long): Int {
+        if (momentId <= 0L || commentId <= 0L) return 0
+        return try {
+            val summary = commentReplyScheduler.schedule(layer, momentTask, momentId, commentId)
+            A7GlueLog.log(
+                "moment.comment.repliers",
+                "moment=$momentId comment=$commentId targets=${summary.targetIds} armed=${summary.armedKeys.size}",
+            )
+            summary.armedKeys.size
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            A7GlueLog.log("moment.comment.scheduleFail", "moment=$momentId comment=$commentId err=${t.message?.take(120)}")
+            0
+        }
+    }
 
     // ------------------------------------------------------------------
     // 诊断 / Swift 观测
@@ -1545,6 +1605,470 @@ class A7Glue internal constructor(
         return (listOf(head) + lines + listOf(result)).joinToString("\n")
     }
 
+    // ------------------------------------------------------------------
+    // --moments-selftest / --moments-operator-selftest（038）
+    // ------------------------------------------------------------------
+
+    /**
+     * 038 自检入口（由 IosAppGraph 在 `--moments-selftest` / `--moments-operator-selftest` 下调用）：
+     *
+     * ① 指定角色发动态：**真实 provider**（`moment` 模板 + 指定角色注入）生成 → 落库
+     *    `author=该角色 / isUserPost=false`；并覆盖生成失败兜底（hook 置空 → 仍必须有正文）。
+     * ② 用户回复角色评论后的续回：走真实 `MomentsBridge.addComment` + 生产调度逻辑（测试层 /
+     *    立即到期 / 固定随机源），断言 reply_turns 按「新评论」区分、新评论由该角色落库；再让
+     *    用户回复该角色的新评论 → 角色再次回复（证明不存在「同一 moment 只允许一轮」的死锁）。
+     *
+     * 日志：`MomentsSelfTestLog`（NSLog `[RhodesLink][MomentsSelfTest]` 可 grep）+
+     * Application Support/moments-038-selftest.log。
+     */
+    fun debugRunMoments038SelfTest(bridge: MomentsBridge, keepFixture: Boolean, onDone: (String) -> Unit) {
+        MomentsSelfTestLog.setAccumulating(true)
+        workScope.launch {
+            val report = runCatching { runMoments038SelfTest(bridge, keepFixture) }
+                .getOrElse { t ->
+                    MomentsSelfTestLog.log("crash", "${t::class.simpleName}: ${t.message}")
+                    "=== M038 moments operator selftest ===\nRESULT FAIL crash=${t::class.simpleName ?: "Throwable"}: ${t.message}"
+                }
+            val path = MomentsSelfTestLog.flush(report)
+            NSLog("[RhodesLink][MomentsSelfTest] report written to " + path)
+            mainScope.launch { onDone(report) }
+        }
+    }
+
+    /** `--moments-operator-fixture-clean`：删除 038 演示/自检留下的角色动态（含 reply_turns）。回调 (删除条数, 错误)。 */
+    fun debugCleanMoments038Fixtures(onDone: (Int, String?) -> Unit) {
+        workScope.launch {
+            try {
+                val removed = cleanMoments038Fixtures()
+                MomentsSelfTestLog.log("fixture.clean", "removed=$removed")
+                mainScope.launch { onDone(removed, null) }
+            } catch (t: Throwable) {
+                mainScope.launch { onDone(0, t.message ?: "清理失败") }
+            }
+        }
+    }
+
+    /** 删除上次 038 自检/演示登记的角色动态（settings 里记录 id；跨进程可清理）。 */
+    private suspend fun cleanMoments038Fixtures(): Int {
+        val raw = settings.getString(MOMENTS_038_FIXTURE_KEY)
+        val ids = raw.split(',').mapNotNull { it.trim().toLongOrNull() }.filter { it > 0L }
+        var removed = 0
+        ids.forEach { id ->
+            if (chatRepo.getMoment(id) != null) {
+                runCatching { chatRepo.replyTurns.deleteBySession("moment:$id") }
+                runCatching { chatRepo.deleteMoment(id) }
+                removed++
+            }
+        }
+        if (raw.isNotEmpty()) settings.putString(MOMENTS_038_FIXTURE_KEY, "")
+        return removed
+    }
+
+    private suspend fun runMoments038SelfTest(bridge: MomentsBridge, keepFixture: Boolean): String {
+        val lines = mutableListOf<String>()
+        var pass = 0
+        var fail = 0
+        fun check(name: String, condition: Boolean, detail: String = "") {
+            if (condition) pass++ else fail++
+            val line = (if (condition) "PASS " else "FAIL ") + name + if (detail.isBlank()) "" else " | $detail"
+            lines += line
+            MomentsSelfTestLog.log("check", line)
+        }
+
+        val testScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val testChannel = A7ForegroundChannel(testScope, clock)
+        val testLayer = DelayedTaskLayer(primaryChannel = testChannel, scope = testScope, clock = clock)
+        val savedOperatorHook = bridge.operatorMomentHook
+        val savedCommentHook = bridge.commentReplyHook
+        val savedBystanderMin = settings.commentBystanderMin
+        val savedBystanderMax = settings.commentBystanderMax
+        val createdMomentIds = mutableListOf<Long>()
+        // 演示模式只保留「真实模型生成的指定角色动态」；兜底夹具仅用于断言，演示时不留在时间线。
+        val demoKeepMomentIds = mutableListOf<Long>()
+        try {
+            val providerConfig = runCatching {
+                com.rhodes.privatechat.shared.network.ProviderConfigResolver(settings).resolve()
+            }.getOrNull()
+            val providerConfigured = providerConfig?.isConfigured == true
+            lines += "fixture.cleanup removed=${cleanMoments038Fixtures()}"
+            lines += "time=${clock()} keepFixture=$keepFixture provider=${settings.provider} " +
+                "model=${providerConfig?.model ?: "-"} configured=$providerConfigured"
+            MomentsSelfTestLog.log("start", "time=${clock()} keepFixture=$keepFixture provider=${settings.provider} configured=$providerConfigured")
+
+            chatRepo.ensurePresetOperators()
+            val operators = chatRepo.getAllOperatorsSync()
+                .filter { it.id != USER_OPERATOR_ID && !it.id.startsWith("group") }
+            check("fixture.operators", operators.isNotEmpty(), "count=${operators.size}")
+            if (operators.isEmpty()) return finishMoments038SelfTest(lines, pass, fail, "operators=0")
+            val subject = operators.first()
+            val userName = settings.userName.ifBlank { "绳匠" }
+            lines += "subject=${subject.id}/${subject.name} avatar=${subject.avatarUri.ifBlank { "-" }} user=$userName"
+
+            // ==========================================================
+            // ① 指定角色发动态（真实 provider → 落库 author=该角色）
+            // ==========================================================
+            val baselineMax = chatRepo.getMaxMomentId()
+            val guide = "今天在训练场练了很久，想记录一下窗外的风。"
+            val publishResult = runCatching {
+                bridge.publishAsOperatorSync(subject.id, guide, "")
+            }.onFailure { error ->
+                lines += "A.publish.error=${error.message}"
+                MomentsSelfTestLog.log("A.publish.error", "${error.message}")
+            }.getOrDefault(0L)
+            val operatorMomentId = publishResult
+            if (operatorMomentId > 0L) {
+                createdMomentIds += operatorMomentId
+                demoKeepMomentIds += operatorMomentId
+            }
+            check("A.publish.ok", operatorMomentId > 0L && operatorMomentId > baselineMax,
+                "id=$operatorMomentId baseline=$baselineMax")
+
+            val row = if (operatorMomentId > 0L) bridge.debugMomentRow(operatorMomentId) else null
+            val stored = if (operatorMomentId > 0L) chatRepo.getMoment(operatorMomentId) else null
+            check("A.db.isUserPost", stored?.isUserPost == false, "isUserPost=${stored?.isUserPost}")
+            check("A.db.operator", stored?.operatorId == subject.id && stored?.operatorName == subject.name,
+                "op=${stored?.operatorId} name=${stored?.operatorName}")
+            check("A.db.content.notBlank", !stored?.content.isNullOrBlank() && !stored!!.content.contains("{{"),
+                "content=${stored?.content?.take(40)}")
+            check("A.dto.isMine", row?.isMine == false && row?.isUserPost == false, "mine=${row?.isMine} userPost=${row?.isUserPost}")
+            check("A.dto.author", row?.operatorId == subject.id && row?.authorName == subject.name,
+                "op=${row?.operatorId} name=${row?.authorName}")
+            if (subject.avatarUri.isNotBlank()) {
+                check("A.dto.avatar", row?.authorAvatarId == subject.avatarUri,
+                    "dto=${row?.authorAvatarId} db=${subject.avatarUri}")
+            }
+            check("A.dto.text.matches", row?.text == stored?.content, "dtoLen=${row?.text?.length} dbLen=${stored?.content?.length}")
+            // 真实 provider 生效判定：内容不是「引导语本身」（兜底分支才会原样返回引导语），且非演示模式。
+            val demoMode = (momentAi as? A7MomentStreamingClient)?.lastWasDemo == true
+            check("A.model.generated", stored?.content?.trim() != guide.trim(), "content=${stored?.content?.take(30)}")
+            check("A.provider.real", !demoMode, "providerConfigured=$providerConfigured lastWasDemo=$demoMode")
+
+            // ①-兜底：生成 hook 关闭 → 仍必须落库且有正文（角色人设摘要 / 用户引导语）
+            bridge.operatorMomentHook = { _, _ -> null }
+            val fallbackId = runCatching { bridge.publishAsOperatorSync(subject.id, guide, "") }.getOrDefault(0L)
+            if (fallbackId > 0L) createdMomentIds += fallbackId
+            val fallbackContent = if (fallbackId > 0L) chatRepo.getMoment(fallbackId)?.content.orEmpty() else ""
+            check("A.fallback.ok", fallbackId > 0L && fallbackContent.trim() == guide, "content=${fallbackContent.take(40)}")
+            val fallbackBlankGuideId = runCatching { bridge.publishAsOperatorSync(subject.id, "", "") }.getOrDefault(0L)
+            if (fallbackBlankGuideId > 0L) createdMomentIds += fallbackBlankGuideId
+            val fallbackBlankContent = if (fallbackBlankGuideId > 0L) chatRepo.getMoment(fallbackBlankGuideId)?.content.orEmpty() else ""
+            check(
+                "A.fallback.persona",
+                fallbackBlankGuideId > 0L && fallbackBlankContent.isNotBlank() && fallbackBlankContent.length <= 80,
+                "content=${fallbackBlankContent.take(40)} len=${fallbackBlankContent.length}",
+            )
+            check(
+                "A.fallback.notUserPost",
+                chatRepo.getMoment(fallbackId)?.isUserPost == false && chatRepo.getMoment(fallbackBlankGuideId)?.isUserPost == false,
+            )
+            // 用户本人不能作为「指定角色」发布
+            check(
+                "A.reject.userOperator",
+                runCatching { bridge.publishAsOperatorSync(USER_OPERATOR_ID, guide, "") }.exceptionOrNull() != null,
+            )
+            bridge.operatorMomentHook = savedOperatorHook
+
+            // ==========================================================
+            // ② 用户回复角色评论 → 该角色续回（新评论落库）
+            // ==========================================================
+            if (operatorMomentId <= 0L) {
+                return finishMoments038SelfTest(lines, pass, fail, "A.moment=0")
+            }
+            // 独立测试层 + 真实 provider 的 moment_comment 执行体（立即到期；不吃生产 10–30s 延迟）。
+            val testTask = MomentReplyTask(
+                store = RepositoryMomentReplyPort(chatRepo, dbWrapper),
+                promptAssembler = MomentCommentPromptAssembler(),
+                ai = momentAi,
+                settings = momentSettings(),
+                contextProviders = EMPTY_MOMENT_COMMENT_CONTEXTS,
+                clock = clock,
+                events = {},
+            )
+            testLayer.registerHandler(MomentReplyKeys.PREFIX) { due -> testTask.execute(due) }
+            testChannel.setForeground(false)
+            bridge.commentReplyHook = { momentId, commentId ->
+                commentReplyScheduler.schedule(
+                    targetLayer = testLayer,
+                    targetTask = testTask,
+                    momentId = momentId,
+                    commentId = commentId,
+                    delayOverrideMs = 0L,
+                    random = Random(380),
+                )
+            }
+            // 只留「被回复角色 / 动态作者」目标，自检断言不受旁观者随机数影响（生产保持 1..3 默认）。
+            settings.commentBystanderMin = 0
+            settings.commentBystanderMax = 0
+
+            val turnsBefore = chatRepo.replyTurns.momentTurns(operatorMomentId).size
+            val commentsBefore = momentPort.recentComments(operatorMomentId)
+            val userComment1 = bridge.addCommentForSelfTest(
+                operatorMomentId,
+                "这条动态写得真不错，训练场今天风确实挺舒服。",
+                0L,
+                "",
+            )
+            check("B.comment.user1", userComment1 > 0L, "id=$userComment1")
+            val turns1 = chatRepo.replyTurns.momentTurns(operatorMomentId)
+            check("B.schedule.newTurn", turns1.size >= turnsBefore + 1, "before=$turnsBefore after=${turns1.size}")
+            val payloads1 = turns1.mapNotNull { decodeMomentReplyPayload(it.autoPlanToken) }
+            check(
+                "B.schedule.target",
+                payloads1.any { it.operatorId == subject.id && it.sourceCommentId == userComment1 },
+                "targets=${payloads1.map { "${it.operatorId}:${it.sourceCommentId}" }}",
+            )
+            check(
+                "B.schedule.session",
+                turns1.all { it.sessionId == "moment:$operatorMomentId" },
+                "session=${turns1.firstOrNull()?.sessionId}",
+            )
+            check(
+                "B.schedule.parent",
+                payloads1.filter { it.sourceCommentId == userComment1 }.all { it.parentCommentId == userComment1 },
+                "parents=${payloads1.filter { it.sourceCommentId == userComment1 }.map { it.parentCommentId }}",
+            )
+            val fired1 = testChannel.flushOverdue(clock())
+            check("B.tick.fired", fired1 >= 1, "fired=$fired1")
+            val settled1 = waitUntil("B.turns.settle", 120_000L) {
+                val current = chatRepo.replyTurns.momentTurns(operatorMomentId).filter { it.id in turns1.map { t -> t.id } }
+                current.isNotEmpty() && current.all { it.status != ReplyTurnStatus.PENDING && it.status != ReplyTurnStatus.RUNNING }
+            }
+            check("B.turns.settled", settled1)
+            val turnsAfter1 = chatRepo.replyTurns.momentTurns(operatorMomentId)
+            check(
+                "B.turn.succeeded",
+                turnsAfter1.filter { it.id in turns1.map { t -> t.id } }.all { it.status == ReplyTurnStatus.SUCCEEDED },
+                "status=${turnsAfter1.filter { it.id in turns1.map { t -> t.id } }.map { it.status }}",
+            )
+            val comments1 = momentPort.recentComments(operatorMomentId)
+            val aiReply1 = comments1.filter { it.operatorId == subject.id && it.id > userComment1 }
+                .minByOrNull { it.id }
+            check("B.reply.stored", aiReply1 != null, "comments=${commentsBefore.size}->${comments1.size}")
+            check("B.reply.author", aiReply1?.operatorName == subject.name, "author=${aiReply1?.operatorName}")
+            check("B.reply.parent", aiReply1?.parentCommentId == userComment1, "parent=${aiReply1?.parentCommentId} user=$userComment1")
+            check("B.reply.replyTo", aiReply1?.replyToName == userName, "replyTo=${aiReply1?.replyToName} user=$userName")
+            check(
+                "B.reply.content",
+                !aiReply1?.content.isNullOrBlank() && !aiReply1!!.content.contains("{{"),
+                "content=${aiReply1?.content?.take(40)}",
+            )
+            check(
+                "B.reply.unread",
+                aiReply1?.isRead == false,
+                "isRead=${aiReply1?.isRead}",
+            )
+            check(
+                "B.commentCount",
+                chatRepo.getCommentCount(operatorMomentId) == comments1.size,
+                "rows=${comments1.size} count=${chatRepo.getCommentCount(operatorMomentId)}",
+            )
+            lines += "B.round1 userComment=$userComment1 aiReply=${aiReply1?.id ?: "-"} turns=${turns1.size}"
+
+            // 轮次 2：用户回复该角色的新评论 → 角色必须再回（按「新评论」区分，不被同 moment 去重拦住）。
+            if (aiReply1 != null) {
+                val turnsCountBefore2 = chatRepo.replyTurns.momentTurns(operatorMomentId).size
+                val userComment2 = bridge.addCommentForSelfTest(
+                    operatorMomentId,
+                    "那你下次训练的时候带我一起去看看？",
+                    aiReply1.id,
+                    subject.name,
+                )
+                val turns2 = chatRepo.replyTurns.momentTurns(operatorMomentId)
+                check("B2.comment.user2", userComment2 > userComment1, "id=$userComment2")
+                check("B2.newTurn", turns2.size > turnsCountBefore2, "before=$turnsCountBefore2 after=${turns2.size}")
+                check("B2.uniqueTurnIds", turns2.map { it.id }.distinct().size == turns2.size)
+                val payloads2 = turns2.mapNotNull { decodeMomentReplyPayload(it.autoPlanToken) }
+                check(
+                    "B2.turnId.differs",
+                    payloads2.filter { it.sourceCommentId == userComment2 }.map { it.operatorId }.contains(subject.id),
+                    "targets=${payloads2.filter { it.sourceCommentId == userComment2 }.map { it.operatorId }}",
+                )
+                val fired2 = testChannel.flushOverdue(clock())
+                check("B2.tick.fired", fired2 >= 1, "fired=$fired2")
+                val settled2 = waitUntil("B2.turns.settle", 120_000L) {
+                    val current = chatRepo.replyTurns.momentTurns(operatorMomentId).filter { it.id in turns2.map { t -> t.id } }
+                    current.isNotEmpty() && current.all { it.status != ReplyTurnStatus.PENDING && it.status != ReplyTurnStatus.RUNNING }
+                }
+                check("B2.turns.settled", settled2)
+                val comments2 = momentPort.recentComments(operatorMomentId)
+                val aiReply2 = comments2.filter { it.operatorId == subject.id && it.id > userComment2 }.minByOrNull { it.id }
+                check("B2.reply.stored", aiReply2 != null, "comments=${comments1.size}->${comments2.size}")
+                check("B2.reply.author", aiReply2?.operatorName == subject.name, "author=${aiReply2?.operatorName}")
+                check("B2.reply.content", !aiReply2?.content.isNullOrBlank(), "content=${aiReply2?.content?.take(40)}")
+                check(
+                    "B2.commentCount",
+                    chatRepo.getCommentCount(operatorMomentId) == comments2.size,
+                    "rows=${comments2.size} count=${chatRepo.getCommentCount(operatorMomentId)}",
+                )
+                check("B2.layer.drained", testLayer.pendingKeys().isEmpty(), "pending=${testLayer.pendingKeys()}")
+                lines += "B.round2 userComment=$userComment2 aiReply=${aiReply2?.id ?: "-"} turns=${turns2.size}"
+            } else {
+                check("B2.reply.stored", false, "轮次 1 未落库，跳过轮次 2")
+            }
+
+            // ==========================================================
+            // ③ 生产链路（真实 commentReplyHook → 真实 DelayedTaskLayer：10–30s 拟人延迟后落库）
+            // ==========================================================
+            bridge.commentReplyHook = savedCommentHook
+            val prodTurnsBefore = chatRepo.replyTurns.momentTurns(operatorMomentId).size
+            val commentsBeforeProd = momentPort.recentComments(operatorMomentId).size
+            val prodUserComment = bridge.addCommentForSelfTest(
+                operatorMomentId,
+                "（生产链路自检）这条我认真看了，回头一起去训练场。",
+                0L,
+                "",
+            )
+            val prodTurns = chatRepo.replyTurns.momentTurns(operatorMomentId)
+            val prodNewTurns = prodTurns.size - prodTurnsBefore
+            check("P.schedule.newTurn", prodNewTurns >= 1, "before=$prodTurnsBefore after=${prodTurns.size}")
+            val prodPayloads = prodTurns.mapNotNull { decodeMomentReplyPayload(it.autoPlanToken) }
+                .filter { it.sourceCommentId == prodUserComment }
+            check(
+                "P.schedule.target",
+                prodPayloads.any { it.operatorId == subject.id },
+                "targets=${prodPayloads.map { it.operatorId }}",
+            )
+            // 等真实延迟（域层 10–30s 随机）+ 真实模型生成落库
+            val prodSettled = waitUntil("P.reply.settle", 150_000L) {
+                val comments = momentPort.recentComments(operatorMomentId)
+                comments.size > commentsBeforeProd + 1 &&
+                    comments.any { it.operatorId == subject.id && it.id > prodUserComment }
+            }
+            check("P.reply.stored", prodSettled, "commentsBefore=$commentsBeforeProd")
+            val prodComments = momentPort.recentComments(operatorMomentId)
+            val prodReply = prodComments.filter { it.operatorId == subject.id && it.id > prodUserComment }.minByOrNull { it.id }
+            check("P.reply.author", prodReply?.operatorName == subject.name, "author=${prodReply?.operatorName}")
+            check(
+                "P.reply.content",
+                !prodReply?.content.isNullOrBlank() && !prodReply!!.content.contains("{{"),
+                "content=${prodReply?.content?.take(40)}",
+            )
+            val prodTurnIds = prodTurns.filter { turn ->
+                decodeMomentReplyPayload(turn.autoPlanToken)?.sourceCommentId == prodUserComment
+            }.map { it.id }
+            check(
+                "P.turn.succeeded",
+                prodTurnIds.isNotEmpty() && prodTurnIds.all { id ->
+                    chatRepo.replyTurns.get(id)?.status == ReplyTurnStatus.SUCCEEDED
+                },
+                "status=${prodTurnIds.map { chatRepo.replyTurns.get(it)?.status }}",
+            )
+            check(
+                "P.commentCount",
+                chatRepo.getCommentCount(operatorMomentId) == prodComments.size,
+                "rows=${prodComments.size} count=${chatRepo.getCommentCount(operatorMomentId)}",
+            )
+            val prodRow = bridge.debugMomentRow(operatorMomentId)
+            check(
+                "P.ui.row.commentCount",
+                prodRow?.commentCount == prodComments.size,
+                "dto=${prodRow?.commentCount} rows=${prodComments.size}",
+            )
+            lines += "P.production userComment=$prodUserComment aiReply=${prodReply?.id ?: "-"} " +
+                "newTurns=$prodNewTurns comments=${prodComments.size}"
+
+            // ==========================================================
+            // ④ 生产延迟分支：用户在**自己的动态**下回复角色评论（目标≠帖主 → 域层 10–30s 拟人延迟）
+            //    这正是用户报障的原场景（不是角色动态、帖主也不是该角色）。
+            // ==========================================================
+            val qNow = clock()
+            val userMomentId = chatRepo.insertMoment(
+                Moment(
+                    operatorId = USER_OPERATOR_ID,
+                    operatorName = userName,
+                    content = "M038 生产延迟分支：今天和代理人们一起完成了训练。",
+                    isUserPost = true,
+                    createdAt = qNow,
+                ),
+            )
+            if (userMomentId > 0L) createdMomentIds += userMomentId
+            val operatorCommentId = chatRepo.insertComment(
+                MomentComment(
+                    momentId = userMomentId,
+                    operatorId = subject.id,
+                    operatorName = subject.name,
+                    content = "训练场今天的风确实不错。",
+                    createdAt = qNow + 1,
+                    isRead = false,
+                ),
+            )
+            chatRepo.updateCommentCount(userMomentId, chatRepo.getCommentCount(userMomentId))
+            val qUserComment = bridge.addCommentForSelfTest(
+                userMomentId,
+                "是挺舒服的，你下次也一起来试试？",
+                operatorCommentId,
+                subject.name,
+            )
+            val qTurns = chatRepo.replyTurns.momentTurns(userMomentId)
+            val qTurn = qTurns.firstOrNull { turn ->
+                decodeMomentReplyPayload(turn.autoPlanToken)?.sourceCommentId == qUserComment
+            }
+            val qPayload = qTurn?.let { decodeMomentReplyPayload(it.autoPlanToken) }
+            check("Q.schedule.turn", qTurn != null && qPayload?.operatorId == subject.id,
+                "turn=${qTurn?.id?.take(14)} target=${qPayload?.operatorId}")
+            check(
+                "Q.schedule.delayed",
+                qTurn != null && qTurn.nextAttemptAt >= qNow + 5_000L,
+                "dueInMs=${qTurn?.let { it.nextAttemptAt - qNow }}",
+            )
+            val qSettled = waitUntil("Q.reply.settle", 90_000L) {
+                momentPort.recentComments(userMomentId).any { it.operatorId == subject.id && it.id > qUserComment }
+            }
+            check("Q.reply.stored", qSettled, "moment=$userMomentId comment=$qUserComment")
+            val qComments = momentPort.recentComments(userMomentId)
+            val qReply = qComments.filter { it.operatorId == subject.id && it.id > qUserComment }.minByOrNull { it.id }
+            check("Q.reply.author", qReply?.operatorName == subject.name, "author=${qReply?.operatorName}")
+            check("Q.reply.content", !qReply?.content.isNullOrBlank(), "content=${qReply?.content?.take(40)}")
+            check(
+                "Q.turn.succeeded",
+                qTurn?.let { chatRepo.replyTurns.get(it.id)?.status == ReplyTurnStatus.SUCCEEDED } == true,
+                "status=${qTurn?.let { chatRepo.replyTurns.get(it.id)?.status }}",
+            )
+            lines += "Q.delayed userMoment=$userMomentId userComment=$qUserComment aiReply=${qReply?.id ?: "-"} " +
+                "dueInMs=${qTurn?.let { it.nextAttemptAt - qNow }}"
+
+            lines += "fixture.momentId=$operatorMomentId subject=${subject.id}/${subject.name} keep=$keepFixture"
+        } catch (t: Throwable) {
+            lines += "FATAL ${t.message ?: t::class.simpleName}"
+            MomentsSelfTestLog.log("fatal", "${t::class.simpleName}: ${t.message}")
+            fail++
+        } finally {
+            bridge.operatorMomentHook = savedOperatorHook
+            bridge.commentReplyHook = savedCommentHook
+            settings.commentBystanderMin = savedBystanderMin
+            settings.commentBystanderMax = savedBystanderMax
+            if (!keepFixture) {
+                createdMomentIds.forEach { id ->
+                    runCatching { chatRepo.replyTurns.deleteBySession("moment:$id") }
+                    runCatching { chatRepo.deleteMoment(id) }
+                }
+                if (createdMomentIds.isNotEmpty()) lines += "fixture.cleaned ids=$createdMomentIds"
+            } else {
+                // 演示/截图夹具：只留真实模型生成的动态；兜底夹具仍删除，避免污染时间线。
+                createdMomentIds.filter { it !in demoKeepMomentIds }.forEach { id ->
+                    runCatching { chatRepo.replyTurns.deleteBySession("moment:$id") }
+                    runCatching { chatRepo.deleteMoment(id) }
+                }
+                settings.putString(MOMENTS_038_FIXTURE_KEY, demoKeepMomentIds.joinToString(","))
+                lines += "fixture.kept ids=$demoKeepMomentIds (--moments-operator-fixture-clean 清理)"
+            }
+            runCatching { testScope.cancel() }
+        }
+        return finishMoments038SelfTest(lines, pass, fail, "")
+    }
+
+    private fun finishMoments038SelfTest(
+        lines: MutableList<String>,
+        pass: Int,
+        fail: Int,
+        abort: String,
+    ): String {
+        val head = "=== M038 moments operator selftest ===\n" +
+            "time=${clock()} pass=$pass fail=$fail" + if (abort.isBlank()) "" else " abort=$abort"
+        val result = if (fail == 0 && abort.isBlank()) "RESULT PASS" else "RESULT FAIL"
+        return (listOf(head) + lines + listOf(result)).joinToString("\n")
+    }
+
 }
 
 /** T60 自检/演示夹具常量与随机种子（确定性：固定种子 → 固定参与干员集合）。 */
@@ -1552,6 +2076,8 @@ private const val USER_OPERATOR_ID = "user"
 private const val FIXTURE_MARK = "T60"
 private const val TEST_CONTENT_PREFIX = "自检"
 private const val T60_TEST_RANDOM_SEED = 60
+/** 038 演示/自检夹具 id（逗号分隔；settings 键，供 `--moments-operator-fixture-clean` 跨进程清理）。 */
+private const val MOMENTS_038_FIXTURE_KEY = "moments_038_fixture_moment_ids"
 
 /** 自检用确定性评论模型（不联网、不读供应商配置）。 */
 private object A7SelfTestCommentClient : StreamingClient {

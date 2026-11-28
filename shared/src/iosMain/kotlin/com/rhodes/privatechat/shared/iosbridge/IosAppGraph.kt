@@ -157,6 +157,10 @@ class IosAppGraph internal constructor() {
         workScope = workScope,
         mainScope = mainScope,
         momentReplyHook = { momentId -> a7Glue.onUserMomentPublished(momentId) },
+        // 038-B：用户评论/回复落库后调度角色续回（oracle commentOnMoment）。
+        commentReplyHook = { momentId, commentId -> a7Glue.onUserCommentAdded(momentId, commentId) },
+        // 038-A：指定角色发动态的文案生成（真实 provider + 既有 moment 模板）。
+        operatorMomentHook = { operatorId, guide -> a7Glue.composeOperatorMoment(operatorId, guide) },
     )
 
     // T51：干员日记（真实 diaries + settings diary_read_at_*）。
@@ -238,6 +242,10 @@ class IosAppGraph internal constructor() {
      * T50：启动参数 `--moments-selftest` → 自动跑动态广场端到端自检（发布/列表/点赞/评论/删除/DB 核对），
      * 结果写 Application Support/t50-moments-selftest.log 并逐行 NSLog；
      * `--moments-fixture-clean` → 清理自检/截图夹具。未带参数时零开销、零副作用。
+     *
+     * 038：同一 `--moments-selftest` 参数在 T50 自检之后**串行**追加「指定角色发动态 + 用户回复角色评论
+     * 续回」自检（真实 provider，日志 `MomentsSelfTestLog`，报告 moments-038-selftest.log）；也可单独用
+     * `--moments-operator-selftest` 只跑 038 段。
      */
     private fun maybeRunMomentsSelfTest() {
         val args = (NSProcessInfo.processInfo.arguments as List<*>).mapNotNull { it?.toString() }
@@ -247,10 +255,38 @@ class IosAppGraph internal constructor() {
                 NSLog("[RhodesLink][T50] fixture clean removed=" + removed + " error=" + (error ?: "-"))
             }
         }
-        if (args.none { it.contains("--moments-selftest") }) return
-        NSLog("[RhodesLink][T50] --moments-selftest detected, running moments selftest")
-        momentsBridge.debugRunSelfTest { report ->
-            NSLog("[RhodesLink][T50] selftest report written, lastLine=" + report.lineSequence().lastOrNull().orEmpty())
+        if (args.any { it.contains("--moments-operator-fixture-clean") }) {
+            NSLog("[RhodesLink][MomentsSelfTest] --moments-operator-fixture-clean detected")
+            a7Glue.debugCleanMoments038Fixtures { removed, error ->
+                NSLog("[RhodesLink][MomentsSelfTest] 038 fixture clean removed=" + removed + " error=" + (error ?: "-"))
+            }
+        }
+        val runOperator038 = args.any { it.contains("--moments-operator-selftest") }
+        val operatorDemo = args.any { it.contains("--moments-operator-demo") }
+        val runChain = args.any { it.contains("--moments-selftest") }
+        if (!runChain && !runOperator038 && !operatorDemo) return
+        if (runChain) {
+            NSLog("[RhodesLink][T50] --moments-selftest detected, running moments selftest")
+            momentsBridge.debugRunSelfTest { report ->
+                NSLog("[RhodesLink][T50] selftest report written, lastLine=" + report.lineSequence().lastOrNull().orEmpty())
+                // 038：T50 段跑完再串行跑「指定角色发动态 + 评论续回」（共用同一启动参数）。
+                a7Glue.debugRunMoments038SelfTest(momentsBridge, keepFixture = false) { report38 ->
+                    NSLog(
+                        "[RhodesLink][MomentsSelfTest] report written, lastLine=" +
+                            report38.lineSequence().lastOrNull().orEmpty(),
+                    )
+                }
+            }
+            return
+        }
+        NSLog(
+            "[RhodesLink][MomentsSelfTest] operator selfTest=" + runOperator038 + " demo=" + operatorDemo,
+        )
+        a7Glue.debugRunMoments038SelfTest(momentsBridge, keepFixture = operatorDemo && !runOperator038) { report38 ->
+            NSLog(
+                "[RhodesLink][MomentsSelfTest] report written, lastLine=" +
+                    report38.lineSequence().lastOrNull().orEmpty(),
+            )
         }
     }
 

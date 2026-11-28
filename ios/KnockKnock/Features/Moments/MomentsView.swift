@@ -34,6 +34,8 @@ struct MomentsView: View {
     @State private var replyPollTask: Task<Void, Never>?
 
     @State private var showComposer = false
+    /// 038-A：指定角色发动态面板（角色选择 + 引导语）。
+    @State private var showOperatorComposer = false
     @State private var commentTarget: MomentItem?
     @State private var deleteTarget: MomentItem?
     @State private var fullscreenImage: MomentItem?
@@ -124,6 +126,8 @@ struct MomentsView: View {
                 showComposer = true
             } else if args.contains("--knock-moment-comments"), let first = items.first {
                 commentTarget = first
+            } else if args.contains("--knock-moment-operator") {
+                showOperatorComposer = true
             }
         }
         .onAppear {
@@ -133,6 +137,17 @@ struct MomentsView: View {
             MomentComposerView { published in
                 if published {
                     // T60：干员 AI 评论/点赞在 10–30s 后才落库 → 先刷一次，再短轮询。
+                    Task { await reload() }
+                    scheduleReplyPolling()
+                }
+            }
+            .environmentObject(environment)
+            .presentationDetents([.large])
+        }
+        .sheet(isPresented: $showOperatorComposer) {
+            OperatorMomentComposerView { published in
+                if published {
+                    // 角色动态落库后刷新列表（本条动态由角色发布，作者 = 该角色）。
                     Task { await reload() }
                     scheduleReplyPolling()
                 }
@@ -210,6 +225,15 @@ struct MomentsView: View {
                     )
                 }
                 Spacer(minLength: 0)
+                // 038-A：指定角色发动态（发布入口旁；角色选择 + 可选引导语 → 以该角色身份落库）
+                KnockCapsuleIconButton(
+                    systemImage: "person.crop.circle.badge.plus",
+                    variant: .neutral,
+                    accessibilityLabel: "指定角色发动态"
+                ) {
+                    showOperatorComposer = true
+                }
+                .accessibilityIdentifier("moment-operator-publish")
                 Button {
                     showComposer = true
                 } label: {
@@ -732,23 +756,9 @@ struct MomentComposerView: View {
         defer { isPublishing = false }
         var mediaId = ""
         if let pickedImage {
-            guard let prepared = Self.prepareImage(pickedImage) else {
-                errorText = "图片处理失败，请重新选择"
-                return
-            }
-            let tempURL = FileManager.default.temporaryDirectory
-                .appendingPathComponent("rhodes-moment-\(UUID().uuidString).jpg")
-            do {
-                try prepared.write(to: tempURL, options: .atomic)
-            } catch {
-                errorText = "图片写入失败：\(error.localizedDescription)"
-                return
-            }
-            let ingest = await environment.bridge.ingestMomentImage(sourcePath: tempURL.path)
-            try? FileManager.default.removeItem(at: tempURL)
-            switch ingest {
+            switch await MomentImagePipeline.ingest(pickedImage, bridge: environment.bridge) {
             case .failure(let error):
-                errorText = "图片保存失败：\(error.message)"
+                errorText = error.message
                 return
             case .success(let id):
                 mediaId = id
@@ -763,20 +773,6 @@ struct MomentComposerView: View {
         case .failure(let error):
             errorText = "发布失败：\(error.message)"
         }
-    }
-
-    /// ≤1920px + JPEG 0.8（与聊天图片落盘口径一致）
-    private static func prepareImage(_ image: UIImage) -> Data? {
-        let maxDimension: CGFloat = 1920
-        let longest = max(image.size.width, image.size.height)
-        if longest > maxDimension, longest > 0 {
-            let ratio = maxDimension / longest
-            let size = CGSize(width: image.size.width * ratio, height: image.size.height * ratio)
-            let renderer = UIGraphicsImageRenderer(size: size)
-            let scaled = renderer.image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
-            return scaled.jpegData(compressionQuality: 0.8)
-        }
-        return image.jpegData(compressionQuality: 0.8)
     }
 }
 
@@ -962,6 +958,359 @@ struct MomentCommentsSheet: View {
             SelfTestLog.add("moments comment ok moment=\(moment.id) count=\(comments.count)")
         case .failure(let error):
             errorText = "发送失败：\(error.message)"
+        }
+    }
+}
+// MARK: - 图片入库（发布器 / 指定角色发动态共用）
+
+/// 图片入库失败（携带可直接展示的中文文案；不走 `BridgeError`，避免 UI 层依赖 shared 类型）。
+struct MomentImageIngestError: Error {
+    let message: String
+}
+
+/// 动态图片管线：`UIImage` → ≤1920px JPEG → 临时文件 → shared 媒体入库（`media/<uuid>.<ext>`）。
+enum MomentImagePipeline {
+    /// ≤1920px + JPEG 0.8（与聊天图片落盘口径一致）
+    static func prepare(_ image: UIImage) -> Data? {
+        let maxDimension: CGFloat = 1920
+        let longest = max(image.size.width, image.size.height)
+        if longest > maxDimension, longest > 0 {
+            let ratio = maxDimension / longest
+            let size = CGSize(width: image.size.width * ratio, height: image.size.height * ratio)
+            let renderer = UIGraphicsImageRenderer(size: size)
+            let scaled = renderer.image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+            return scaled.jpegData(compressionQuality: 0.8)
+        }
+        return image.jpegData(compressionQuality: 0.8)
+    }
+
+    /// 图片 → 媒体 ID；失败返回可直接展示的错误文案。
+    static func ingest(_ image: UIImage, bridge: AppGraphClient) async -> Result<String, MomentImageIngestError> {
+        guard let prepared = prepare(image) else {
+            return .failure(MomentImageIngestError(message: "图片处理失败，请重新选择"))
+        }
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("rhodes-moment-\(UUID().uuidString).jpg")
+        do {
+            try prepared.write(to: tempURL, options: .atomic)
+        } catch {
+            return .failure(MomentImageIngestError(message: "图片写入失败：\(error.localizedDescription)"))
+        }
+        let result = await bridge.ingestMomentImage(sourcePath: tempURL.path)
+        try? FileManager.default.removeItem(at: tempURL)
+        switch result {
+        case .failure(let error):
+            return .failure(MomentImageIngestError(message: "图片保存失败：\(error.message)"))
+        case .success(let id):
+            return .success(id)
+        }
+    }
+}
+
+// MARK: - 038-A 指定角色发动态（角色选择器 + 可选引导语 + 可选图片）
+
+/// 指定角色发动态面板（敲敲视觉：`KnockHeader` + `KnockPanel` + `KnockListRow` + 黄主按钮）：
+/// - 角色列表复用联系人数据（`loadRoles()`，与联系人页同源），按名字 / 阵营(title) / 简介搜索；
+/// - 选中角色后填一句引导语（可空 = 角色自由发挥）→ 「发布」调用 shared `publishAsOperator`
+///   （真实 provider 生成，失败自动兜底「人设摘要 + 引导语」，保证一定有内容）；
+/// - 可选带图：图片先经媒体入库再随动态发布（与普通发布器同一口径）。
+struct OperatorMomentComposerView: View {
+    @EnvironmentObject private var environment: AppEnvironment
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var roles: [RoleItem] = []
+    @State private var searchText = ""
+    @State private var selectedRole: RoleItem?
+    @State private var guide = ""
+    @State private var isLoadingRoles = true
+    @State private var errorText: String?
+    @State private var isPublishing = false
+    @State private var pickedItem: PhotosPickerItem?
+    @State private var pickedImage: UIImage?
+    @State private var isIngesting = false
+
+    private let onFinished: (Bool) -> Void
+    /// ScrollView 锚点：引导语面板（选中角色后自动滚动到这里）。
+    private static let guideAnchor = "operator-moment-guide"
+
+    init(onFinished: @escaping (Bool) -> Void) {
+        self.onFinished = onFinished
+    }
+
+    private var filteredRoles: [RoleItem] {
+        let keyword = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty else { return roles }
+        return roles.filter { role in
+            role.name.localizedCaseInsensitiveContains(keyword)
+                || role.title.localizedCaseInsensitiveContains(keyword) // 阵营 / 身份
+                || role.intro.localizedCaseInsensitiveContains(keyword)
+        }
+    }
+
+    private var canPublish: Bool { selectedRole != nil && !isPublishing && !isIngesting }
+
+    var body: some View {
+        ZStack {
+            AmbientBackground(parallax: 0, showsStandee: false)
+
+            VStack(spacing: 0) {
+                KnockHeader(
+                    title: "指定角色发动态",
+                    subtitle: selectedRole.map { "以 \($0.name) 的身份" },
+                    trailing: {
+                        KnockCloseButton(label: "取消指定角色发动态") { dismiss() }
+                    }
+                )
+
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
+                            KnockSearchBar(placeholder: "搜索角色 / 阵营", text: $searchText)
+
+                        if isLoadingRoles {
+                            KnockLoadingPanel("读取角色…")
+                        } else if roles.isEmpty {
+                            KnockEmptyState(
+                                title: "还没有角色",
+                                message: "先去联系人页添加一位代理人，再来让它在动态广场发一条动态。"
+                            )
+                        } else if filteredRoles.isEmpty {
+                            KnockEmptyState(
+                                title: "没有匹配的角色",
+                                message: "没有名字 / 阵营匹配「\(searchText)」的角色。"
+                            )
+                        } else {
+                            VStack(spacing: KnockTokens.spacingS) {
+                                ForEach(filteredRoles) { role in
+                                    roleRow(role)
+                                }
+                            }
+                        }
+
+                            if let selectedRole {
+                                guidePanel(selectedRole)
+                                    .id(Self.guideAnchor)
+                            }
+
+                            imagePanel
+
+                            if let errorText {
+                                KnockErrorPanel(title: "发布失败", message: errorText, retryTitle: nil)
+                                    .accessibilityLabel("角色发布错误")
+                            }
+                        }
+                        .padding(.horizontal, KnockTokens.screenPadding)
+                        .padding(.top, KnockTokens.spacingS)
+                        .padding(.bottom, KnockTokens.spacingXL)
+                    }
+                    .scrollIndicators(.hidden)
+                    .knockScrollEdgeHidden()
+                    // 选中角色后自动滚到「引导语」（选择 → 填一句 → 发布，单面板内完成）。
+                    .onChange(of: selectedRole?.id) { _, newValue in
+                        guard newValue != nil else { return }
+                        withAnimation { proxy.scrollTo(Self.guideAnchor, anchor: .top) }
+                    }
+                }
+                .scrollDismissesKeyboard(.immediately)
+
+                // 底部主操作（黄主按钮；与评论/发布器一致的固定底部动作条）。
+                VStack(spacing: 0) {
+                    Button {
+                        Task { await publish() }
+                    } label: {
+                        if isPublishing || isIngesting {
+                            ProgressView().controlSize(.small).tint(KnockTokens.onElectric)
+                        } else {
+                            Text(selectedRole.map { "以「\($0.name)」的身份发布" } ?? "先选择一位角色")
+                        }
+                    }
+                    .buttonStyle(KnockPrimaryButtonStyle())
+                    .disabled(!canPublish)
+                    .opacity(canPublish ? 1 : 0.35)
+                    .accessibilityLabel("确认由该角色发布")
+                }
+                .padding(.horizontal, KnockTokens.screenPadding)
+                .padding(.vertical, KnockTokens.spacingM)
+                .background(KnockTokens.canvas)
+            }
+        }
+        .knockHiddenNavigationBar()
+        .task {
+            await loadRoles()
+            // 截图/自动化钩子（仅启动参数）：
+            // `--knock-moment-operator` 打开本面板；`--knock-moment-operator-select` 自动选中第一位角色并预填引导语。
+            let args = ProcessInfo.processInfo.arguments
+            if args.contains("--knock-moment-operator-select"), let first = roles.first {
+                // 等一帧让角色列表完成布局，再选中（选中会自动滚到引导语面板）。
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                selectedRole = first
+                guide = "今天训练场的风很舒服，想记录一下。"
+            }
+        }
+        .onChange(of: pickedItem) { _, item in
+            guard let item else { return }
+            Task { await loadPhoto(item) }
+        }
+    }
+
+    // MARK: 角色行
+
+    private func roleRow(_ role: RoleItem) -> some View {
+        let selected = selectedRole?.id == role.id
+        return KnockListRow(
+            title: role.name,
+            subtitle: role.subtitle,
+            action: { selectedRole = role }
+        ) {
+            KnockRowAvatar(avatarId: role.avatarId, name: role.name)
+        } trailing: {
+            if selected {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 17, weight: .heavy))
+                    .foregroundStyle(KnockTokens.electric)
+                    .accessibilityHidden(true)
+            } else {
+                KnockChevron()
+            }
+        }
+        .accessibilityLabel("角色 \(role.name)\(role.title.isEmpty ? "" : "，\(role.title)")")
+        .accessibilityIdentifier("moment-operator-row-\(role.id)")
+    }
+
+    // MARK: 引导语
+
+    private func guidePanel(_ role: RoleItem) -> some View {
+        KnockPanel {
+            VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
+                KnockGroupTitle(title: "引导语（可选）", systemImage: "text.quote")
+                KnockText(
+                    "给 \(role.name) 一句方向提示，例如「聊聊今天的训练」；留空则让它自由发挥。",
+                    role: .caption,
+                    color: KnockTokens.textSecondary,
+                    lineSpacing: 2
+                )
+                TextField("想让它发什么…（可留空）", text: $guide, axis: .vertical)
+                    .lineLimit(1...3)
+                    .textFieldStyle(KnockTextFieldStyle(height: 44))
+                    .accessibilityLabel("角色动态引导语")
+                if !guide.isEmpty {
+                    KnockText("\(guide.count) 字", role: .caption, color: KnockTokens.textTertiary)
+                }
+            }
+        }
+    }
+
+    // MARK: 可选图片
+
+    private var imagePanel: some View {
+        KnockPanel(padding: KnockTokens.spacingM) {
+            VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
+                PhotosPicker(selection: $pickedItem, matching: .images, photoLibrary: .shared()) {
+                    HStack(spacing: KnockTokens.spacingS) {
+                        Image(systemName: "photo")
+                            .font(.system(size: 13, weight: .heavy))
+                        Text(pickedImage == nil ? "选择图片（可选）" : "更换图片")
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(KnockTokens.textPrimary)
+                    .padding(.horizontal, KnockTokens.spacingL)
+                    .frame(minHeight: KnockTokens.buttonHeight)
+                    .background(
+                        Capsule(style: .continuous)
+                            .strokeBorder(
+                                KnockTokens.strokeDashed,
+                                style: StrokeStyle(lineWidth: KnockTokens.strokeWidth, dash: [5, 4])
+                            )
+                    )
+                }
+                .accessibilityLabel("为角色动态选择图片")
+
+                if let pickedImage {
+                    ZStack(alignment: .topTrailing) {
+                        Image(uiImage: pickedImage)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(height: 150)
+                            .frame(maxWidth: .infinity)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .strokeBorder(KnockTokens.strokeSecondary, lineWidth: KnockTokens.strokeWidth)
+                            }
+                        KnockCloseButton(label: "移除图片") {
+                            self.pickedImage = nil
+                            pickedItem = nil
+                        }
+                        .padding(KnockTokens.spacingS)
+                    }
+                }
+
+                if isIngesting {
+                    KnockLoadingPanel("图片处理中…")
+                }
+            }
+        }
+    }
+
+    // MARK: 数据 / 动作
+
+    private func loadRoles() async {
+        isLoadingRoles = true
+        switch await environment.bridge.loadRoles() {
+        case .success(let list):
+            roles = list
+        case .failure(let error):
+            errorText = "读取角色失败：\(error.message)"
+        }
+        isLoadingRoles = false
+    }
+
+    private func loadPhoto(_ item: PhotosPickerItem) async {
+        isIngesting = true
+        errorText = nil
+        defer { isIngesting = false }
+        do {
+            guard let data = try await item.loadTransferable(type: Data.self),
+                  let image = UIImage(data: data) else {
+                errorText = "无法读取这张图片，请重新选择"
+                return
+            }
+            pickedImage = image
+        } catch {
+            errorText = "读取图片失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func publish() async {
+        guard let role = selectedRole else { return }
+        isPublishing = true
+        errorText = nil
+        defer { isPublishing = false }
+        var mediaId = ""
+        if let pickedImage {
+            switch await MomentImagePipeline.ingest(pickedImage, bridge: environment.bridge) {
+            case .failure(let error):
+                errorText = error.message
+                return
+            case .success(let id):
+                mediaId = id
+            }
+        }
+        let cleanGuide = guide.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch await environment.bridge.publishMomentAsOperator(
+            operatorId: role.id,
+            guide: cleanGuide,
+            imageId: mediaId
+        ) {
+        case .success(let momentId):
+            SelfTestLog.add(
+                "moments operator publish ok id=\(momentId) operator=\(role.id)/\(role.name) " +
+                    "guide=\(cleanGuide.count) image=\(mediaId.isEmpty ? "-" : mediaId)"
+            )
+            onFinished(true)
+            dismiss()
+        case .failure(let error):
+            errorText = "发布失败：\(error.message)"
         }
     }
 }
