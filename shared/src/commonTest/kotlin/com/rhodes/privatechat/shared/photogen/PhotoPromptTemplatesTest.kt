@@ -49,8 +49,9 @@ class PhotoPromptTemplatesTest {
     @Test
     fun templateVersionIsIndependentAndExplicit() {
         // 独立 VERSION（与聊天模板的 VERSION 40+ 无关；改动文案必须 +1）。
-        assertTrue(PhotoPromptTemplates.VERSION >= 2)
-        assertTrue(PhotoPromptTemplates.SCENE_EXTRACT.contains("两行"))
+        assertTrue(PhotoPromptTemplates.VERSION >= 3)
+        assertTrue(PhotoPromptTemplates.SCENE_EXTRACT.contains("三行"))
+        assertTrue(PhotoPromptTemplates.I2I_BASE.contains(PhotoPromptTemplates.DEMEANOR_SLOT))
         assertTrue(PhotoPromptTemplates.SCENE_TURNS == 6)
     }
 
@@ -102,10 +103,48 @@ class PhotoPromptTemplatesTest {
             PhotoDialogueTurn(fromOperator = false, text = "我今晚想在拉面店吃"),
             PhotoDialogueTurn(fromOperator = true, text = "好啊，我也去"),
         )
-        val user = PhotoPromptTemplates.sceneExtractUser("安比", turns)
+        val user = PhotoPromptTemplates.sceneExtractUser("安比", "", turns)
         assertTrue(user.contains("角色：安比"))
         assertTrue(user.contains("对话者：我今晚想在拉面店吃"))
         assertTrue(user.contains("安比：好啊，我也去"))
-        assertTrue(user.contains("两行"))
+        assertTrue(user.contains("三行"))
+    }
+
+    @Test
+    fun sceneExtractUserCarriesPersonaDigest() {
+        val persona = "你是希希芙。性格贪吃，口头禅：本专员宣布你无罪释放了。雷区：不会说教。"
+        val turns = listOf(PhotoDialogueTurn(fromOperator = false, text = "你在吃什么"))
+        val user = PhotoPromptTemplates.sceneExtractUser("希希芙", persona, turns)
+        assertTrue(user.contains("性格人设摘要"), "必须把人设摘要放进抽取请求")
+        assertTrue(user.contains("本专员") || user.contains("贪吃"), "摘要应含性格/口头禅片段")
+    }
+
+    @Test
+    fun i2iPromptCarriesDemeanorFromPersona() {
+        val prompt = PhotoPromptTemplates.i2iPrompt(
+            characterName = "赛维里安",
+            scene = "治安局大厅前台",
+            lighting = "冷白顶光",
+            demeanor = "神情克制、视线略偏",
+        )
+        assertTrue(prompt.contains("神情克制"), "神态必须进入主提示词")
+        assertTrue(!prompt.contains("{demeanor}"), "槽位必须全部替换")
+    }
+
+    @Test
+    fun heuristicDemeanorMapsPersonaTraits() {
+        val cold = PhotoPromptTemplates.heuristicDemeanor("话很少，冷淡，不爱解释")
+        assertTrue(cold.contains("克制") || cold.contains("疏离"), "冷淡人设应映射为克制神态: $cold")
+        val glutton = PhotoPromptTemplates.heuristicDemeanor("喜欢吃蛋包饭，饿了就跑")
+        assertTrue(glutton.contains("塞着东西") || glutton.contains("吃"), "贪吃人设应映射为进食神态: $glutton")
+        assertEquals("", PhotoPromptTemplates.heuristicDemeanor(""))
+    }
+
+    @Test
+    fun personaDigestPrefersPersonalityFragments() {
+        val persona = "你是某人。背景很长的一段剧情说明。口头禅：本专员宣布无罪释放。雷区：不说教。"
+        val digest = PhotoPromptTemplates.personaDigest(persona)
+        assertTrue(digest.length <= PhotoPromptTemplates.PERSONA_MAX_CHARS)
+        assertTrue(digest.contains("口头禅") || digest.contains("雷区") || digest.contains("背景"), digest)
     }
 }

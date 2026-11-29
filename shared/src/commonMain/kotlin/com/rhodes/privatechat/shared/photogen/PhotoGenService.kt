@@ -191,7 +191,9 @@ class PhotoGenService(
         emit(PhotoGenEvent.Started)
 
         // 2) 场景构建（模型 8s 超时 → 本地兜底；永不抛业务异常）。
-        val scene = sceneBuilder.build(request.sessionId, request.operatorName, request.seedText)
+        val scene = sceneBuilder.build(
+            request.sessionId, request.operatorName, request.seedText, request.personaAnchor,
+        )
         emit(PhotoGenEvent.SceneReady(scene))
 
         // 3) 生图配置（每次重新读，设置保存后立即生效）。
@@ -221,7 +223,9 @@ class PhotoGenService(
         }
 
         // 4) 提示词（固定模板只替换 3 个槽位）。
-        val prompt = PhotoPromptTemplates.i2iPrompt(request.operatorName, scene.text, scene.lighting)
+        val prompt = PhotoPromptTemplates.i2iPrompt(
+            request.operatorName, scene.text, scene.lighting, scene.demeanor,
+        )
 
         // 5) 提交即计费：真实请求会消耗一张图的钱，配额在提交前记账（失败也计入，防止重试风暴）。
         quota.recordGeneration(request.sessionId)

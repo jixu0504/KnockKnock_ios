@@ -33,6 +33,8 @@ class PhotoScene(
     val lighting: String,
     val source: String,
     val detail: String,
+    /** 0.4.0：由角色人设推出的神态动作（≤30 字；空则由提示词中性兜底）。 */
+    val demeanor: String = "",
 ) {
     val fromModel: Boolean get() = source == PhotoSceneSources.MODEL
 
@@ -75,23 +77,36 @@ class PhotoSceneBuilder(
     private val timeoutMillis: Long = PhotoPromptTemplates.SCENE_EXTRACT_TIMEOUT_MS,
 ) {
 
-    suspend fun build(sessionId: String, operatorName: String, seedText: String = ""): PhotoScene {
+    suspend fun build(
+        sessionId: String,
+        operatorName: String,
+        seedText: String = "",
+        persona: String = "",
+    ): PhotoScene {
         val turns = runCatching { context.recentTurns(sessionId, PhotoPromptTemplates.SCENE_TURNS) }
             .getOrDefault(emptyList())
         val blocked = runCatching { blockedTerms() }.getOrDefault(emptyList())
         val userTexts = turns.filter { !it.fromOperator }.map { it.text } +
             listOfNotNull(seedText.takeIf { it.isNotBlank() })
         val fallback = heuristicScene(operatorName, userTexts)
+        // 人设 → 神态兜底（模型抽取失败时也保证照片体现性格）
+        val personaDemeanor = PhotoPromptTemplates.heuristicDemeanor(persona)
 
-        val raw = extractFromModel(operatorName, turns)
+        val raw = extractFromModel(operatorName, persona, turns)
         if (raw != null) {
             val parsed = parseExtractedScene(raw)
             if (parsed != null) {
                 val scene = PhotoPromptTemplates.sanitizeScene(parsed.first, blocked, 40)
                 val lighting = PhotoPromptTemplates.sanitizeScene(parsed.second, blocked, 16)
                     .ifBlank { PhotoPromptTemplates.DEFAULT_LIGHTING }
+                val demeanor = PhotoPromptTemplates.sanitizeScene(parsed.third, blocked, 30)
+                    .ifBlank { personaDemeanor }
                 if (!PhotoPromptTemplates.looksUnsafe(scene + lighting, blocked) && scene.isNotBlank()) {
-                    return PhotoScene(scene, lighting, PhotoSceneSources.MODEL, "模型抽取成功（${turns.size} 条上下文）")
+                    return PhotoScene(
+                        scene, lighting, PhotoSceneSources.MODEL,
+                        "模型抽取成功（${turns.size} 条上下文 / 神态=${if (parsed.third.isBlank()) "人设兜底" else "模型"}）",
+                        demeanor,
+                    )
                 }
             }
             return PhotoScene(
@@ -99,6 +114,7 @@ class PhotoSceneBuilder(
                 fallback.second,
                 fallback.third,
                 "模型输出不合规（原始=${raw.take(80)}）→ 本地兜底",
+                personaDemeanor,
             )
         }
         return PhotoScene(
@@ -106,16 +122,18 @@ class PhotoSceneBuilder(
             fallback.second,
             fallback.third,
             if (extractor == null) "未注入场景抽取器 → 本地兜底" else "模型抽取失败/超时（${timeoutMillis}ms）→ 本地兜底",
+            personaDemeanor,
         )
     }
 
     /** 模型抽取（失败/超时/异常一律 null，绝不阻塞主链路）。 */
     private suspend fun extractFromModel(
         operatorName: String,
+        persona: String,
         turns: List<PhotoDialogueTurn>,
     ): String? {
         val extract = extractor ?: return null
-        val userPrompt = PhotoPromptTemplates.sceneExtractUser(operatorName, turns)
+        val userPrompt = PhotoPromptTemplates.sceneExtractUser(operatorName, persona, turns)
         return try {
             withTimeoutOrNull(timeoutMillis) {
                 extract.extract(PhotoPromptTemplates.SCENE_EXTRACT, userPrompt)?.trim()?.ifBlank { null }
@@ -134,7 +152,7 @@ class PhotoSceneBuilder(
  * 容错点（模型常犯）：带 `场景：`/`光照：` 前缀、行内用逗号分隔、多输出一行示例。
  * 解析失败（空行/命中「抱歉」等）返回 null，由调用方走兜底。
  */
-internal fun parseExtractedScene(raw: String): Pair<String, String>? {
+internal fun parseExtractedScene(raw: String): Triple<String, String, String>? {
     val lines = raw.lines()
         .map { it.trim().removePrefix("-").trim() }
         .filter { it.isNotBlank() }
@@ -145,7 +163,10 @@ internal fun parseExtractedScene(raw: String): Pair<String, String>? {
     val lightingLine = lines.drop(1).firstOrNull()
         ?.let { it.removePrefix("光照：").removePrefix("光照:").removePrefix("第2行：").trim() }
         .orEmpty()
-    return sceneLine to lightingLine
+    val demeanorLine = lines.drop(2).firstOrNull()
+        ?.let { it.removePrefix("神态动作：").removePrefix("神态：").removePrefix("第3行：").trim() }
+        .orEmpty()
+    return Triple(sceneLine, lightingLine, demeanorLine)
 }
 
 // ---------------------------------------------------------------------------
