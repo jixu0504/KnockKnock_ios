@@ -2,19 +2,22 @@
 //  KnockMegaTextBackground.swift
 //  「敲敲」0.3.8 背景层：斜向滚动播放的大字块「ZENLESS ZONE ZERO」。
 //
-//  设计依据（用户提供的参考图）：
-//  - 深色底上有**斜向**（自左下向右上）排列的超大号英文标题块，低对比、作为纹理存在；
-//  - 字块会缓慢**沿自身方向滚动**（近似无缝循环），不抢内容；
-//  - 多行不同字号/透明度/速度，形成前后层次（近大远小、近快远慢）。
+//  0.3.9 修订（用户反馈「滚动字块太小」）：
+//  - **不再用 SwiftUI 文本排版**，改为 `UIGraphicsImageRenderer` 一次性把整句
+//    以超大字号（260 / 300 / 420pt）**绘制成位图**，再对位图做平铺 + offset 动画。
+//    原因：SwiftUI 里 `Text` 受布局与字号上限影响，实测不够大；位图方案可以任意放大且更省性能
+//    （每帧只改变换矩阵，不重排文字）。
+//  - 三行字块尺寸明显加大，旋转 -17° 斜向铺满整屏，低对比、作为背景纹理。
 //
 //  纪律：
-//  - 纯 `Text` 实体渲染，**不用模糊/渐变**（敲敲体系禁止）；
-//  - 仅变换 offset，不做逐帧重排（性能友好）；一行只测量一次宽度；
-//  - `减弱动态效果` → 停止滚动（保留静态字块轮廓）；
-//  - `降低透明度` 或全局纹理关闭 → 整个字块层隐藏，只留纯色底。
+//  - 纯色字形绘制，**不用模糊/渐变**（敲敲体系禁止）；
+//  - 位图按 (文案, 字号, 颜色, 深色) 缓存，只绘制一次；
+//  - `减弱动态效果` → 停止滚动（保留静态字块）；
+//  - `降低透明度` 或全局纹理关闭 → 整层隐藏，只留纯色底。
 //
 
 import SwiftUI
+import UIKit
 
 struct KnockMegaTextBackground: View {
     /// 字块文案（默认按参考图使用 ZENLESS ZONE ZERO）。
@@ -25,92 +28,161 @@ struct KnockMegaTextBackground: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.knockTextureEnabled) private var textureEnabled
 
+    /// 深色底：暗灰字块（不再用纯白，避免抢眼）
+    private static let darkInk = UIColor(white: 0.50, alpha: 1.0)
+    /// 浅色底：浅灰字块
+    private static let lightInk = UIColor(white: 0.62, alpha: 1.0)
+    private static let darkOpacity: Double = 0.10
+    private static let lightOpacity: Double = 0.10
+
+    /// 固定大字号（用户要求「调大字号」）。行距比字高小，靠大字形填满屏幕。
+    private static let uniformFontSize: CGFloat = 560
+    /// 行数：4 行，行距 = 屏高/4（明显小于字高 → 紧密铺排）
+    private static let targetRowCount = 4
+    /// 大写字母实际视觉高度 ÷ 字号（PingFang Black 全大写约 0.74）。
+    private static let capHeightRatio: CGFloat = 0.74
+
+    struct Layer: Hashable {
+        let centerY: CGFloat
+        let fontSize: CGFloat
+        let duration: Double
+        let opacityScale: Double
+    }
+
+    /// 固定字号 + 紧密行距排版：
+    /// - 行距 = 屏高 / 行数（明显小于字高，形成密集层叠的斜向大字带）；
+    /// - 首尾各溢出半行，避免上下边缘露白。
+    static func layers(fittingHeight h: CGFloat) -> [Layer] {
+        let rows = max(2, targetRowCount)
+        let slot = h / CGFloat(rows)
+        let durations: [Double] = [300, 205, 260, 175]
+        let scales: [Double] = [0.8, 0.95, 0.85, 0.95]
+        return (0..<rows).map { index in
+            Layer(
+                centerY: slot * (CGFloat(index) + 0.5),
+                fontSize: uniformFontSize,
+                duration: durations[index % durations.count],
+                opacityScale: scales[index % scales.count]
+            )
+        }
+    }
+
     private var isVisible: Bool { textureEnabled && !reduceTransparency }
     private var isDark: Bool { colorScheme == .dark }
-
-    /// 深色底用白字（低透明度），浅色底用黑字（更低透明度），避免压住正文。
-    private var ink: Color {
-        isDark ? Color.white : Color.black
-    }
 
     var body: some View {
         GeometryReader { proxy in
             if isVisible {
-                let w = proxy.size.width
                 let h = proxy.size.height
+                // 统一字号 + 按字形高度排版：行距 = 字高 × 完全不重叠系数，
+                // 行数由屏高自动算出（3 行），使字块**铺满整屏且互不重叠**。
                 ZStack {
-                    // 三条字块带：大→中→小，透明度递增（越小越淡），速度错开
-                    band(fontSize: 132, opacity: isDark ? 0.10 : 0.055, duration: 150, y: h * 0.20, width: w)
-                    band(fontSize: 84, opacity: isDark ? 0.075 : 0.045, duration: 210, y: h * 0.50, width: w)
-                    band(fontSize: 168, opacity: isDark ? 0.06 : 0.035, duration: 120, y: h * 0.82, width: w)
+                    ForEach(Array(Self.layers(fittingHeight: h).enumerated()), id: \.offset) { index, layer in
+                        band(
+                            fontSize: layer.fontSize,
+                            opacity: (isDark ? Self.darkOpacity : Self.lightOpacity) * layer.opacityScale,
+                            duration: layer.duration,
+                            y: layer.centerY
+                        )
+                    }
                 }
             }
         }
+        .clipped()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
-    private func band(fontSize: CGFloat, opacity: Double, duration: Double, y: CGFloat, width: CGFloat) -> some View {
-        MegaTextRow(
+    private func band(fontSize: CGFloat, opacity: Double, duration: Double, y: CGFloat) -> some View {
+        MegaDrawnRow(
             phrase: phrase,
             fontSize: fontSize,
-            color: ink.opacity(opacity),
+            color: (isDark ? Self.darkInk : Self.lightInk).withAlphaComponent(opacity),
             duration: duration,
             animate: !reduceMotion
         )
-        // 斜向：文本沿 -17° 排列，整体略超出屏幕左右边界以免旋转后露白
+        // 斜向：整行沿 -17° 排列；宽度给足，避免旋转后左右露白
         .rotationEffect(.degrees(-17))
-        .frame(width: width * 1.35, height: fontSize * 1.5)
-        .position(x: width / 2, y: y)
+        .frame(height: fontSize * 1.35)
+        .position(x: UIScreen.main.bounds.width / 2, y: y)
     }
 }
 
-/// 单条无缝循环字块：重复 N 份文案，按「一份 + 间距」的整数倍位移，循环即无痕。
-private struct MegaTextRow: View {
+// MARK: - 位图绘制
+
+private enum KnockMegaTextRenderer {
+    private static let cache = NSCache<NSString, UIImage>()
+
+    /// 把整句按指定字号绘制成位图（白色/黑色纯色字形，无模糊无描边）。
+    static func image(phrase: String, fontSize: CGFloat, color: UIColor) -> UIImage? {
+        let key = "\(phrase)|\(fontSize)|\(color.description)" as NSString
+        if let cached = cache.object(forKey: key) { return cached }
+
+        let font = UIFont.systemFont(ofSize: fontSize, weight: .black)
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: color,
+            .kern: fontSize * 0.006,
+        ]
+        let string = NSAttributedString(string: phrase, attributes: attributes)
+        let bound = string.size()
+        // 上下各留 8% 余量，避免重音字形被裁
+        let padding = fontSize * 0.12
+        let size = CGSize(width: ceil(bound.width) + padding * 2,
+                          height: ceil(bound.height) + padding * 2)
+
+        let format = UIGraphicsImageRendererFormat()
+        format.opaque = false
+        format.scale = 3
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+        let image = renderer.image { _ in
+            string.draw(at: CGPoint(x: padding, y: padding))
+        }
+        cache.setObject(image, forKey: key)
+        return image
+    }
+}
+
+// MARK: - 单行无缝滚动
+
+private struct MegaDrawnRow: View {
     let phrase: String
     let fontSize: CGFloat
-    let color: Color
+    let color: UIColor
     let duration: Double
     let animate: Bool
 
-    @State private var unitWidth: CGFloat = 0
     @State private var offset: CGFloat = 0
+    @State private var didStart = false
 
-    private var spacing: CGFloat { fontSize * 0.85 }
-    private let repeatCount = 5
+    private var spacing: CGFloat { fontSize * 0.18 }
 
     var body: some View {
-        HStack(spacing: spacing) {
-            ForEach(0..<repeatCount, id: \.self) { _ in
-                label
-            }
-        }
-        .fixedSize()
-        .offset(x: offset)
-        .animation(
-            animate && unitWidth > 0
-                ? .linear(duration: duration).repeatForever(autoreverses: false)
-                : nil,
-            value: offset
-        )
-        .onAppear {
-            guard animate, unitWidth > 0 else { return }
-            offset = -(unitWidth + spacing)
-        }
-    }
-
-    private var label: some View {
-        Text(phrase)
-            .font(.system(size: fontSize, weight: .black))
-            .kerning(fontSize * 0.03)
-            .foregroundStyle(color)
-            .fixedSize()
-            .background {
-                // 只测一次单份宽度：位移量 = 一份宽度 + 间距，恰好是无缝循环步长
-                GeometryReader { g in
-                    Color.clear
-                        .onAppear { if unitWidth == 0 { unitWidth = g.size.width } }
+        if let image = KnockMegaTextRenderer.image(phrase: phrase, fontSize: fontSize, color: color) {
+            let unitWidth = image.size.width / image.scale
+            let unitHeight = image.size.height / image.scale
+            HStack(spacing: spacing) {
+                ForEach(0..<5, id: \.self) { _ in
+                    Image(uiImage: image)
+                        .resizable()
+                        .frame(width: unitWidth, height: unitHeight)
                 }
             }
+            .fixedSize()
+            .offset(x: offset)
+            .animation(
+                animate && didStart
+                    ? .linear(duration: duration).repeatForever(autoreverses: false)
+                    : nil,
+                value: offset
+            )
+            .onAppear {
+                guard animate, !didStart else { return }
+                didStart = true
+                offset = 0
+                // 位移 = 一份位图宽 + 间距 → 无缝循环
+                offset = -(unitWidth + spacing)
+            }
+        }
     }
 }

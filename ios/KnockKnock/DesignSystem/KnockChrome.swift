@@ -474,10 +474,9 @@ struct KnockTabBar<Value: Hashable>: View {
         .frame(maxWidth: .infinity)
         .padding(.horizontal, KnockTokens.screenPadding)
         .padding(.top, KnockTokens.spacingS)
+        // 底部留白：让列表内容停在胶囊上方，避免从胶囊下方露出一截行（悬浮态专属）
         .padding(.bottom, KnockTokens.spacingXS)
-        .background {
-            // 实色底并延伸到 Home Indicator 区域（禁止玻璃/半透明）
-            KnockTokens.canvas.ignoresSafeArea(edges: .bottom)
-        }
+        // 0.3.9：改为**悬浮胶囊**——去掉整条不透明底色块，让页面背景从下方透出；
+        // 胶囊本身（panel 实色 + 1pt 描边）即视觉容器，符合「禁止玻璃/半透明」纪律。
     }
 }

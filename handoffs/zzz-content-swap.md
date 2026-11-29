@@ -223,3 +223,14 @@ behavior/private/director chars=3956 全部 false（私聊未被污染 ✅）
 
 ### 诊断钩子（仅启动参数触发，零用户路径影响）
 `--provider-setup/--provider-model/--provider-key/--provider-url`（运行时注入供应商，不落仓库）、`--director-live-test --director-lines`（多轮真实对话并逐轮落盘）、`--prompt-dump-selftest`（分层提示词验证）、`--group-mode-director-demo`。
+
+## 13. v0.3.9 背景与 TabBar 改版
+
+- **背景大字块**（`DesignSystem/KnockMegaTextBackground.swift` 新增）：
+  - 用 `UIGraphicsImageRenderer` 把 `ZENLESS ZONE ZERO` 按大字号绘制成位图再平铺，避免 SwiftUI Text 排版在超大字号下的限制；每帧只改变换矩阵。
+  - 参数：统一 560pt、字重 `.black`、**无描边**、字距 0.006em、串间距 0.18em、倾角 -17°、4 行（行距=屏高/4）。
+  - 墨色：深色底 `white: 0.50`（暗灰）、浅色底 `0.62`，不透明度 10%；深浅色分别取色。
+  - 仅主界面与二级页启用（`KnockCamoBackground.megaText` 默认 true）；`GlassTokens.chatBackground` 显式 `megaText: false`，**聊天会话页保持原样**。
+  - 无障碍：减弱动态效果→停止滚动；降低透明度→整层隐藏。
+- **TabBar 悬浮化**（`DesignSystem/KnockChrome.swift`）：移除整条不透明 `canvas` 底色块（含延伸到 Home Indicator 区），只保留胶囊本体（panel 实色 + 1pt 描边）；内容从胶囊下方透出属预期悬浮态，未加底部遮挡。
+- 版本 0.3.8 → **0.3.9（build 12）**。
