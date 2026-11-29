@@ -23,6 +23,10 @@ import Combine
 import PhotosUI
 
 struct ChatView: View {
+    /// 端到端照片调试钩子的一次性闸门（防止每次进入聊天页重复自动发送）。
+    static var photoE2EDidRun = false
+    /// 看图/保存截图钩子的一次性闸门。
+    static var imagePreviewDidRun = false
     @StateObject private var model: ChatViewModel
     @EnvironmentObject private var router: AppRouter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -72,19 +76,44 @@ struct ChatView: View {
             await model.load()
             // v0.4.0 端到端验证钩子（仅启动参数）：自动发送指定文本，等待照片生成并落日志
             // 用法：--photo-e2e-test "<用户消息>"；配合 --imagegen-setup 注入生图 Key。
-            if let idx = ProcessInfo.processInfo.arguments.firstIndex(of: "--photo-e2e-test"),
+            // **只跑一次**：ChatView.task 会在每次进入/切换会话时重跑，若不设一次性标志
+            // 会反复自动发消息（真机调试时曾误触发，务必保持此防抖）。
+            // 截图/验证钩子：`--image-preview-hold` 打开最近一张图片的全屏查看并停留；
+            // 附带 `--image-save-test` 时自动保存一次到相册并记录结果（仅启动参数触发）。
+            if ChatView.imagePreviewDidRun == false,
+               ProcessInfo.processInfo.arguments.contains("--image-preview-hold") {
+                ChatView.imagePreviewDidRun = true
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                if let imageMessage = model.messages.last(where: { $0.isImage && model.imageURL(for: $0) != nil }) {
+                    model.fullscreenImage = imageMessage
+                    SelfTestLog.add("image preview hold messageId=\(imageMessage.id)")
+                    if ProcessInfo.processInfo.arguments.contains("--image-save-test"),
+                       let url = model.imageURL(for: imageMessage) {
+                        KnockPhotoSaver.save(fileURL: url) { reason in
+                            SelfTestLog.add("image save test result=\(reason ?? "已保存到相册")")
+                            NSLog("[KnockKnock][ImageSaveTest] %@", reason ?? "ok")
+                        }
+                    }
+                }
+            }
+            if ChatView.photoE2EDidRun == false,
+               let idx = ProcessInfo.processInfo.arguments.firstIndex(of: "--photo-e2e-test"),
                idx + 1 < ProcessInfo.processInfo.arguments.count {
+                ChatView.photoE2EDidRun = true
                 let text = ProcessInfo.processInfo.arguments[idx + 1]
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
                 SelfTestLog.add("photo e2e send text=\(text)")
                 model.draft = text
                 model.send()
-                // 等聊天回合 + 照片生成（总预算 150s）
-                for _ in 0..<150 where model.photoState == .idle || model.photoState.isPendingForTest {
+                // 等聊天回合 + 照片生成（预算 120s）：先是 pending，出图后回 idle
+                var waited = 0
+                while waited < 120 {
                     try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    waited += 1
+                    if case .failed = model.photoState { break }
+                    if waited > 3, model.photoState == .idle { break }
                 }
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
-                SelfTestLog.add("photo e2e done state=\(model.photoState)")
+                SelfTestLog.add("photo e2e done state=\(model.photoState) waited=\(waited)s")
             }
             // 新需求取证钩子：--chat-avatar-profile 自动触发「点头像进角色简介」同一路径
             if ProcessInfo.processInfo.arguments.contains("--chat-avatar-profile") {
@@ -893,6 +922,9 @@ struct FullScreenImageView: View {
     var onClose: () -> Void
 
     @State private var image: UIImage?
+    /// 保存到相册的结果提示（nil = 不显示；1.8s 后自动消失）
+    @State private var saveFeedback: String?
+    @State private var isSaving = false
 
     var body: some View {
         ZStack {
@@ -925,6 +957,13 @@ struct FullScreenImageView: View {
                 .padding(.horizontal, KnockTokens.screenPadding)
                 .padding(.top, KnockTokens.spacingS)
                 Spacer()
+                // 右下角「保存到相册」（0.4.x）：只写入相册，不读相册、不上传。
+                HStack {
+                    Spacer()
+                    saveButton
+                }
+                .padding(.horizontal, KnockTokens.screenPadding)
+                .padding(.bottom, KnockTokens.spacingM)
                 if !caption.isEmpty {
                     KnockText(
                         caption,
@@ -939,6 +978,18 @@ struct FullScreenImageView: View {
                 }
             }
         }
+        .overlay(alignment: .top) {
+            if let saveFeedback {
+                KnockText(saveFeedback, role: .captionStrong, color: KnockTokens.textOnDark, lineLimit: 2)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(Capsule(style: .continuous).fill(KnockTokens.panelInset))
+                    .padding(.top, 60)
+                    .padding(.horizontal, KnockTokens.screenPadding)
+                    .transition(.opacity)
+            }
+        }
         .task(id: url) {
             guard let url, url.isFileURL else { return }
             let path = url.path
@@ -947,6 +998,56 @@ struct FullScreenImageView: View {
             }.value
         }
         .onTapGesture { onClose() }
+    }
+
+    /// 右下角保存按钮（胶囊 + 相册图标；保存中显示进度，完成后显示「已保存」）。
+    private var saveButton: some View {
+        Button {
+            guard !isSaving else { return }
+            guard let url, url.isFileURL else {
+                flash("这张图片没有本地文件，无法保存")
+                return
+            }
+            isSaving = true
+            KnockPhotoSaver.save(fileURL: url) { reason in
+                isSaving = false
+                if let reason {
+                    flash(reason)
+                } else {
+                    flash("已保存到相册")
+                    SelfTestLog.add("photo save to album ok path=\(url.lastPathComponent)")
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                if isSaving {
+                    ProgressView().tint(KnockTokens.canvas).scaleEffect(0.7)
+                } else {
+                    Image(systemName: "square.and.arrow.down")
+                        .font(.system(size: 13, weight: .bold))
+                }
+                KnockText(isSaving ? "保存中" : "保存到相册", role: .captionStrong, color: KnockTokens.canvas, lineLimit: 1)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(Capsule(style: .continuous).fill(KnockTokens.electric))
+        }
+        .buttonStyle(.plain)
+        .disabled(isSaving || image == nil)
+        .opacity(image == nil ? 0.4 : 1)
+        .accessibilityLabel("保存到相册")
+        .id("image-save-button")
+    }
+
+    /// 轻提示（复用聊天页同款黑底胶囊观感）。
+    private func flash(_ text: String) {
+        withAnimation(.easeOut(duration: 0.18)) { saveFeedback = text }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            withAnimation(.easeIn(duration: 0.18)) {
+                if saveFeedback == text { saveFeedback = nil }
+            }
+        }
     }
 
     private var unavailable: some View {

@@ -546,6 +546,10 @@ struct MomentFullscreenImage: View {
     let imageId: String
     var onClose: () -> Void
 
+    /// 保存到相册的结果提示（nil = 不显示；1.8s 后自动消失）。
+    @State private var saveFeedback: String?
+    @State private var isSaving = false
+
     var body: some View {
         ZStack {
             KnockTokens.canvas.ignoresSafeArea()
@@ -565,9 +569,65 @@ struct MomentFullscreenImage: View {
                 }
                 .padding(KnockTokens.screenPadding)
                 Spacer()
+                // 右下角「保存到相册」（0.4.x，与聊天全屏看图同款）
+                HStack {
+                    Spacer()
+                    Button {
+                        guard !isSaving else { return }
+                        let path = AppGraphClient.shared.momentImagePath(imageId: imageId)
+                        guard !path.isEmpty, FileManager.default.fileExists(atPath: path) else {
+                            flash("这张图片没有本地文件，无法保存")
+                            return
+                        }
+                        isSaving = true
+                        KnockPhotoSaver.save(fileURL: URL(fileURLWithPath: path)) { reason in
+                            isSaving = false
+                            flash(reason ?? "已保存到相册")
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if isSaving {
+                                ProgressView().tint(KnockTokens.canvas).scaleEffect(0.7)
+                            } else {
+                                Image(systemName: "square.and.arrow.down")
+                                    .font(.system(size: 13, weight: .bold))
+                            }
+                            KnockText(isSaving ? "保存中" : "保存到相册", role: .captionStrong, color: KnockTokens.canvas, lineLimit: 1)
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                        .background(Capsule(style: .continuous).fill(KnockTokens.electric))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isSaving)
+                    .accessibilityLabel("保存到相册")
+                }
+                .padding(.horizontal, KnockTokens.screenPadding)
+                .padding(.bottom, KnockTokens.spacingM)
+            }
+            if let saveFeedback {
+                VStack {
+                    KnockText(saveFeedback, role: .captionStrong, color: KnockTokens.textOnDark, lineLimit: 2)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                        .background(Capsule(style: .continuous).fill(KnockTokens.panelInset))
+                        .padding(.top, 60)
+                    Spacer()
+                }
             }
         }
         .knockHiddenNavigationBar()
+    }
+
+    private func flash(_ text: String) {
+        withAnimation(.easeOut(duration: 0.18)) { saveFeedback = text }
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            withAnimation(.easeIn(duration: 0.18)) {
+                if saveFeedback == text { saveFeedback = nil }
+            }
+        }
     }
 }
 

@@ -8,7 +8,9 @@
 	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
-		<key>UIAppFonts</key>
+		<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>保存角色发送的图片到你的相册。敲敲只写入你手动点「保存」的图片，不会读取或上传你的相册。</string>
+	<key>UIAppFonts</key>
 	<array>
 		<string>InpinHongMengTi_ZZZ_SC_Regular.ttf</string>
 	</array>

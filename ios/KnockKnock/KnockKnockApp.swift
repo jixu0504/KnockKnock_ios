@@ -85,6 +85,22 @@ private struct RootShell: View {
                 if ProcessInfo.processInfo.arguments.contains("--imagegen-setup") {
                     _ = SelfTestDriver.applyImageGenOverrideIfNeeded(environment: environment)
                 }
+                // 诊断：`--photo-status` 打印生图能力状态（configured/enabled/provider/model/配额），
+                // 真机排查「角色只回文字不生成照片」用（仅启动参数触发）。
+                if ProcessInfo.processInfo.arguments.contains("--photo-status") {
+                    let status = environment.bridge.photoStatus(sessionId: "")
+                    NSLog(
+                        "[KnockKnock][PhotoDiag] configured=%d enabled=%d ready=%d provider=%@ name=%@ model=%@ size=%@ reason=%@",
+                        status.configured ? 1 : 0, status.enabled ? 1 : 0, status.ready ? 1 : 0,
+                        status.provider, status.providerName, status.model, status.size, status.reason
+                    )
+                    NSLog(
+                        "[KnockKnock][PhotoDiag] quota session=%d/%d global=%d/%d hourly=%d/%d",
+                        status.dailyUsedSession, status.dailyLimitSession,
+                        status.dailyUsedGlobal, status.dailyLimitGlobal,
+                        status.hourlyUsed, status.hourlyLimit
+                    )
+                }
                 // v0.3.6 诊断钩子：--prompt-dump-selftest 打印群聊导演/线下/线上三种模式的模板解析文本，
                 // 用于在无触控环境确认「导演群聊用户不在场」约束真实进入提示词（对用户路径零影响）。
                 if ProcessInfo.processInfo.arguments.contains("--prompt-dump-selftest") {

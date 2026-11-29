@@ -86,6 +86,8 @@ struct ProviderSettingsView: View {
     @State private var modelTab: ProviderModelTab = .chat
     @State private var imageGenStatus: ImageGenStatusItem?
     @State private var imageGenProvider: String = "qwen_image_3_0"
+    /// 角色照片总开关（settings 键 `photo_gen_enabled`；默认关闭，需用户显式开启）。
+    @State private var photoEnabled = false
     @State private var imageGenEndpoint: String = ""
     @State private var imageGenModel: String = ""
     @State private var imageGenSize: String = "768x1024"
@@ -698,6 +700,23 @@ struct ProviderSettingsView: View {
                         }
                     }
 
+                    KnockDivider()
+
+                    // 总开关：关闭时完全不调用供应商（零请求零花费）。缺了这个开关会导致
+                    // 「配好 Key 但角色只回文字」，是真机上最常见的静默失败点。
+                    SettingsKnockToggleRow(
+                        title: "启用角色照片",
+                        detail: "开启后，在私聊线上模式对角色说「发张照片看看」会真的生成照片；关闭则不触发、不产生任何费用。",
+                        isOn: Binding(
+                            get: { photoEnabled },
+                            set: { newValue in
+                                photoEnabled = newValue
+                                SelfTestLog.add("settings photo_gen_enabled=\(photoEnabled)")
+                                savePhotoEnabled()
+                            }
+                        )
+                    )
+
                     if let imageGenStatus {
                         HStack(spacing: KnockTokens.spacingS) {
                             Text("configured=\(imageGenStatus.configured ? "true" : "false")")
@@ -846,7 +865,17 @@ struct ProviderSettingsView: View {
         }
     }
 
+    /// 读/写照片总开关（`photo_gen_enabled`）。
+    private func loadPhotoEnabled() {
+        photoEnabled = environment.bridge.photoStatus(sessionId: "").enabled
+    }
+
+    private func savePhotoEnabled() {
+        environment.bridge.setPhotoEnabled(photoEnabled)
+    }
+
     private func reloadImageGen() {
+        loadPhotoEnabled()
         let status = environment.bridge.imageGenStatus()
         imageGenStatus = status
         imageGenProvider = status.provider
