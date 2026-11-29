@@ -628,7 +628,7 @@ struct SettingsKnockInfoLine: View {
             Text(value)
                 .font(monospaced
                       ? .system(size: 11, design: .monospaced)
-                      : .system(size: 12))
+                      : KnockTypography.font(size: 12))
                 .foregroundStyle(KnockTokens.textPrimary)
                 .lineLimit(3)
                 .truncationMode(.middle)

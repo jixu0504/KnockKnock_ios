@@ -234,3 +234,27 @@ behavior/private/director chars=3956 全部 false（私聊未被污染 ✅）
   - 无障碍：减弱动态效果→停止滚动；降低透明度→整层隐藏。
 - **TabBar 悬浮化**（`DesignSystem/KnockChrome.swift`）：移除整条不透明 `canvas` 底色块（含延伸到 Home Indicator 区），只保留胶囊本体（panel 实色 + 1pt 描边）；内容从胶囊下方透出属预期悬浮态，未加底部遮挡。
 - 版本 0.3.8 → **0.3.9（build 12）**。
+
+## 14. v0.4.0「角色照片生成」开发中（2026-11-29）
+
+### 已完成模块
+| 任务 | 产出 | 验证 |
+|---|---|---|
+| P0 闸门/配额/配置选项卡 | `photogen/PhotoIntentGate.kt`（模式闸门 D2）、`PhotoQuota.kt`（冷却60s/会话日6/全局日30/小时10）、`SettingsBridge` 生图配置 | 闸门15+配额18 单测 |
+| P1 三家网关 | `OpenAIImagesGateway`(OpenAI兼容) / `DashScopeImageGateway`(万相异步) / `ImageValidator` | 45 单测 |
+| P1b 图生图网关 | `Wan25I2IGateway`（双参考图，≥512px 预检） | +21 单测（66 总） |
+| P1c qwen 同步网关 | `QwenImageGateway`（`qwen-image-3.0`，同步多模态，0.02元/张） | +18 单测（84 总） |
+| P2 编排接线 | `PhotoPromptTemplates`(VERSION2) / `PhotoSceneBuilder` / `PhotoGenService` / `PhotoBridge` / ChatEngineBridge 纯增量 hook | 64 测试；`--photo-selftest` 27 pass 0 fail；DB 实证 type=image&isMe=false |
+| P0b 默认值切换 | `DEFAULT_IMAGE_GEN_PROVIDER = qwen_image_3_0`，万相降兜底 | 36 单测 |
+| UI 字体 | 印品鸿蒙体全局 + 仿粗 0.35 weight trait（背景大字块除外） | 截图无方块（`knock-040-font-settings.png`） |
+
+### 实测结论（真实 Key）
+- 纯文生图**无法**还原 ZZZ 3D 画风 → 必须**图生图 + 双参考图**（头像锁身份 + 内置风格图锁画风）
+- 模型横评：`qwen-image-3.0` 3D 质感最佳且**便宜 10×**（0.02 vs 0.2 元/张）
+- 提示词新增两条硬约束（实测有效）：①严禁添加图1没有的配饰；②必须出现伸向镜头的手臂
+- 成本：单张 ≈0.026 元（含场景抽取与聊天），日闸 30 张 ≈ 0.6 元/日
+- 证据图：`screenshots/photo-gen/knock-040-{i2i-compare,i2i-identity,qwen-vs-wan,qwen-3d-final,t2i-v3}.png`
+
+### 进行中
+- `font-sweep`：全应用 161 处直写字体的文本替换（排除 SF Symbols / 等宽 / 背景大字块）
+- 待办：`ProviderSettingsView` 补 qwen 下拉项与默认选中（6 处，已拿到清单）；`PhotoPendingBubble` 冲印中/失败重试 UI（block 在字体 sweep 之后）

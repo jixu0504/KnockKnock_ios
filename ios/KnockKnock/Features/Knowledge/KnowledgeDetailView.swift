@@ -257,7 +257,7 @@ struct KnowledgeDetailView: View {
                         Task { await runIndex() }
                     } label: {
                         Label(book?.isIndexed == true ? "重建索引" : "开始索引", systemImage: "arrow.triangle.2.circlepath")
-                            .font(.system(size: 13, weight: .semibold))
+                            .knockFont(.captionStrong)
                     }
                     .buttonStyle(KnockPrimaryButtonStyle(fullWidth: false, height: 36))
                     .disabled(isIndexing)
@@ -268,7 +268,7 @@ struct KnowledgeDetailView: View {
                             Task { await retryFailed() }
                         } label: {
                             Label("重试失败块（\(book?.failedChunkCount ?? 0)）", systemImage: "arrow.clockwise.circle")
-                                .font(.system(size: 13, weight: .semibold))
+                                .knockFont(.captionStrong)
                         }
                         .buttonStyle(KnockSecondaryButtonStyle(fullWidth: false, height: 36))
                         .disabled(isIndexing)
@@ -280,7 +280,7 @@ struct KnowledgeDetailView: View {
                             Task { await invalidate() }
                         } label: {
                             Text("清除索引")
-                                .font(.system(size: 13, weight: .semibold))
+                                .knockFont(.captionStrong)
                         }
                         .buttonStyle(KnockDangerButtonStyle(fullWidth: false, height: 36))
                         .disabled(isIndexing)
@@ -335,7 +335,7 @@ struct KnowledgeDetailView: View {
                         Task { await runRecall() }
                     } label: {
                         Label("召回测试", systemImage: "sparkle.magnifyingglass")
-                            .font(.system(size: 13, weight: .semibold))
+                            .knockFont(.captionStrong)
                     }
                     .buttonStyle(KnockPrimaryButtonStyle(fullWidth: false, height: 36))
                     .disabled(isRecalling || recallQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

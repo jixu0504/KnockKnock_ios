@@ -127,6 +127,32 @@ enum SelfTestDriver {
         return line
     }
 
+    /// v0.4.0 诊断：从启动参数写入**生图**供应商配置（Key 仅运行时传入，不落源码/仓库）。
+    /// 用法：--imagegen-setup <providerId> --imagegen-key <key> [--imagegen-model <model>] [--imagegen-endpoint <url>]
+    static func applyImageGenOverrideIfNeeded(environment: AppEnvironment) -> String {
+        let args = ProcessInfo.processInfo.arguments
+        func value(_ flag: String) -> String? {
+            guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
+            return args[i + 1]
+        }
+        guard let providerId = value("--imagegen-setup"), let apiKey = value("--imagegen-key") else {
+            return "no-override"
+        }
+        let result = environment.bridge.saveImageGenConfiguration(
+            provider: providerId,
+            endpoint: value("--imagegen-endpoint") ?? "",
+            model: value("--imagegen-model") ?? "",
+            size: "768x1024",
+            apiKey: apiKey
+        )
+        // 同时打开照片总开关，便于端到端验证
+        environment.bridge.setPhotoEnabled(true)
+        let status = environment.bridge.imageGenStatus()
+        let line = "imagegen-setup provider=\(providerId) model=\(status.model) save=\(result.isEmpty ? "ok" : result) configured=\(status.configured)"
+        NSLog("[KnockKnock][PhotoSetup] %@", line)
+        return line
+    }
+
     /// v0.3.6 诊断：验证导演模式「用户不在场」约束真实进入各层提示词。
     static func dumpGroupPrompts(environment: AppEnvironment) async {
         let client = environment.bridge

@@ -148,7 +148,7 @@ struct KnockMenuPanel: View {
         VStack(spacing: 0) {
             if let title, !title.isEmpty {
                 Text(title)
-                    .font(.system(size: 12, weight: .semibold))
+                    .knockFont(size: 12)
                     .foregroundStyle(KnockTokens.textSecondary)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -209,7 +209,8 @@ struct KnockMenuPanel: View {
                 .accessibilityHidden(true)
 
                 Text(action.title)
-                    .font(.system(size: rowFontSize, weight: .semibold))
+                    // rowFontSize 已是 @ScaledMetric 结果，这里只换字体家族，不能再叠加 Dynamic Type
+                    .font(KnockTypography.font(size: rowFontSize))
                     .foregroundStyle(foreground(action))
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)

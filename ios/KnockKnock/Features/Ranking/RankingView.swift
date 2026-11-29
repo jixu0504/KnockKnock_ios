@@ -216,7 +216,7 @@ struct RankingView: View {
     private func rankBadge(rank: Int) -> some View {
         if rank <= 3 {
             Text("\(rank)")
-                .font(.system(size: 13, weight: .semibold))
+                .knockFont(size: 13)
                 .foregroundStyle(KnockTokens.onElectric)
                 .frame(width: 28, height: 28)
                 .background(Capsule(style: .continuous).fill(KnockTokens.electric))
@@ -227,7 +227,7 @@ struct RankingView: View {
                 .accessibilityLabel("第\(rank)名")
         } else {
             Text("#\(rank)")
-                .font(.system(size: 12, weight: .semibold))
+                .knockFont(size: 12)
                 .foregroundStyle(KnockTokens.textSecondary)
                 .frame(width: 28, height: 28)
                 .background(Capsule(style: .continuous).fill(KnockTokens.rowIconWell))

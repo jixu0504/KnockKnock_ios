@@ -375,7 +375,7 @@ struct ImpressionsView: View {
             }
 
             KnockText(entry.content, role: .caption, color: KnockTokens.textPrimary, lineSpacing: 3)
-                .font(.system(size: 15, weight: .medium))
+                .knockFont(size: 15)
 
             // 印象标签：类型 / 来源 / 证据 / 状态（Chip 流式布局，自动换行）
             KnockFlowLayout(spacing: KnockTokens.spacingXS) {

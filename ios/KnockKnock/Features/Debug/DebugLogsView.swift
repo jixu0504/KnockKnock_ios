@@ -254,14 +254,14 @@ struct DebugLogsView: View {
                         exportNow()
                     } label: {
                         Label("生成导出文件", systemImage: "doc.badge.plus")
-                            .font(.system(size: 13, weight: .semibold))
+                            .knockFont(.captionStrong)
                     }
                     .buttonStyle(KnockSecondaryButtonStyle(fullWidth: false, height: 36))
 
                     if let exportedURL {
                         ShareLink(item: exportedURL) {
                             Label("分享", systemImage: "square.and.arrow.up")
-                                .font(.system(size: 13, weight: .semibold))
+                                .knockFont(.captionStrong)
                         }
                         .buttonStyle(KnockPrimaryButtonStyle(fullWidth: false, height: 36))
                     }
@@ -270,7 +270,7 @@ struct DebugLogsView: View {
                         showClearConfirm = true
                     } label: {
                         Label("清空", systemImage: "trash")
-                            .font(.system(size: 13, weight: .semibold))
+                            .knockFont(.captionStrong)
                     }
                     .buttonStyle(KnockDangerButtonStyle(fullWidth: false, height: 36))
                 }

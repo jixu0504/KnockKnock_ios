@@ -238,7 +238,7 @@ struct MomentsView: View {
                     showComposer = true
                 } label: {
                     Label("发布", systemImage: "plus")
-                        .font(.system(size: 13, weight: .semibold))
+                        .knockFont(.captionStrong)
                 }
                 .buttonStyle(KnockPrimaryButtonStyle(fullWidth: false, height: 34))
                 .accessibilityLabel("发布动态")
@@ -530,7 +530,7 @@ struct MomentImageThumb: View {
                 .frame(height: 120)
                 .overlay {
                     Label("图片无法显示", systemImage: "photo")
-                        .font(.system(size: 13, weight: .semibold))
+                        .knockFont(.captionStrong)
                         .foregroundStyle(KnockTokens.textSecondary)
                 }
                 .overlay {
@@ -647,7 +647,7 @@ struct MomentComposerView: View {
                                             .font(.system(size: 13, weight: .heavy))
                                         Text(pickedImage == nil ? "选择图片" : "更换图片")
                                     }
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .knockFont(.captionStrong)
                                     .foregroundStyle(KnockTokens.textPrimary)
                                     .padding(.horizontal, KnockTokens.spacingL)
                                     .frame(minHeight: KnockTokens.buttonHeight)
@@ -1211,7 +1211,7 @@ struct OperatorMomentComposerView: View {
                             .font(.system(size: 13, weight: .heavy))
                         Text(pickedImage == nil ? "选择图片（可选）" : "更换图片")
                     }
-                    .font(.system(size: 13, weight: .semibold))
+                    .knockFont(.captionStrong)
                     .foregroundStyle(KnockTokens.textPrimary)
                     .padding(.horizontal, KnockTokens.spacingL)
                     .frame(minHeight: KnockTokens.buttonHeight)

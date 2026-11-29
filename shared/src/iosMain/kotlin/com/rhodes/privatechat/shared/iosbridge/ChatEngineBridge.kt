@@ -132,6 +132,18 @@ class ChatEngineBridge internal constructor(
         replyMaintenanceHook = hook
     }
 
+    /**
+     * 0.4.0 角色照片生成：`ReplyStored` 后的**纯增量**后处理钩子（决策 D4，未注入时零开销）。
+     *
+     * 由 AppGraph 注入 `PhotoBridge::onReplyStored`；桥本身不依赖 PhotoBridge，避免循环引用。
+     * 回调实现必须自行切协程且不得抛异常（本轮聊天结果不受影响）；群聊/线下由实现侧闸门拦住。
+     */
+    private var photoReplyHook: ((String, Set<Long>) -> Unit)? = null
+
+    internal fun setPhotoReplyHook(hook: ((sessionId: String, userMessageIds: Set<Long>) -> Unit)?) {
+        photoReplyHook = hook
+    }
+
     // T42 消息操作（撤回/重试/重说/继续说/本地删除/图片重发）的单次操作错误捕获。
     private var actionError: String = ""
     private var actionFailed: Boolean = false
@@ -1038,6 +1050,11 @@ class ChatEngineBridge internal constructor(
                 scheduleMemoryIngest(event.sessionId)
                 // T62：同一时机触发滚动摘要/维护（此前 5 个触发点在 iOS 端 0 调用点，摘要永远为空）。
                 runCatching { replyMaintenanceHook?.invoke(event.sessionId) }
+                // 0.4.0 角色照片生成：纯增量后处理（未注入时零开销；群聊/线下由实现侧闸门拦截）。
+                val photoHook = photoReplyHook
+                if (photoHook != null) {
+                    runCatching { photoHook(event.sessionId, event.userMessageIds.toSet()) }
+                }
             }
             is EngineEvent.Toast -> platformSynchronized(lock) {
                 if (capturedError.isEmpty()) capturedError = event.message

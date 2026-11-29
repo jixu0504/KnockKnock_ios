@@ -18,6 +18,26 @@ import Foundation
 import UIKit
 import Combine
 
+// MARK: - 0.4.0 照片生成 UI 状态
+
+/// 照片生成在聊天页的可见状态（`ChatView` 时间线末尾 `PhotoPendingBubble` 的单一数据源）。
+/// - `idle`：无任务（成功后的图片行由既有 `.chatDataDidChangeExternally` 刷新链路带出）；
+/// - `pending`：冲印中，`stage` 是桥返回的中文阶段文案（可直接显示）；
+/// - `failed`：失败，`reason` 为桥返回的中文原因，`retryable` 决定是否显示「重试」。
+enum PhotoUIState: Equatable {
+    case idle
+    case pending(stage: String)
+    case failed(reason: String, retryable: Bool)
+}
+
+extension PhotoUIState {
+    /// 诊断钩子用：pending 期间为 true（端到端等待条件）。
+    var isPendingForTest: Bool {
+        if case .pending = self { return true }
+        return false
+    }
+}
+
 @MainActor
 final class ChatViewModel: ObservableObject {
     @Published private(set) var messages: [ChatMessage] = []
@@ -194,6 +214,12 @@ final class ChatViewModel: ObservableObject {
     func load() async {
         guard !hasLoaded else { return }
         hasLoaded = true
+        // 常驻照片事件监听：覆盖「聊天自动触发」路径（用户说要看照片 → 内部生成）
+        // 只处理本会话事件，避免多会话串台；VM 主动发起的 retry 仍走单次回调（两条都会到，状态机幂等）。
+        bridge.setPhotoEventListener { [weak self] event in
+            guard let self, event.sessionId.isEmpty || event.sessionId == self.sessionId else { return }
+            self.handlePhotoEvent(event)
+        }
 
         if let item = await bridge.findSession(id: sessionId) {
             session = item
@@ -1028,6 +1054,161 @@ final class ChatViewModel: ObservableObject {
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "HH:mm"
         return formatter.string(from: Date())
+    }
+
+    // MARK: - 0.4.0 照片生成：冲印中 / 失败重试 / 取消（纯增量；不参与聊天回合逻辑）
+
+    /// 照片 UI 状态（时间线末尾占位气泡的数据源；聊天主流程不读它）。
+    @Published private(set) var photoState: PhotoUIState = .idle
+    /// 冲印中已等待秒数（占位气泡的可选 elapsed 文案；非冲印中恒为 0）。
+    @Published private(set) var photoElapsedSeconds = 0
+
+    /// 本次生成句柄（语义保留；真正的取消由 `PhotoBridge.cancelPhoto()` 完成）。
+    private var photoHandle: PhotoGenerateHandle?
+    /// elapsed 秒表（进入 / 离开冲印态时启停）。
+    private var photoElapsedTask: Task<Void, Never>?
+    /// `--photo-ui-demo` 只跑一次（视图像素级取证，不重复触发）。
+    private var photoDemoStarted = false
+
+    /// `--photo-ui-demo`（**仅启动参数**）：聊天页打开后演示冲印中 → 失败两态，供模拟器截图；
+    /// 正常启动恒为 false，对用户路径零影响。
+    static var isPhotoUIDemoEnabled: Bool {
+        ProcessInfo.processInfo.arguments.contains("--photo-ui-demo")
+    }
+
+    /// 取消当前照片生成（转发 `PhotoBridge.cancelPhoto()`；桥在取消路径会先上报 `cancelled`）。
+    func cancelPhoto() {
+        bridge.cancelPhoto()
+        photoHandle = nil
+        endPendingPhoto(next: .idle)
+        SelfTestLog.add("photo ui cancel session=\(sessionId)")
+    }
+
+    /// 重试（当前会话 operatorId + `PhotoReferenceProvider` 参考图；桥走 retry 门面跳过同会话冷却）。
+    func retryPhoto() {
+        guard case .failed = photoState else {
+            SelfTestLog.add("photo ui retry ignored state=\(Self.describe(photoState))")
+            return
+        }
+        startPhotoGeneration(isRetry: true)
+    }
+
+    /// 发起一次生成（重试），把桥事件接到本页状态机；回调在 Main 队列（与发送链路同款 `Task { @MainActor }`）。
+    private func startPhotoGeneration(isRetry: Bool) {
+        guard !bridge.isGeneratingPhoto else {
+            photoState = .failed(reason: "上一张照片还在冲印中，请稍候", retryable: true)
+            SelfTestLog.add("photo ui start blocked (busy) session=\(sessionId)")
+            return
+        }
+        let sceneHint = messages.last(where: { $0.side == .outgoing })?.text ?? ""
+        guard let handle = bridge.generatePhoto(
+            sessionId: sessionId,
+            operatorId: operatorId,
+            avatarUri: roleAvatarId,
+            sceneHint: sceneHint,
+            retry: isRetry,
+            onEvent: { [weak self] event in
+                Task { @MainActor in self?.handlePhotoEvent(event) }
+            }
+        ) else {
+            photoState = .failed(reason: "参考图没准备好，这张先不发了", retryable: true)
+            SelfTestLog.add("photo ui start FAILED references unavailable session=\(sessionId)")
+            return
+        }
+        photoHandle = handle
+        beginPendingPhoto(stage: "正在冲印…")
+        SelfTestLog.add(
+            "photo ui start retry=\(isRetry) session=\(sessionId) operator=\(operatorId) avatar=\(roleAvatarId)"
+        )
+    }
+
+    /// PhotoBridge 事件 → 状态机（Main 队列）。
+    ///
+    /// - `started` / `progress` → `.pending(label)`（label 用桥返回的中文阶段文案，可直接显示）；
+    /// - `scene` 只落日志（场景描述供重试/审计，不改 UI 状态）；
+    /// - `succeeded` / `rejected` / `cancelled` → `.idle`（图片行由既有通知刷新链路带出）；
+    /// - `failed` → `.failed(reason, retryable)`（retryable 决定是否显示「重试」）。
+    private func handlePhotoEvent(_ event: PhotoEventItem) {
+        SelfTestLog.add(
+            "photo ui event type=\(event.type.rawValue) stage=\(event.stage) label=\(event.label) " +
+            "retryable=\(event.retryable) kind=\(event.kind) messageId=\(event.messageId) reason=\(event.reason)"
+        )
+        switch event.type {
+        case .started, .progress:
+            beginPendingPhoto(stage: event.label.isEmpty ? "正在冲印…" : event.label)
+        case .scene:
+            break
+        case .succeeded:
+            photoHandle = nil
+            endPendingPhoto(next: .idle)
+            SelfTestLog.add("photo ui succeeded mediaId=\(event.mediaId) messageId=\(event.messageId)")
+        case .failed:
+            photoHandle = nil
+            endPendingPhoto(
+                next: .failed(
+                    reason: event.reason.isEmpty ? "生图服务暂时不可用，请稍后再试" : event.reason,
+                    retryable: event.retryable
+                )
+            )
+        case .rejected, .cancelled:
+            photoHandle = nil
+            endPendingPhoto(next: .idle)
+        case .unknown:
+            break
+        }
+    }
+
+    /// 进入 / 刷新冲印中（阶段文案会在 polling 期间变化，但秒表不重置）。
+    private func beginPendingPhoto(stage: String) {
+        var wasPending = false
+        if case .pending = photoState { wasPending = true }
+        photoState = .pending(stage: stage)
+        guard !wasPending else { return }
+        photoElapsedSeconds = 0
+        photoElapsedTask?.cancel()
+        photoElapsedTask = Task { [weak self] in
+            var seconds = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard !Task.isCancelled, let self else { return }
+                seconds += 1
+                self.photoElapsedSeconds = seconds
+            }
+        }
+    }
+
+    /// 离开冲印态：停秒表、清 elapsed，落到目标状态。
+    private func endPendingPhoto(next: PhotoUIState) {
+        photoElapsedTask?.cancel()
+        photoElapsedTask = nil
+        photoElapsedSeconds = 0
+        photoState = next
+    }
+
+    /// `--photo-ui-demo`：进入聊天页后把状态依次置 pending（停留 4s，其间第 3s 出现「取消」）
+    /// → failed（生图限流示例，停留便于截图）。仅启动参数启用。
+    func runPhotoUIDemoIfNeeded() async {
+        guard Self.isPhotoUIDemoEnabled, !photoDemoStarted else { return }
+        photoDemoStarted = true
+        SelfTestLog.add("photo ui demo start session=\(sessionId)")
+        beginPendingPhoto(stage: "正在洗照片…")
+        try? await Task.sleep(nanoseconds: 4_000_000_000)
+        endPendingPhoto(next: .failed(reason: "生图服务限流，请稍后再试", retryable: true))
+        SelfTestLog.add("photo ui demo switch to failed (retryable=true)")
+    }
+
+    /// 状态的可读描述（仅日志/诊断用）。
+    private static func describe(_ state: PhotoUIState) -> String {
+        switch state {
+        case .idle: return "idle"
+        case .pending(let stage): return "pending(\(stage))"
+        case .failed(let reason, let retryable): return "failed(\(reason), retryable=\(retryable))"
+        }
+    }
+
+    /// 聊天页离开时注销常驻照片事件监听（避免其它页面继续收事件）。
+    func onDisappear() {
+        bridge.setPhotoEventListener(nil)
     }
 }
 

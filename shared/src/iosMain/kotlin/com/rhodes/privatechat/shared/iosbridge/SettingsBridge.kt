@@ -340,6 +340,113 @@ class SettingsBridge internal constructor(
         return keychainCleared
     }
 
+    // ------------------------------------------------------------------
+    // 0.4.0 生图模型（imagegen_* 设置键 + Keychain；决策 D1 的 provider 页「生图模型」选项卡）
+    // ------------------------------------------------------------------
+
+    /**
+     * 生图配置状态（provider 页「生图模型」选项卡回填 / 状态行）。
+     *
+     * [configured] = 供应商、端点、模型、尺寸均非空且已保存过 Key（settings 镜像或 Keychain 直读）。
+     * 已知供应商：`qwen_image_3_0`（默认）/ `ali_wanx_i2i`（兜底）/ `ali_wanx` / `openai` /
+     * `siliconflow` / `custom`；未知 provider 只要显式给全端点/模型也可保存（自定义端点场景）。
+     * [keyPreview] 只返回掩码（`••••abcd`），**绝不返回明文**。
+     */
+    fun imageGenStatus(): ImageGenStatusDto {
+        val provider = repo.getString(IMAGE_GEN_PROVIDER, DEFAULT_IMAGE_GEN_PROVIDER)
+        val endpoint = repo.getString(IMAGE_GEN_BASE_URL, "")
+            .ifBlank { defaultImageGenEndpoint(provider) }
+        val model = repo.getString(IMAGE_GEN_MODEL, "")
+            .ifBlank { defaultImageGenModel(provider) }
+        val size = repo.getString(IMAGE_GEN_SIZE, DEFAULT_IMAGE_GEN_SIZE)
+            .ifBlank { DEFAULT_IMAGE_GEN_SIZE }
+        val mode = repo.getString(IMAGE_GEN_MODE, IMAGE_GEN_MODE_CUSTOM)
+        val mirroredKey = repo.getString(IMAGE_GEN_API_KEY, "")
+        val storedKey = keyStore.get(imageGenAccount(provider)).orEmpty()
+        val effectiveKey = mirroredKey.ifBlank { storedKey }
+        val keyConfigured = effectiveKey.isNotBlank()
+        val configured = mode != IMAGE_GEN_MODE_OFF &&
+            provider.isNotBlank() && endpoint.isNotBlank() && model.isNotBlank() && keyConfigured
+        val providerName = imageGenProviderName(provider)
+        val summary = when {
+            mode == IMAGE_GEN_MODE_OFF -> "生图模型已关闭（imagegen_mode=off）"
+            configured -> "生图已配置：$providerName · $model · $size"
+            !keyConfigured -> "未配置生图 API Key（保存后角色照片生成才可用）"
+            else -> "生图配置不完整（端点 / 模型 / 尺寸）"
+        }
+        return ImageGenStatusDto(
+            mode = mode,
+            provider = provider,
+            providerName = providerName,
+            endpoint = endpoint,
+            model = model,
+            size = size,
+            keyConfigured = keyConfigured,
+            configured = configured,
+            keyPreview = maskImageGenKey(effectiveKey),
+            keyStoreBackend = runCatching { keyStore.lastWriteBackend }.getOrDefault("none"),
+            summary = summary,
+        )
+    }
+
+    /**
+     * 保存生图配置（空串 = 成功）。
+     *
+     * 写 `imagegen_mode=custom` / `imagegen_provider` / `imagegen_base_url` / `imagegen_model` /
+     * `imagegen_size`；API Key 写 Keychain（account=`imagegen_api_key_<provider>`）并**同时镜像**到
+     * `imagegen_api_key` settings 键（与 [saveVisionConfiguration] 同款策略：commonMain 解析器只读
+     * settings，镜像保证冷启动/解析侧也能判到密钥；thread-safety 与现有实现一致）。
+     *
+     * 纯增量：已有方法签名与行为一律不动（决策 D4）。
+     */
+    fun saveImageGenConfiguration(
+        provider: String,
+        endpoint: String,
+        model: String,
+        size: String,
+        apiKey: String,
+    ): String {
+        val trimmedProvider = provider.trim()
+        val trimmedEndpoint = endpoint.trim()
+        val trimmedModel = model.trim()
+        val trimmedSize = size.trim().ifBlank { DEFAULT_IMAGE_GEN_SIZE }
+        val submittedKey = apiKey.trim()
+        if (trimmedProvider.isEmpty()) return "请选择生图模型供应商"
+        if (trimmedEndpoint.isEmpty()) return "生图端点不能为空"
+        if (trimmedModel.isEmpty()) return "生图模型名不能为空"
+        if (!IMAGE_GEN_SIZE_PATTERN.matches(trimmedSize)) {
+            return "生图尺寸格式应为宽x高（如 768x1024 / 1024x1024 / 1024x768）"
+        }
+        val account = imageGenAccount(trimmedProvider)
+        val effectiveKey = if (submittedKey.isNotEmpty()) {
+            if (!keyStore.set(account, submittedKey)) return "生图 API Key 写入 Keychain 失败"
+            submittedKey
+        } else {
+            keyStore.get(account).orEmpty()
+        }
+        repo.putString(IMAGE_GEN_MODE, IMAGE_GEN_MODE_CUSTOM)
+        repo.putString(IMAGE_GEN_PROVIDER, trimmedProvider)
+        repo.putString(IMAGE_GEN_BASE_URL, trimmedEndpoint)
+        repo.putString(IMAGE_GEN_MODEL, trimmedModel)
+        repo.putString(IMAGE_GEN_SIZE, trimmedSize)
+        repo.putString(IMAGE_GEN_API_KEY, effectiveKey)
+        return ""
+    }
+
+    /**
+     * 清空生图配置（回到未配置；删 Keychain 密钥 + 清 settings 镜像）。
+     * 返回 Keychain 删除是否成功（与 clearVisionConfiguration 语义一致）。
+     */
+    fun clearImageGenConfiguration(): Boolean {
+        val previousProvider = repo.getString(IMAGE_GEN_PROVIDER, DEFAULT_IMAGE_GEN_PROVIDER)
+        val keychainCleared = keyStore.delete(imageGenAccount(previousProvider))
+        repo.putString(IMAGE_GEN_MODE, IMAGE_GEN_MODE_OFF)
+        repo.putString(IMAGE_GEN_API_KEY, "")
+        repo.putString(IMAGE_GEN_BASE_URL, "")
+        repo.putString(IMAGE_GEN_MODEL, "")
+        return keychainCleared
+    }
+
     /**
      * 把 NSUserDefaults 强制落盘（自检/证据用；生产路径不依赖：系统会在退出时同步）。
      * `synchronize()` 自 iOS 12 起已无必要，但对「立即读 plist 取证」仍是确定性做法。
@@ -348,6 +455,7 @@ class SettingsBridge internal constructor(
 
     private fun providerAccount(providerId: String): String = "provider_api_key_$providerId"
     private fun visionAccount(providerId: String): String = "vision_api_key_$providerId"
+    private fun imageGenAccount(providerId: String): String = "imagegen_api_key_$providerId"
 
     /** Keychain 优先，OS 拒绝时回退沙盒私密文件（与 T37 ProviderKeyStore 语义一致）。 */
     private val keyStore = ProviderKeyStore()
@@ -377,7 +485,80 @@ class SettingsBridge internal constructor(
     companion object {
         /** 演示写入键（真实持久化到 NSUserDefaults，冷启动后仍在）。 */
         const val DEMO_NOTE_KEY: String = "ios_bridge_demo_note"
+
+        // ------------------------------------------------------------------
+        // 0.4.0 生图模型设置键（计划书 §4.2 / §5.1；与 vision_* 平行，不共用 Key）
+        // ------------------------------------------------------------------
+        const val IMAGE_GEN_MODE: String = "imagegen_mode"
+        const val IMAGE_GEN_PROVIDER: String = "imagegen_provider"
+        const val IMAGE_GEN_BASE_URL: String = "imagegen_base_url"
+        const val IMAGE_GEN_MODEL: String = "imagegen_model"
+        const val IMAGE_GEN_SIZE: String = "imagegen_size"
+        const val IMAGE_GEN_API_KEY: String = "imagegen_api_key"
+
+        const val IMAGE_GEN_MODE_OFF: String = "off"
+        const val IMAGE_GEN_MODE_CUSTOM: String = "custom"
+
+        /**
+         * 产品默认生图供应商（0.4.0 决策，用户已批准）：`qwen_image_3_0`。
+         * 实测 3D 实机渲染质感优于万相，且 0.02 元/张（万相 0.20 元/张）；万相图生图保留为兜底。
+         */
+        const val DEFAULT_IMAGE_GEN_PROVIDER: String = "qwen_image_3_0"
+        const val DEFAULT_IMAGE_GEN_SIZE: String = "768x1024"
+
+        /** 生图供应商 id（UI 选项卡四选一；与 [imageGenProviderName] 一一对应）。 */
+        const val IMAGE_GEN_PROVIDER_QWEN: String = "qwen_image_3_0"
+        const val IMAGE_GEN_PROVIDER_WANX: String = "ali_wanx"
+        const val IMAGE_GEN_PROVIDER_WANX_I2I: String = "ali_wanx_i2i"
+        const val IMAGE_GEN_PROVIDER_OPENAI: String = "openai"
+        const val IMAGE_GEN_PROVIDER_SILICONFLOW: String = "siliconflow"
+        const val IMAGE_GEN_PROVIDER_CUSTOM: String = "custom"
+
+        /** 尺寸格式校验：`宽x高`（UI 只提供 768x1024 / 1024x1024 / 1024x768，自定义端点可放宽）。 */
+        val IMAGE_GEN_SIZE_PATTERN: Regex = Regex("^\\d{2,5}x\\d{2,5}$")
     }
+}
+
+// ---------------------------------------------------------------------------
+// 0.4.0 生图模型：默认值 / 显示名 / Key 掩码（与 vision_* 同款只读辅助）
+// ---------------------------------------------------------------------------
+
+private fun imageGenProviderName(providerId: String): String = when (providerId) {
+    SettingsBridge.IMAGE_GEN_PROVIDER_QWEN -> "通义千问图像（qwen-image-3.0）"
+    SettingsBridge.IMAGE_GEN_PROVIDER_WANX_I2I -> "万相图生图（兜底）"
+    SettingsBridge.IMAGE_GEN_PROVIDER_WANX -> "万相文生图（兜底）"
+    SettingsBridge.IMAGE_GEN_PROVIDER_OPENAI -> "OpenAI 兼容"
+    SettingsBridge.IMAGE_GEN_PROVIDER_SILICONFLOW -> "硅基流动"
+    SettingsBridge.IMAGE_GEN_PROVIDER_CUSTOM -> "自定义端点"
+    else -> providerId
+}
+
+private fun defaultImageGenEndpoint(providerId: String): String = when (providerId) {
+    // qwen-image-3.0：DashScope 同步多模态端点（网关内部处理同步调用，不带 async 头）。
+    SettingsBridge.IMAGE_GEN_PROVIDER_QWEN ->
+        "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation"
+    SettingsBridge.IMAGE_GEN_PROVIDER_WANX_I2I ->
+        "https://dashscope.aliyuncs.com/api/v1/services/aigc/image2image/image-synthesis"
+    SettingsBridge.IMAGE_GEN_PROVIDER_WANX ->
+        "https://dashscope.aliyuncs.com/api/v1/services/aigc/text2image/image-synthesis"
+    SettingsBridge.IMAGE_GEN_PROVIDER_OPENAI -> "https://api.openai.com/v1/images/generations"
+    SettingsBridge.IMAGE_GEN_PROVIDER_SILICONFLOW -> "https://api.siliconflow.cn/v1/images/generations"
+    else -> ""
+}
+
+private fun defaultImageGenModel(providerId: String): String = when (providerId) {
+    SettingsBridge.IMAGE_GEN_PROVIDER_QWEN -> "qwen-image-3.0"
+    SettingsBridge.IMAGE_GEN_PROVIDER_WANX_I2I -> "wan2.5-i2i-preview"
+    SettingsBridge.IMAGE_GEN_PROVIDER_WANX -> "wanx2.1-t2i-turbo"
+    SettingsBridge.IMAGE_GEN_PROVIDER_OPENAI -> "gpt-image-1"
+    SettingsBridge.IMAGE_GEN_PROVIDER_SILICONFLOW -> "Kwai-Kolors/Kolors"
+    else -> ""
+}
+
+private fun maskImageGenKey(key: String): String = when {
+    key.isEmpty() -> ""
+    key.length <= 4 -> "••••"
+    else -> "••••" + key.takeLast(4)
 }
 
 // ---------------------------------------------------------------------------
@@ -465,6 +646,28 @@ class VisionStatusDto(
     val effectiveProvider: String,
     val effectiveEndpoint: String,
     val effectiveModel: String,
+    /** Keychain 写入后端诊断（keychain / file / none）。 */
+    val keyStoreBackend: String,
+    val summary: String,
+)
+
+/**
+ * 生图模型配置状态（0.4.0，provider 页「生图模型」选项卡）。
+ * 与 [VisionStatusDto] 同款字段，但 Keychain account 是 `imagegen_api_key_<provider>`。
+ */
+class ImageGenStatusDto(
+    /** off / custom（`imagegen_mode`）；保存过配置即为 custom。 */
+    val mode: String,
+    val provider: String,
+    val providerName: String,
+    val endpoint: String,
+    val model: String,
+    val size: String,
+    val keyConfigured: Boolean,
+    /** 供应商 / 端点 / 模型 / 尺寸齐全且已保存 Key。 */
+    val configured: Boolean,
+    /** 掩码后的 Key（如 `••••abcd`），**绝不返回明文**。 */
+    val keyPreview: String,
     /** Keychain 写入后端诊断（keychain / file / none）。 */
     val keyStoreBackend: String,
     val summary: String,

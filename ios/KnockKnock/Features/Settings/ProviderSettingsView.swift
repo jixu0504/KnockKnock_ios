@@ -8,10 +8,43 @@
 //  - 聊天客户端每次发送前重新解析配置 → 本页保存后**下一次发送立即生效**，无需重启；
 //  - 未配置时聊天回退演示模式，本页与聊天页都会显示状态提示。
 //
-//  验证钩子：`--provider-selftest`（见 ProviderAutomation.swift）；截图钩子：`--settings-vision`。
+//  验证钩子：`--provider-selftest`（见 ProviderAutomation.swift）；截图钩子：`--settings-vision`、
+//  `--settings-photo-gen`（0.4.0：自动切到「生图模型」选项卡，决策 D1）；
+//  `--settings-photo-gen-seed`（仅截图：写入演示 i2i 配置，证明保存→回读→configured=true）。
 //
 
 import SwiftUI
+
+/// 模型供应商页三档选项卡（决策 D1：生图模型与聊天/识图并列，不做独立设置页）。
+private enum ProviderModelTab: String, CaseIterable, Hashable {
+    case chat
+    case vision
+    case image
+
+    var title: String {
+        switch self {
+        case .chat: return "聊天模型"
+        case .vision: return "识图模型"
+        case .image: return "生图模型"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .chat: return "bubble.left.and.bubble.right"
+        case .vision: return "eye"
+        case .image: return "photo"
+        }
+    }
+}
+
+/// 生图模型供应商预设（与 shared SettingsBridge 的默认端点/模型保持一致）。
+private struct ImageGenProviderPreset {
+    let id: String
+    let name: String
+    let endpoint: String
+    let model: String
+}
 
 struct ProviderSettingsView: View {
     @EnvironmentObject private var environment: AppEnvironment
@@ -49,6 +82,18 @@ struct ProviderSettingsView: View {
     @State private var visionSaveMessage = ""
     @State private var visionSaveOK = false
 
+    // 0.4.0 生图模型（provider 页第三档选项卡；决策 D1）
+    @State private var modelTab: ProviderModelTab = .chat
+    @State private var imageGenStatus: ImageGenStatusItem?
+    @State private var imageGenProvider: String = "qwen_image_3_0"
+    @State private var imageGenEndpoint: String = ""
+    @State private var imageGenModel: String = ""
+    @State private var imageGenSize: String = "768x1024"
+    @State private var imageGenApiKey: String = ""
+    @State private var imageGenSaveMessage = ""
+    @State private var imageGenSaveOK = false
+    @State private var imageGenTestNote = ""
+
     @State private var scrollOffset: CGFloat = 0
 
     var body: some View {
@@ -61,13 +106,24 @@ struct ProviderSettingsView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(spacing: KnockTokens.spacingXL) {
-                            statusGroup
-                            providerListGroup
-                            if !editingId.isEmpty {
-                                editorGroup
+                            modelTabBar
+                                .id("provider-model-tabs")
+
+                            switch modelTab {
+                            case .chat:
+                                statusGroup
+                                providerListGroup
+                                if !editingId.isEmpty {
+                                    editorGroup
+                                }
+                            case .vision:
+                                visionGroup
+                                    .id("vision-card")
+                            case .image:
+                                imageGenGroup
+                                    .id("image-card")
                             }
-                            visionGroup
-                                .id("vision-card")
+
                             helpGroup
                         }
                         .padding(.horizontal, KnockTokens.screenPadding)
@@ -82,10 +138,37 @@ struct ProviderSettingsView: View {
                         scrollOffset = newValue
                     }
                     .task {
-                        // 截图证据钩子：`--settings-vision` 自动滚到「识图模型」section。
-                        guard ProcessInfo.processInfo.arguments.contains("--settings-vision") else { return }
-                        try? await Task.sleep(nanoseconds: 900_000_000)
-                        withAnimation(.none) { proxy.scrollTo("vision-card", anchor: .top) }
+                        // 截图证据钩子（仅启动参数，对用户路径零影响）：
+                        //  - `--settings-vision`：自动滚到「识图模型」分组；
+                        //  - `--settings-photo-gen`：切到「生图模型」选项卡并滚到该分组。
+                        let arguments = ProcessInfo.processInfo.arguments
+                        if arguments.contains("--settings-vision") {
+                            try? await Task.sleep(nanoseconds: 900_000_000)
+                            withAnimation(.none) { proxy.scrollTo("vision-card", anchor: .top) }
+                        } else if arguments.contains("--settings-photo-gen") {
+                            modelTab = .image
+                            if arguments.contains("--settings-photo-gen-seed") {
+                                // 仅截图取证：写入一份演示生图配置（模拟器本地 Keychain/settings），
+                                // 让截图能同时证明「保存 → 回读 → configured=true + Key 预览」链路。
+                                _ = environment.bridge.saveImageGenConfiguration(
+                                    provider: "ali_wanx_i2i",
+                                    endpoint: "https://dashscope.aliyuncs.com/api/v1/services/aigc/image2image/image-synthesis",
+                                    model: "wan2.5-i2i-preview",
+                                    size: "768x1024",
+                                    apiKey: "sk-photogen-demo-1234"
+                                )
+                                reloadImageGen()
+                                SelfTestLog.add("provider imagegen seed=--settings-photo-gen-seed")
+                            }
+                            // 停在顶部：截图同时能看到「聊天模型 / 识图模型 / 生图模型」三档选项卡。
+                            try? await Task.sleep(nanoseconds: 600_000_000)
+                            if arguments.contains("--settings-photo-gen-bottom") {
+                                // 截图取证：滚到配置区底部，让成本提示与保存按钮同屏。
+                                withAnimation(.none) { proxy.scrollTo("imagegen-cost-note", anchor: .bottom) }
+                            } else {
+                                withAnimation(.none) { proxy.scrollTo("provider-model-tabs", anchor: .top) }
+                            }
+                        }
                     }
                 }
             }
@@ -95,7 +178,24 @@ struct ProviderSettingsView: View {
         .task {
             reload()
             reloadVision()
+            reloadImageGen()
         }
+    }
+
+    // MARK: - 选项卡（决策 D1：聊天模型 / 识图模型 / 生图模型）
+
+    /// 顶部三档选项卡：选中哪档只显示对应分组（聊天 = 状态 + 供应商列表 + 编辑；
+    /// 识图 = visionGroup；生图 = imageGenGroup），不做独立设置页。
+    private var modelTabBar: some View {
+        KnockSegmentedBar(
+            items: ProviderModelTab.allCases.map {
+                KnockSegmentItem(value: $0, title: $0.title, systemImage: $0.systemImage)
+            },
+            selection: $modelTab,
+            height: KnockTokens.segmentedHeight
+        )
+        .accessibilityLabel("模型供应商分类")
+        .accessibilityHint("切换聊天模型 / 识图模型 / 生图模型配置")
     }
 
     // MARK: - 状态
@@ -513,6 +613,286 @@ struct ProviderSettingsView: View {
         visionSaveMessage = cleared ? "已清空识图配置（vision_mode=auto）" : "清空失败（Keychain 删除失败）"
         SelfTestLog.add("provider vision clear ok=\(cleared)")
         reloadVision()
+    }
+
+    // MARK: - 生图模型（0.4.0 / 决策 D1）
+
+    /// 生图供应商四选一（万相 / OpenAI 兼容 / 硅基流动 / 自定义），端点与模型随预设带出。
+    private static let imageGenProviders: [ImageGenProviderPreset] = [
+        // 默认项：通义千问图像（同步多模态，3D 实机渲染质感最佳、约 0.02 元/张）。
+        ImageGenProviderPreset(
+            id: "qwen_image_3_0",
+            name: "通义千问图像（推荐）",
+            endpoint: "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation",
+            model: "qwen-image-3.0"
+        ),
+        // 兜底：万相图生图（双参考图，画风更偏动漫；约 0.2 元/张）。
+        ImageGenProviderPreset(
+            id: "ali_wanx_i2i",
+            name: "万相图生图（兜底）",
+            endpoint: "https://dashscope.aliyuncs.com/api/v1/services/aigc/image2image/image-synthesis",
+            model: "wan2.5-i2i-preview"
+        ),
+        ImageGenProviderPreset(
+            id: "ali_wanx",
+            name: "万相文生图（兜底）",
+            endpoint: "https://dashscope.aliyuncs.com/api/v1/services/aigc/text2image/image-synthesis",
+            model: "wanx2.1-t2i-turbo"
+        ),
+        ImageGenProviderPreset(
+            id: "openai",
+            name: "OpenAI 兼容",
+            endpoint: "https://api.openai.com/v1/images/generations",
+            model: "gpt-image-1"
+        ),
+        ImageGenProviderPreset(
+            id: "siliconflow",
+            name: "硅基流动",
+            endpoint: "https://api.siliconflow.cn/v1/images/generations",
+            model: "Kwai-Kolors/Kolors"
+        ),
+        ImageGenProviderPreset(
+            id: "custom",
+            name: "自定义端点",
+            endpoint: "",
+            model: ""
+        ),
+    ]
+
+    private static let imageGenSizes: [String] = ["768x1024", "1024x1024", "1024x768"]
+
+    private var imageGenSizeItems: [KnockSegmentItem<String>] {
+        var sizes = Self.imageGenSizes
+        if !imageGenSize.isEmpty && !sizes.contains(imageGenSize) {
+            sizes.append(imageGenSize)
+        }
+        return sizes.map { KnockSegmentItem(value: $0, title: $0, systemImage: nil) }
+    }
+
+    private var imageGenGroup: some View {
+        SettingsKnockGroup("生图模型（角色照片）", systemImage: "photo.circle") {
+            KnockPanel {
+                VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
+                    HStack(spacing: KnockTokens.spacingM) {
+                        KnockRowGlyph(
+                            systemImage: imageGenStatus?.configured == true ? "photo.circle.fill" : "photo.circle",
+                            tint: imageGenStatus?.configured == true ? KnockTokens.electric : KnockTokens.textSecondary,
+                            size: 36
+                        )
+                        VStack(alignment: .leading, spacing: KnockTokens.spacingXXS) {
+                            KnockText(
+                                imageGenStatus?.configured == true ? "生图已就绪" : "生图未配置",
+                                role: .rowTitle,
+                                lineLimit: 1
+                            )
+                            if let imageGenStatus {
+                                KnockText(imageGenStatus.summary, role: .caption, color: KnockTokens.textSecondary, lineSpacing: 2)
+                            }
+                        }
+                        Spacer(minLength: KnockTokens.spacingS)
+                        if let imageGenStatus {
+                            KnockBadge(
+                                text: imageGenStatus.configured ? "已配置" : "未配置",
+                                variant: imageGenStatus.configured ? .accent : .neutral
+                            )
+                        }
+                    }
+
+                    if let imageGenStatus {
+                        HStack(spacing: KnockTokens.spacingS) {
+                            Text("configured=\(imageGenStatus.configured ? "true" : "false")")
+                            Text("key=\(imageGenStatus.keyConfigured ? (imageGenStatus.keyPreview.isEmpty ? "已保存" : imageGenStatus.keyPreview) : "无")")
+                            Text("backend=\(imageGenStatus.keyStoreBackend)")
+                        }
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(KnockTokens.textTertiary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    }
+
+                    KnockDivider()
+
+                    VStack(alignment: .leading, spacing: KnockTokens.spacingXS) {
+                        KnockText("供应商", role: .captionStrong, color: KnockTokens.textSecondary, lineLimit: 1)
+                        KnockDropdown(
+                            items: Self.imageGenProviders.map {
+                                KnockSegmentItem(value: $0.id, title: $0.name, systemImage: nil)
+                            },
+                            selection: $imageGenProvider
+                        )
+                        .onChange(of: imageGenProvider) { _, newValue in
+                            // 程序化回填（reloadImageGen）时以已保存状态为准，不覆盖用户配置。
+                            if let status = imageGenStatus, status.provider == newValue {
+                                imageGenEndpoint = status.endpoint
+                                imageGenModel = status.model
+                                imageGenSize = status.size
+                                return
+                            }
+                            guard let preset = Self.imageGenProviders.first(where: { $0.id == newValue }) else { return }
+                            imageGenEndpoint = preset.endpoint
+                            imageGenModel = preset.model
+                            imageGenTestNote = ""
+                        }
+                        if imageGenProvider == "qwen_image_3_0" {
+                            KnockText("3D 实机渲染质感，约 0.02 元/张（推荐）", role: .caption, color: KnockTokens.textTertiary, lineSpacing: 2)
+                        } else if imageGenProvider == "ali_wanx" {
+                            KnockText("风格与身份不锁定，建议仅作兜底", role: .caption, color: KnockTokens.textTertiary, lineSpacing: 2)
+                        } else if imageGenProvider == "ali_wanx_i2i" {
+                            KnockText("锁定角色身份与画风，约 0.2 元/张（兜底）", role: .caption, color: KnockTokens.textTertiary, lineSpacing: 2)
+                        }
+                    }
+
+                    SettingsKnockField(
+                        "生图端点",
+                        text: $imageGenEndpoint,
+                        placeholder: "https://host/v1/images/generations",
+                        footnote: "OpenAI 兼容填 /images/generations；万相为 DashScope 异步任务端点；通义千问图像为同步多模态端点。",
+                        keyboardType: .URL
+                    )
+
+                    SettingsKnockField(
+                        "生图模型名",
+                        text: $imageGenModel,
+                        placeholder: "wanx2.1-t2i-turbo / gpt-image-1 / Kwai-Kolors/Kolors …"
+                    )
+
+                    VStack(alignment: .leading, spacing: KnockTokens.spacingXS) {
+                        KnockText("尺寸", role: .captionStrong, color: KnockTokens.textSecondary, lineLimit: 1)
+                        KnockSegmentedBar(
+                            items: imageGenSizeItems,
+                            selection: $imageGenSize,
+                            height: KnockTokens.segmentedSmallHeight,
+                            showsIcons: false
+                        )
+                        .accessibilityLabel("生图尺寸")
+                        KnockText("默认竖图 768x1024，更像手机拍的照片。", role: .caption, color: KnockTokens.textTertiary, lineSpacing: 2)
+                    }
+
+                    SettingsKnockField(
+                        "生图 API Key",
+                        text: $imageGenApiKey,
+                        placeholder: imageGenStatus?.keyConfigured == true
+                            ? "已保存 \(imageGenStatus?.keyPreview ?? "")，留空则保持不变"
+                            : "粘贴生图 API Key（保存到系统 Keychain）",
+                        isSecure: true,
+                        footnote: "Key 只写 Keychain（account=imagegen_api_key_<provider>），不与聊天/识图 Key 混用。"
+                    )
+
+                    HStack(spacing: KnockTokens.spacingM) {
+                        Button(action: saveImageGen) {
+                            HStack(spacing: KnockTokens.spacingS) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.system(size: 14, weight: .heavy))
+                                KnockText("保存生图配置", role: .rowTitle, color: KnockTokens.onElectric, lineLimit: 1)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(KnockPrimaryButtonStyle())
+                        .disabled(
+                            imageGenEndpoint.trimmingCharacters(in: .whitespaces).isEmpty ||
+                            imageGenModel.trimmingCharacters(in: .whitespaces).isEmpty
+                        )
+
+                        Button {
+                            imageGenTestNote = "测试连接将在集成阶段接入；当前保存后由「角色照片」自检/聊天链路验证出图。"
+                            SelfTestLog.add("provider imagegen test placeholder provider=\(imageGenProvider)")
+                        } label: {
+                            HStack(spacing: KnockTokens.spacingS) {
+                                Image(systemName: "network")
+                                    .font(.system(size: 13, weight: .heavy))
+                                KnockText("测试连接", role: .rowTitle, lineLimit: 1)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(KnockSecondaryButtonStyle())
+                    }
+
+                    if !imageGenTestNote.isEmpty {
+                        SettingsKnockStatusBanner(kind: .info, title: imageGenTestNote)
+                    }
+
+                    if imageGenStatus?.keyConfigured == true {
+                        Button(role: .destructive) {
+                            clearImageGen()
+                        } label: {
+                            HStack(spacing: KnockTokens.spacingS) {
+                                Image(systemName: "trash")
+                                    .font(.system(size: 12, weight: .heavy))
+                                KnockText("清空生图配置（含 Key）", role: .captionStrong, color: KnockTokens.dangerBright, lineLimit: 1)
+                                Spacer(minLength: 0)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    if !imageGenSaveMessage.isEmpty {
+                        SettingsKnockStatusBanner(
+                            kind: imageGenSaveOK ? .success : .failure,
+                            title: imageGenSaveMessage
+                        )
+                    }
+
+                    // 成本提示（一句话，不做技术面板）：全局日闸在配额层生效，超限不再调用供应商。
+                    KnockText(
+                        "每张约 0.02 元（万相兜底约 0.2 元）；超出配额不会继续生成",
+                        role: .caption,
+                        color: KnockTokens.textTertiary,
+                        lineSpacing: 2
+                    )
+                    .id("imagegen-cost-note")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+    }
+
+    private func reloadImageGen() {
+        let status = environment.bridge.imageGenStatus()
+        imageGenStatus = status
+        imageGenProvider = status.provider
+        imageGenEndpoint = status.endpoint
+        imageGenModel = status.model
+        imageGenSize = status.size
+        imageGenApiKey = ""
+        SelfTestLog.add(
+            "provider imagegen reload mode=\(status.mode) provider=\(status.provider) endpoint=\(status.endpoint) " +
+            "model=\(status.model) size=\(status.size) keyConfigured=\(status.keyConfigured) " +
+            "configured=\(status.configured) backend=\(status.keyStoreBackend)"
+        )
+    }
+
+    private func saveImageGen() {
+        let result = environment.bridge.saveImageGenConfiguration(
+            provider: imageGenProvider,
+            endpoint: imageGenEndpoint,
+            model: imageGenModel,
+            size: imageGenSize,
+            apiKey: imageGenApiKey
+        )
+        imageGenApiKey = ""
+        imageGenTestNote = ""
+        let status = environment.bridge.imageGenStatus()
+        imageGenSaveOK = result.isEmpty && status.configured
+        if result.isEmpty {
+            imageGenSaveMessage = status.configured
+                ? "已保存：角色照片将使用 \(status.providerName) · \(status.model)（\(status.size)）"
+                : "配置已保存，但还缺 API Key / 端点 / 模型（configured=false）"
+        } else {
+            imageGenSaveMessage = result
+        }
+        SelfTestLog.add(
+            "provider imagegen save ok=\(imageGenSaveOK) result='\(result)' configured=\(status.configured) " +
+            "keyConfigured=\(status.keyConfigured)"
+        )
+        reloadImageGen()
+    }
+
+    private func clearImageGen() {
+        let cleared = environment.bridge.clearImageGenConfiguration()
+        imageGenSaveOK = cleared
+        imageGenSaveMessage = cleared ? "已清空生图配置（imagegen_mode=off）" : "清空失败（Keychain 删除失败）"
+        SelfTestLog.add("provider imagegen clear ok=\(cleared)")
+        reloadImageGen()
     }
 
     private var helpGroup: some View {

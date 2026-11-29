@@ -185,7 +185,11 @@ class MessageHistoryBridge internal constructor(
                     caption.isNotEmpty() -> caption
                     else -> "[图片]"
                 },
-                imageId = image?.imageUri.orEmpty(),
+                // 容错：历史/异常数据可能把裸 mediaId（`media/xxx.png`）直接写进 content，
+                // 此时 ImageMessageContract 解析为 null；退回把原文当作 imageUri，避免气泡空白。
+                imageId = image?.imageUri?.takeIf { it.isNotBlank() }
+                    ?: content.trim().takeIf { it.startsWith("media/") || it.startsWith("emoji:") }
+                    ?: "",
             )
         }
         "emoji" -> {

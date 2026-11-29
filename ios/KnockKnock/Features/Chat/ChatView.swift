@@ -70,6 +70,22 @@ struct ChatView: View {
         }
         .task {
             await model.load()
+            // v0.4.0 端到端验证钩子（仅启动参数）：自动发送指定文本，等待照片生成并落日志
+            // 用法：--photo-e2e-test "<用户消息>"；配合 --imagegen-setup 注入生图 Key。
+            if let idx = ProcessInfo.processInfo.arguments.firstIndex(of: "--photo-e2e-test"),
+               idx + 1 < ProcessInfo.processInfo.arguments.count {
+                let text = ProcessInfo.processInfo.arguments[idx + 1]
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                SelfTestLog.add("photo e2e send text=\(text)")
+                model.draft = text
+                model.send()
+                // 等聊天回合 + 照片生成（总预算 150s）
+                for _ in 0..<150 where model.photoState == .idle || model.photoState.isPendingForTest {
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                }
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                SelfTestLog.add("photo e2e done state=\(model.photoState)")
+            }
             // 新需求取证钩子：--chat-avatar-profile 自动触发「点头像进角色简介」同一路径
             if ProcessInfo.processInfo.arguments.contains("--chat-avatar-profile") {
                 try? await Task.sleep(nanoseconds: 600_000_000)
@@ -122,6 +138,11 @@ struct ChatView: View {
                 await model.loadMore()
                 await model.loadMore()
                 SelfTestLog.add("history automation: done loaded=\(model.loadedCount)/\(model.totalCount) hasMore=\(model.hasMoreHistory)")
+            }
+            // 0.4.0 照片状态 UI 演示/取证（仅 --photo-ui-demo）：
+            // 依次置 pending（停留 4s，其间第 3s 出现「取消」）→ failed（限流示例，停留）。
+            if ChatViewModel.isPhotoUIDemoEnabled {
+                await model.runPhotoUIDemoIfNeeded()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .shellSelfTestSendMessage)) { notification in
@@ -484,6 +505,13 @@ struct ChatView: View {
                         }
                     }
 
+                    // 0.4.0 照片生成占位：冲印中 / 失败重试（幂等插入，紧贴图片消息将要出现的位置）
+                    if model.photoState != .idle {
+                        photoPendingRow
+                            .padding(.top, 10)
+                            .transition(.opacity)
+                    }
+
                     Color.clear
                         .frame(height: 1)
                         .id("timeline-bottom")
@@ -512,6 +540,10 @@ struct ChatView: View {
             }
             .onChange(of: model.displayItems.last?.text ?? "") { _, _ in
                 if model.isStreaming { scrollToBottom(proxy) }
+            }
+            // 0.4.0 照片状态气泡出现/切换（pending ↔ failed）→ 跟随到时间线末尾
+            .onChange(of: model.photoState) { _, _ in
+                scrollToBottom(proxy)
             }
             // 前插更早一页后，把原最早一条消息滚回顶部锚点（保持阅读位置；锚点 = 首段 item id）
             .onChange(of: model.prependGeneration) { _, _ in
@@ -759,6 +791,40 @@ struct ChatView: View {
         SelfTestLog.add(
             "knock-menu demo presented actions=\(actions.count) titles=\(actions.map(\.title).joined(separator: "/"))"
         )
+    }
+
+    // MARK: - 0.4.0 照片生成占位（冲印中 / 失败重试）
+
+    /// 时间线末尾的照片状态气泡：与接收侧消息同一行布局（角色头像 + 气泡）。
+    /// 形状/配色/字体由 `PhotoPendingBubble` 负责（复用 `KnockBubbleShape(tail: .leading)`）；
+    /// 本视图只把 `ChatViewModel.photoState` 映射成气泡参数，并在 `.idle` 时不渲染。
+    @ViewBuilder
+    private var photoPendingRow: some View {
+        switch model.photoState {
+        case .idle:
+            EmptyView()
+        case .pending(let stage):
+            HStack(alignment: .top, spacing: KnockTokens.spacingS) {
+                messageAvatar(for: .incoming)
+                PhotoPendingBubble(
+                    mode: .pending(stage: stage),
+                    elapsed: model.photoElapsedSeconds > 0 ? "已等 \(model.photoElapsedSeconds) 秒" : nil,
+                    onCancel: { model.cancelPhoto() }
+                )
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        case .failed(let reason, let retryable):
+            HStack(alignment: .top, spacing: KnockTokens.spacingS) {
+                messageAvatar(for: .incoming)
+                PhotoPendingBubble(
+                    mode: .failed(reason: reason, retryable: retryable),
+                    onRetry: { model.retryPhoto() }
+                )
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     // MARK: - 空态（敲敲 E M P T Y 面板）

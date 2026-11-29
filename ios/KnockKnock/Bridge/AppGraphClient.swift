@@ -208,6 +208,10 @@ final class AppGraphClient {
     /// 这里只暴露 shared 桥对象供其 extension 使用（不向上导出 Kotlin 类型）。
     var identityBridge: IdentityBridge { graph.identity() }
 
+    /// 角色照片生成桥（0.4.0）：Swift 包装在独立文件 `PhotoClient.swift` 中，
+    /// 这里只暴露 shared 桥对象供其 extension 使用（不向上导出 Kotlin 类型）。
+    var photoBridge: PhotoBridge { graph.photo() }
+
     // MARK: 启动播种（幂等；Phase 3 壳在无会话时调用，正式 App 由 onboarding 取代）
 
     func bootstrap() async -> (count: Int, error: String?) {
@@ -875,6 +879,23 @@ struct PromptSaveResult {
     let error: String
 }
 
+/// 生图模型配置状态（与 Shared `ImageGenStatusDto` 一一对应）
+struct ImageGenStatusItem {
+    let mode: String
+    let provider: String
+    let providerName: String
+    let endpoint: String
+    let model: String
+    let size: String
+    let keyConfigured: Bool
+    /// 供应商 / 端点 / 模型 / 尺寸齐全且已保存 Key
+    let configured: Bool
+    /// 掩码后的 Key（`••••abcd`），绝不返回明文
+    let keyPreview: String
+    let keyStoreBackend: String
+    let summary: String
+}
+
 /// 识图模型配置状态（与 Shared `VisionStatusDto` 一一对应）
 struct VisionStatusItem {
     let mode: String
@@ -1068,6 +1089,43 @@ extension AppGraphClient {
     func clearVisionConfiguration() -> Bool {
         let cleared = graph.settings().clearVisionConfiguration()
         NSLog("[KnockKnock][Vision] clear ok=%d", cleared ? 1 : 0)
+        return cleared
+    }
+
+    // MARK: 生图模型（0.4.0 imagegen_* 设置键 + Keychain；决策 D1）
+
+    func imageGenStatus() -> ImageGenStatusItem {
+        let dto = graph.settings().imageGenStatus()
+        return ImageGenStatusItem(
+            mode: dto.mode,
+            provider: dto.provider,
+            providerName: dto.providerName,
+            endpoint: dto.endpoint,
+            model: dto.model,
+            size: dto.size,
+            keyConfigured: dto.keyConfigured,
+            configured: dto.configured,
+            keyPreview: dto.keyPreview,
+            keyStoreBackend: dto.keyStoreBackend,
+            summary: dto.summary
+        )
+    }
+
+    /// 空串 = 成功。API Key 写 Keychain（`imagegen_api_key_<provider>`）并镜像 settings 键。
+    @discardableResult
+    func saveImageGenConfiguration(provider: String, endpoint: String, model: String, size: String, apiKey: String) -> String {
+        let result = graph.settings().saveImageGenConfiguration(
+            provider: provider, endpoint: endpoint, model: model, size: size, apiKey: apiKey
+        )
+        NSLog("[KnockKnock][ImageGen] save provider=%@ model=%@ size=%@ endpoint=%@ keyWritten=%d result=%@",
+              provider, model, size, endpoint, apiKey.isEmpty ? 0 : 1, result)
+        return result
+    }
+
+    @discardableResult
+    func clearImageGenConfiguration() -> Bool {
+        let cleared = graph.settings().clearImageGenConfiguration()
+        NSLog("[KnockKnock][ImageGen] clear ok=%d", cleared ? 1 : 0)
         return cleared
     }
 

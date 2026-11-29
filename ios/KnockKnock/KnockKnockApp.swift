@@ -82,6 +82,9 @@ private struct RootShell: View {
                 if ProcessInfo.processInfo.arguments.contains("--provider-setup") {
                     _ = SelfTestDriver.applyProviderOverrideIfNeeded(environment: environment)
                 }
+                if ProcessInfo.processInfo.arguments.contains("--imagegen-setup") {
+                    _ = SelfTestDriver.applyImageGenOverrideIfNeeded(environment: environment)
+                }
                 // v0.3.6 诊断钩子：--prompt-dump-selftest 打印群聊导演/线下/线上三种模式的模板解析文本，
                 // 用于在无触控环境确认「导演群聊用户不在场」约束真实进入提示词（对用户路径零影响）。
                 if ProcessInfo.processInfo.arguments.contains("--prompt-dump-selftest") {

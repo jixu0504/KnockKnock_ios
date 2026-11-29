@@ -8,7 +8,11 @@
 	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
-	<key>CFBundleDisplayName</key>
+		<key>UIAppFonts</key>
+	<array>
+		<string>InpinHongMengTi_ZZZ_SC_Regular.ttf</string>
+	</array>
+<key>CFBundleDisplayName</key>
 	<string>敲敲</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>

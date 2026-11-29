@@ -450,7 +450,7 @@ struct MemoryListView: View {
                     KnockChevron()
                 }
                 KnockText(memory.content, role: .caption, color: KnockTokens.textPrimary, lineSpacing: 3, lineLimit: 3)
-                    .font(.system(size: 15, weight: .medium))
+                    .knockFont(size: 15)
                 HStack(spacing: KnockTokens.spacingS) {
                     KnockText("\(memory.sourceText) · \(memory.ownerText)", role: .caption, color: KnockTokens.textSecondary, lineLimit: 1)
                     Spacer(minLength: KnockTokens.spacingXS)

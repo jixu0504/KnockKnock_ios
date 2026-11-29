@@ -154,7 +154,7 @@ struct DiaryAutoManageView: View {
                         Task { await setAll(true) }
                     } label: {
                         Label("全部开启", systemImage: "checkmark.circle")
-                            .font(.system(size: 13, weight: .semibold))
+                            .knockFont(.captionStrong)
                     }
                     .buttonStyle(KnockSecondaryButtonStyle())
 
@@ -162,7 +162,7 @@ struct DiaryAutoManageView: View {
                         Task { await setAll(false) }
                     } label: {
                         Label("全部关闭", systemImage: "xmark.circle")
-                            .font(.system(size: 13, weight: .semibold))
+                            .knockFont(.captionStrong)
                     }
                     .buttonStyle(KnockSecondaryButtonStyle())
                 }
@@ -266,7 +266,7 @@ struct DiaryAutoManageView: View {
                                     ProgressView().controlSize(.mini)
                                 }
                                 Text(isGenerating ? "生成中…" : "立即生成")
-                                    .font(.system(size: 11, weight: .semibold))
+                                    .knockFont(size: 11)
                             }
                         }
                         .buttonStyle(KnockSecondaryButtonStyle(fullWidth: false, height: 28))

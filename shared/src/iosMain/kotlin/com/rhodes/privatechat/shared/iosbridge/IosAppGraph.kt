@@ -139,6 +139,46 @@ class IosAppGraph internal constructor() {
         groupChatBridge.setReplyMaintenanceHook { groupId -> a7Glue.onGroupReplyStored(groupId) }
     }
 
+    /**
+     * 0.4.0 角色照片生成（P2 编排 + 私聊线上接线）。
+     *
+     * 纯增量接线（决策 D4）：只新增属性 + 一个 `ReplyStored` 后处理钩子，不改任何既有桥的
+     * 构造参数与初始化顺序；群聊链路（GroupChatBridge）**不接**（决策 D3）。
+     */
+    private val photoBridge = PhotoBridge(
+        chatRepo = chatRepo,
+        settingsRepo = settingsRepo,
+        workScope = workScope,
+        mainScope = mainScope,
+    )
+
+    init {
+        chatEngineBridge.setPhotoReplyHook { sessionId, userMessageIds ->
+            photoBridge.onReplyStored(sessionId, userMessageIds)
+        }
+    }
+
+    /**
+     * 0.4.0：启动参数 `--photo-selftest` → 自动跑照片生成自检
+     * （闸门正负 → 配额三档 → demo gateway → 落库 → DB 可查 → 事件序列 → 失败分支），
+     * 结果逐行 NSLog（前缀 `[PhotoSelfTest]`）并写 Application Support/photo-selftest.log。
+     * 未带参数时零开销、零副作用。
+     */
+    private fun maybeRunPhotoSelfTest() {
+        val args = (NSProcessInfo.processInfo.arguments as List<*>).mapNotNull { it?.toString() }
+        if (args.none { it.contains("--photo-selftest") }) return
+        NSLog("[PhotoSelfTest] --photo-selftest detected, running photo selftest")
+        photoBridge.debugRunSelfTest { report ->
+            NSLog(
+                "[PhotoSelfTest] report written, lastLine=" + report.lineSequence().lastOrNull().orEmpty(),
+            )
+        }
+    }
+
+    init {
+        maybeRunPhotoSelfTest()
+    }
+
     // T48：知识库（导入/切块/索引/召回测试）。服务在桥内按真实依赖组装，见 KnowledgeBaseBridge。
     private val knowledgeBridge = KnowledgeBaseBridge(
         chatRepo = chatRepo,
@@ -314,6 +354,9 @@ class IosAppGraph internal constructor() {
     }
 
     fun chatEngine(): ChatEngineBridge = chatEngineBridge
+
+    /** 0.4.0 角色照片生成：状态 / 生成 / 取消 / 重试 / 事件流（私聊线上；群聊不接）。 */
+    fun photo(): PhotoBridge = photoBridge
 
     /** 动态广场（T50）：列表分页/发布/点赞/评论/删除/未读/图片入库。 */
     fun moments(): MomentsBridge = momentsBridge

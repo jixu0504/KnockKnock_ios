@@ -259,7 +259,7 @@ struct KnockAvatar: View {
                     .scaledToFill()
             } else {
                 Text(initial)
-                    .font(.system(size: max(11, size * 0.40), weight: .semibold))
+                    .knockFont(size: max(11, size * 0.40))
                     .foregroundStyle(style.initialColor)
                     .minimumScaleFactor(0.5)
                     .lineLimit(1)

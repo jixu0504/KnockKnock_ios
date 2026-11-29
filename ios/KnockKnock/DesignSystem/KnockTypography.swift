@@ -208,14 +208,42 @@ enum KnockTypography {
     }
 
     /// 角色字体（指定 Dynamic Type 档位；`KnockText` / 自定义组件内部使用）。
+    ///
+    /// 0.4.0：接入《绝区零》同款中文字体（用户提供）——
+    /// - 标题类（display/brand/pageTitle/sectionTitle/rowTitle）→ 锐字云潮粗黑（云潮粗黑 = 粗黑体）
+    /// - 正文/小字（body/bubble/caption/captionStrong/tabLabel/badge/emptyPill）→ 鸿蒙体（InpinHongMeng）
+    /// - `mono` 保留系统等宽（日志/技术对齐需要，属既有例外）
+    /// - **背景滚动大字块不在本方法内**（`KnockMegaTextBackground` 直接用系统字形绘制，按需求排除）
+    /// 字体缺失时自动回退系统字体，不影响构建与可读性。
     static func font(_ role: KnockTypeRole, dynamicTypeSize: DynamicTypeSize) -> Font {
         let size = scaledSize(role.baseSize, role: role, dynamicTypeSize: dynamicTypeSize)
+        // mono 保留系统等宽（日志/技术对齐）；其余全部用印品鸿蒙体 + 仿粗 0.5px
+        if role == .mono {
+            return .system(size: size, weight: .regular, design: .monospaced)
+        }
+        if KnockFonts.isAvailable(KnockFonts.inpinHongMeng) {
+            return Font(KnockFonts.emboldened(size: size))
+        }
         return .system(size: size, weight: role.weight, design: role.design)
     }
 
     /// 角色字体（无环境上下文的兜底：按 `.large` 标准档，调用方应尽量显式传档位）。
     static func font(_ role: KnockTypeRole) -> Font {
         font(role, dynamicTypeSize: .large)
+    }
+
+    /// 显式字号取内置字体（仿粗），无字体时回退系统。
+    ///
+    /// 用途：工程里仍有少量「直写 `.system(size:)`」的文本（角标、按钮文案、动态字号、
+    /// `PhotosPicker` 标签等），其字号不在 `KnockTypeRole` 的基准梯度上。为了保证
+    /// **只换字体家族、不改字号数值**，这里按原字号的绝对值取内置字体，而不是硬套角色字号。
+    /// 尺寸缩放复用 `UIFontMetrics(body)`；默认 `.large` 档与原 `.system(size:)` 完全等值。
+    static func font(size: CGFloat, dynamicTypeSize: DynamicTypeSize = .large) -> Font {
+        let scaled = scaledSize(size, role: .body, dynamicTypeSize: dynamicTypeSize)
+        if KnockFonts.isAvailable(KnockFonts.inpinHongMeng) {
+            return Font(KnockFonts.emboldened(size: scaled))
+        }
+        return .system(size: scaled, weight: .medium)
     }
 
     /// Dynamic Type 档位 → UIContentSizeCategory（用于 UIFontMetrics）。
@@ -363,5 +391,51 @@ extension View {
     /// 只替换字号/字重（保留调用方原有颜色与修饰符）；需要描边补偿请改用 `KnockText`。
     func knockFont(_ role: KnockTypeRole) -> some View {
         modifier(KnockFontModifier(role: role))
+    }
+
+    /// 显式字号版本：只换字体家族、保留原字号数值（随 Dynamic Type 缩放），
+    /// 供不在角色基准梯度上的文本（角标/按钮文案/动态字号）迁移用。
+    func knockFont(size: CGFloat) -> some View {
+        modifier(KnockSizeFontModifier(size: size))
+    }
+}
+
+/// 显式字号字体修饰符（读取环境 Dynamic Type 档位，复用 `KnockTypography.font(size:)`）。
+struct KnockSizeFontModifier: ViewModifier {
+    let size: CGFloat
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    func body(content: Content) -> some View {
+        content.font(KnockTypography.font(size: size, dynamicTypeSize: dynamicTypeSize))
+    }
+}
+
+// MARK: - 内置字体（《绝区零》同款印品鸿蒙体，用户提供）
+
+/// 字体注册与仿粗。字体文件在 `Resources/Fonts/`，`Info.plist → UIAppFonts` 已登记。
+///
+/// 0.4.0 决策：**全应用只用印品鸿蒙体**（`SDK_SC_Unity-Regular`），通过 CoreText 的
+/// weight trait 做「仿粗 ~0.5px」——该字体只有 Regular 单字重，直接 `.bold` 会得到系统
+/// 合成粗体（偏重且边缘发毛），因此改为按 weight trait 微调（0.35 ≈ 半个像素级加权）。
+enum KnockFonts {
+    /// 印品鸿蒙体（简体覆盖完整）。
+    static let inpinHongMeng = "SDK_SC_Unity-Regular"
+
+    /// 仿粗强度（CoreText weight trait，0 = Regular，0.4 ≈ Bold）。0.35 为实测「加粗约 0.5px」的平衡点。
+    static let fauxBoldWeight: CGFloat = 0.35
+
+    /// 字体是否已注册（未注册时调用方回退系统字体，避免整屏方块）。
+    static func isAvailable(_ name: String) -> Bool {
+        UIFont(name: name, size: 12) != nil
+    }
+
+    /// 指定字号的「仿粗」字体（供 SwiftUI `Font(_ uiFont:)` 使用）。
+    static func emboldened(size: CGFloat) -> UIFont {
+        guard let base = UIFont(name: inpinHongMeng, size: size) else {
+            return .systemFont(ofSize: size, weight: .medium)
+        }
+        let traits: [UIFontDescriptor.TraitKey: Any] = [.weight: fauxBoldWeight]
+        let descriptor = base.fontDescriptor.addingAttributes([.traits: traits])
+        return UIFont(descriptor: descriptor, size: size)
     }
 }
