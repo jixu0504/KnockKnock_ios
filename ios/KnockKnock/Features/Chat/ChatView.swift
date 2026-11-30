@@ -744,12 +744,23 @@ struct ChatView: View {
             ]
         }
         guard let message = model.baseMessage(for: item) else { return [] }
-        return messageMenuActions(for: message, copyText: item.text)
+        var actions = messageMenuActions(for: message, copyText: item.text)
+        // AI 消息的段级撤回（0.4.2 保留项）：只撤回当前这一段台词，其余段与整条消息都保留。
+        // 整条消息的「撤回」已按产品决策移除（与「删除（本地）」等价）。
+        if message.isAIMessage, message.id > 0, item.type != .image, item.type != .emoji {
+            actions.insert(
+                KnockMenuAction("撤回这一段", systemImage: "arrow.uturn.backward", role: .destructive) {
+                    model.recallSegment(message, segmentIndex: Int32(item.segmentIndex))
+                },
+                at: min(2, actions.count) // 复制 / 引用 之后插入
+            )
+        }
+        return actions
     }
 
     // MARK: - T42 消息长按菜单（对齐 Android MessageList.kt:532-563 的菜单项与条件）
 
-    /// 消息操作动作集合：复制 → 引用 → 撤回 → 重试 → 重说 → 继续说 → 删除（本地）。
+    /// 消息操作动作集合：复制 → 引用 →（AI 段：撤回这一段）→ 重试 → 重说 → 继续说 → 删除（本地）。
     /// 与系统 `.contextMenu` 版的文案 / 图标 / 顺序 / 条件 / destructive 标记逐一对应。
     private func messageMenuActions(for message: ChatMessage, copyText: String? = nil) -> [KnockMenuAction] {
         var actions: [KnockMenuAction] = []
@@ -770,14 +781,9 @@ struct ChatView: View {
                 }
             )
         }
-        // 撤回：自己的消息（系统提示除外）；引擎整条撤回 = 删行 + turn 终态
-        if message.side == .outgoing && message.id > 0 {
-            actions.append(
-                KnockMenuAction("撤回", systemImage: "arrow.uturn.backward", role: .destructive) {
-                    model.recall(message)
-                }
-            )
-        }
+        // 0.4.2（产品决策）：私聊**去掉整条「撤回」** —— 它与「删除（本地）」结果完全一致
+        // （都是删行 + 重算预览），只在「AI 正在生成回复」那一刻才有额外价值，而该场景
+        // 已有独立的停止生成入口。段级撤回保留，见 displayMenuActions（AI 消息的「撤回这一段」）。
         // 重试：未送达 / 图片识别失败（引擎 retryFailedMessage / resumeImageReply）
         if message.isSendFailed || message.isFailedImage {
             actions.append(
