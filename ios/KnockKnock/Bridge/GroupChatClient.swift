@@ -343,6 +343,30 @@ extension AppGraphClient {
         }
     }
 
+    /// 本地删除**任意发送者**的群消息（0.4.2：长按菜单对全部消息行开放「删除（本地）」）。
+    /// 等价 shared 侧 `removeGroupMessage`：只删消息域（chat_messages / reply_turns / 显示事件），
+    /// **不碰任何记忆表**；私聊 sessionId（非 `group_` 前缀）会被 shared 侧拒绝。返回 nil = 成功。
+    func deleteGroupMessageAny(sessionId: String, messageId: Int64) async -> String? {
+        await withCheckedContinuation { continuation in
+            groupBridge.deleteGroupMessageAny(sessionId: sessionId, messageId: messageId) { error in
+                assertMainQueue("groups.deleteAny")
+                continuation.resume(returning: error)
+            }
+        }
+    }
+
+    /// 清空某群聊的**全部聊天记录**（0.4.2「⋯ → 清空聊天记录」）。
+    /// shared 侧强校验 `group_` 前缀（私聊 id 直接拒绝且零删除），只删消息域并重算会话预览，
+    /// **记忆 / 印象 / 关系一行都不动**。返回 nil = 成功。
+    func clearGroupMessages(sessionId: String) async -> String? {
+        await withCheckedContinuation { continuation in
+            groupBridge.clearGroupMessages(sessionId: sessionId) { error in
+                assertMainQueue("groups.clear")
+                continuation.resume(returning: error)
+            }
+        }
+    }
+
     /// 切换群聊模式（online/offline/director）：写 `chat_sessions.mode` 并失效群引擎缓存，
     /// 下一轮发送即按新模式规则组装提示词。返回 nil = 成功。
     func setGroupMode(sessionId: String, mode: String) async -> String? {

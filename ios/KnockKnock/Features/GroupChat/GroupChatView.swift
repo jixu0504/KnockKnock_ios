@@ -13,6 +13,16 @@
 //  - 长按 AI 气泡「撤回分段」、未送达「重试」；无「重说/继续说」（群聊引擎无此入口，差异白名单）；
 //  - 自检钩子 `--group-selftest` / `--group-unread-selftest` / `--group-open-members` 全部保留。
 //
+//  0.4.2（群聊内容删除 + 记忆保留）：
+//  - 长按菜单「删除（本地）」对所有已落库且未撤回的行开放（任意发送者 / 旁白 / 系统）；
+//    outgoing 保留「撤回」，incoming `ai_json` 保留「撤回这一段」；既有行为不变；
+//  - 顶栏「⋯」→ 敲敲自绘菜单「清空聊天记录」→ `.knockConfirmDialog` 二次确认 → `clearAllMessages()`；
+//    只删消息域，**记忆与印象保留**（不碰任何记忆表）；
+//  - 撤回（shared 0.4.2）：线上模式留墓碑「你撤回了一条消息」（居中灰字），线下/导演模式仍删行；
+//    `recallOwn` 不再 dropping，改为整页 refresh 让墓碑生效；
+//  - 取证钩子 `--group-clear-demo` / `--group-menu-any-demo` / `--group-delete-any-demo` /
+//    `--group-clear-selftest` / `--group-recall-tombstone-demo`（进程级一次性闸门）。
+//
 
 import SwiftUI
 
@@ -21,9 +31,12 @@ struct GroupChatView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
     @State private var pendingRecall: GroupBubbleRow?
-    /// 自己发的群消息：待撤回 / 待删除（二次确认）
+    /// 自己发的群消息：待撤回（二次确认）
     @State private var pendingOwnRecall: GroupBubbleRow?
-    @State private var pendingOwnDelete: GroupBubbleRow?
+    /// 0.4.2：待删除的群消息（二次确认）—— 任意发送者 / 旁白 / 系统行都可删
+    @State private var pendingDelete: GroupBubbleRow?
+    /// 0.4.2：群聊操作「⋯」→ 清空聊天记录 的二次确认
+    @State private var showsClearConfirm = false
     /// 群聊模式切换弹窗（线上 / 线下 / 导演）
     @State private var isModePickerPresented = false
 
@@ -71,37 +84,54 @@ struct GroupChatView: View {
                 onToggleAuto: { enabled in model.toggleAutoChat(enabled) }
             )
         }
-        .alert("撤回这一段？", isPresented: recallAlertBinding) {
-            Button("撤回", role: .destructive) {
-                if let row = pendingRecall { model.recallSegment(row: row) }
-                pendingRecall = nil
-            }
-            Button("取消", role: .cancel) { pendingRecall = nil }
-        } message: {
-            Text("只撤回这一位成员的发言段；全部段撤回时整条消息会消失。")
+        // 确认弹窗统一用敲敲自绘面板（与长按列表同款），不用系统 `.alert` 的玻璃背景。
+        .knockConfirmDialog(
+            isPresented: recallAlertBinding,
+            title: "撤回这一段？",
+            message: "只撤回这一位成员的发言段；全部段撤回时整条消息会消失。",
+            confirmTitle: "撤回",
+            isDestructive: true
+        ) {
+            if let row = pendingRecall { model.recallSegment(row: row) }
+            pendingRecall = nil
         }
-        .alert("撤回这条消息？", isPresented: ownRecallAlertBinding) {
-            Button("撤回", role: .destructive) {
-                if let row = pendingOwnRecall { model.recallOwn(row: row) }
-                pendingOwnRecall = nil
-            }
-            Button("取消", role: .cancel) { pendingOwnRecall = nil }
-        } message: {
-            Text("这条消息会从本机的群聊记录里移除。")
+        .knockConfirmDialog(
+            isPresented: ownRecallAlertBinding,
+            title: "撤回这条消息？",
+            message: "这条消息会从本机的群聊记录里移除。",
+            confirmTitle: "撤回",
+            isDestructive: true
+        ) {
+            if let row = pendingOwnRecall { model.recallOwn(row: row) }
+            pendingOwnRecall = nil
         }
-        .alert("删除这条消息？", isPresented: ownDeleteAlertBinding) {
-            Button("删除", role: .destructive) {
-                if let row = pendingOwnDelete { model.deleteLocal(row: row) }
-                pendingOwnDelete = nil
-            }
-            Button("取消", role: .cancel) { pendingOwnDelete = nil }
-        } message: {
-            Text("仅从本机记录中删除，不会撤回。此操作不可恢复。")
+        .knockConfirmDialog(
+            isPresented: deleteAlertBinding,
+            title: "删除这条消息？",
+            message: "仅从本机记录中删除，不会撤回。记忆与印象会保留。此操作不可恢复。",
+            confirmTitle: "删除",
+            isDestructive: true
+        ) {
+            if let row = pendingDelete { model.deleteAny(row: row) }
+            pendingDelete = nil
         }
-        .alert("操作失败", isPresented: errorAlertBinding) {
-            Button("好", role: .cancel) { model.clearError() }
-        } message: {
-            Text(model.errorText ?? "")
+        // 0.4.2「⋯ → 清空聊天记录」二次确认：文案必须写明「记忆与印象会保留」。
+        .knockConfirmDialog(
+            isPresented: $showsClearConfirm,
+            title: "清空聊天记录？",
+            message: "聊天内容将从本机删除，记忆与印象会保留。此操作不可恢复。",
+            confirmTitle: "清空",
+            isDestructive: true
+        ) {
+            model.clearAllMessages()
+        }
+        .knockNoticeDialog(
+            isPresented: errorAlertBinding,
+            title: "操作失败",
+            message: model.errorText ?? "",
+            confirmTitle: "好"
+        ) {
+            model.clearError()
         }
         // 操作结果轻提示：敲敲黑底胶囊
         .overlay(alignment: .top) {
@@ -145,7 +175,7 @@ struct GroupChatView: View {
                 let ok = model.mode == "online"
                 GroupSelfTestLog.add("group mode selftest RESULT PASS=\(ok) final=\(model.mode)")
             }
-            // 自动化自检：`--group-recall-selftest` 发一条 → 撤回 → 断言消失（实机无触控取证）
+            // 自动化自检：`--group-recall-selftest` 发一条 → 撤回（0.4.2：线上模式留墓碑）→ 断言
             if ProcessInfo.processInfo.arguments.contains("--group-recall-selftest") {
                 try? await Task.sleep(nanoseconds: 800_000_000)
                 model.draft = "撤回自检消息 A"
@@ -161,8 +191,16 @@ struct GroupChatView: View {
                     let mid = mine.messageId
                     model.recallOwn(row: mine)
                     try? await Task.sleep(nanoseconds: 1_500_000_000)
-                    let stillThere = model.rows.contains { $0.messageId == mid }
-                    GroupSelfTestLog.add("group recall selftest PASS=\(!stillThere) messageId=\(mid) stillInTimeline=\(stillThere) rows=\(model.rows.count)")
+                    let recalledRow = model.rows.first { $0.messageId == mid }
+                    // 0.4.2：线上模式撤回留墓碑（type=system 居中灰字）；线下/导演模式仍是删行。
+                    let tombstone = recalledRow?.kind == .system
+                        && recalledRow?.text.contains("撤回了一条消息") == true
+                    let gone = recalledRow == nil
+                    GroupSelfTestLog.add(
+                        "group recall selftest PASS=\(tombstone || gone) mode=\(model.mode) " +
+                        "messageId=\(mid) tombstone=\(tombstone) gone=\(gone) " +
+                        "rowKind=\(recalledRow.map { String(describing: $0.kind) } ?? "-") rows=\(model.rows.count)"
+                    )
                 } else {
                     GroupSelfTestLog.add("group recall selftest FAIL reason=no-outgoing-row")
                 }
@@ -219,6 +257,139 @@ struct GroupChatView: View {
                 await model.setMode("director")
                 GroupSelfTestLog.add("group mode director demo mode=\(model.modeText)")
             }
+            // 0.4.2 群聊删除取证钩子（--group-clear-demo / --group-menu-any-demo / --group-delete-any-demo）：
+            // **一次性闸门**：同一进程只跑一次，进群重入 / `.task` 重跑都不会重复触发。
+            if GroupDeleteDemoHooks.hasAnyHook {
+                if !GroupDeleteDemoHooks.didRun {
+                    GroupDeleteDemoHooks.didRun = true
+                    await runGroupDeleteDemoHooks()
+                } else {
+                    GroupSelfTestLog.add("group delete demo skipped (already ran once)")
+                }
+            }
+        }
+    }
+
+    /// 0.4.2 群聊删除取证钩子（仅启动参数触发；对用户路径零影响）：
+    /// - `--group-clear-demo`：「⋯ → 清空聊天记录」确认弹窗自动打开并停留（截图用）；
+    /// - `--group-menu-any-demo`：对最近一条 incoming 行展开长按菜单（截图 / 验收「删除（本地）」对任意行开放）；
+    /// - `--group-delete-any-demo`：对最近一条 incoming 行执行 `deleteAny`，并回读 DB 断言真删。
+    private func runGroupDeleteDemoHooks() async {
+        let arguments = ProcessInfo.processInfo.arguments
+        // 等首屏加载完成（两个 `.task` 并行启动，避免在 rows 还空时取样）。
+        for _ in 0..<40 where !model.hasLoaded {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
+        try? await Task.sleep(nanoseconds: 900_000_000)
+
+        if arguments.contains("--group-clear-demo") {
+            showsClearConfirm = true
+            GroupSelfTestLog.add(
+                "group clear demo confirm opened session=\(model.sessionId) rows=\(model.rows.count)"
+            )
+        }
+
+        if arguments.contains("--group-menu-any-demo") {
+            guard let row = model.rows.last(where: {
+                $0.kind == .incoming && $0.messageId > 0 && !$0.isRecalled
+            }) else {
+                GroupSelfTestLog.add("group menu-any demo FAIL reason=no-incoming-row")
+                return
+            }
+            let actions = messageMenuActions(for: row)
+            GroupSelfTestLog.add(
+                "group menu-any demo messageId=\(row.messageId) sender=\(row.senderName) " +
+                "type=\(row.type) actions=\(actions.map(\.title).joined(separator: "/"))"
+            )
+            KnockMenuCenter.shared.present(KnockMenuPresentation(actions: actions))
+        }
+
+        if arguments.contains("--group-delete-any-demo") {
+            guard let row = model.rows.last(where: {
+                $0.kind == .incoming && $0.messageId > 0 && !$0.isRecalled
+            }) else {
+                GroupSelfTestLog.add("group delete-any demo FAIL reason=no-incoming-row")
+                return
+            }
+            let messageId = row.messageId
+            GroupSelfTestLog.add(
+                "group delete-any demo target=\(messageId) sender=\(row.senderName) beforeRows=\(model.rows.count)"
+            )
+            model.deleteAny(row: row)
+            for _ in 0..<40 where model.isActionBusy {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            let stillInTimeline = model.rows.contains { $0.messageId == messageId }
+            var stillInDB = -1
+            switch await model.reloadPageFromDB() {
+            case .success(let items):
+                stillInDB = items.filter { $0.id == messageId }.count
+            case .failure:
+                stillInDB = -1
+            }
+            GroupSelfTestLog.add(
+                "group delete-any demo RESULT PASS=\(!stillInTimeline && stillInDB == 0) " +
+                "messageId=\(messageId) stillInTimeline=\(stillInTimeline) stillInDB=\(stillInDB) rows=\(model.rows.count)"
+            )
+        }
+
+        // 截图 + 自检：`--group-recall-tombstone-demo` 线上模式撤回最近一条自己发的消息，
+            // 断言时间线出现「你撤回了一条消息」墓碑行（type=system → 居中灰字），并保持停留供截图。
+            if arguments.contains("--group-recall-tombstone-demo") {
+                guard model.mode == "online" else {
+                    GroupSelfTestLog.add("group recall tombstone demo SKIP reason=mode=\(model.mode)")
+                    return
+                }
+                guard let row = model.rows.last(where: {
+                    $0.kind == .outgoing && $0.messageId > 0 && !$0.isRecalled
+                }) else {
+                    GroupSelfTestLog.add("group recall tombstone demo FAIL reason=no-outgoing-row")
+                    return
+                }
+                let messageId = row.messageId
+                GroupSelfTestLog.add(
+                    "group recall tombstone demo target=\(messageId) text=\(row.text.prefix(30)) " +
+                    "beforeRows=\(model.rows.count)"
+                )
+                model.recallOwn(row: row)
+                for _ in 0..<40 where model.isActionBusy {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                }
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                let tombstoneRow = model.rows.first { $0.messageId == messageId }
+                let isTombstone = tombstoneRow?.kind == .system
+                    && tombstoneRow?.text.contains("撤回了一条消息") == true
+                GroupSelfTestLog.add(
+                    "group recall tombstone demo RESULT PASS=\(isTombstone) messageId=\(messageId) " +
+                    "kind=\(tombstoneRow.map { String(describing: $0.kind) } ?? "-") " +
+                    "text=\(tombstoneRow?.text ?? "-") rows=\(model.rows.count)"
+                )
+            }
+
+            // 端到端自检（非截图）：清空聊天记录后时间线 / DB 均为 0 条；
+        // 记忆表由 sqlite3 侧复核（本钩子只调 shared API，绝不碰任何记忆表）。
+        if arguments.contains("--group-clear-selftest") {
+            GroupSelfTestLog.add(
+                "group clear selftest before rows=\(model.rows.count) messages=\(model.messages.count)"
+            )
+            model.clearAllMessages()
+            for _ in 0..<40 where model.isActionBusy {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+            }
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            var dbMessages = -1
+            switch await model.reloadPageFromDB() {
+            case .success(let items):
+                dbMessages = items.count
+            case .failure:
+                dbMessages = -1
+            }
+            GroupSelfTestLog.add(
+                "group clear selftest RESULT PASS=\(dbMessages == 0 && model.rows.isEmpty) " +
+                "dbMessages=\(dbMessages) rows=\(model.rows.count) feedback=\(model.actionFeedback ?? "-") " +
+                "error=\(model.errorText ?? "-")"
+            )
         }
     }
 
@@ -346,6 +517,27 @@ struct GroupChatView: View {
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
     }
 
+    // MARK: - 群聊操作（⋯ → 清空聊天记录）
+
+    /// 0.4.2：群聊「⋯」操作面板（敲敲自绘菜单，与长按菜单同款；不用系统 sheet/alert）。
+    /// 唯一入口「清空聊天记录」→ 自绘二次确认 → `clearAllMessages()`
+    /// （只删消息域，**记忆与印象保留**）。
+    private func showGroupActions() {
+        KnockMenuCenter.shared.present(
+            KnockMenuPresentation(
+                title: "群聊操作",
+                actions: [
+                    KnockMenuAction("清空聊天记录", systemImage: "trash", role: .destructive) {
+                        showsClearConfirm = true
+                    }
+                ]
+            )
+        )
+        GroupSelfTestLog.add(
+            "group view actions opened session=\(model.sessionId) rows=\(model.rows.count)"
+        )
+    }
+
     // MARK: - 顶栏
 
     /// 参考图聊天顶栏（群聊版）：浮动圆角黑条 = 返回 + 黄色手机标识 + 群名 + 成员胶囊。
@@ -368,6 +560,15 @@ struct GroupChatView: View {
                 model.openMembers()
             }
             .accessibilityHint("查看成员、禁言状态与自动互动开关")
+            // 0.4.2：群聊「⋯」→ 清空聊天记录（敲敲自绘菜单 + 自绘二次确认；记忆与印象保留）
+            KnockCapsuleIconButton(
+                systemImage: "ellipsis",
+                variant: .neutral,
+                accessibilityLabel: "更多群聊操作"
+            ) {
+                showGroupActions()
+            }
+            .accessibilityHint("清空聊天记录")
         }
         .padding(.horizontal, KnockTokens.spacingM)
         .frame(height: 50)
@@ -519,24 +720,21 @@ struct GroupChatView: View {
         return 10
     }
 
-    /// 群消息操作动作集合：复制 → 撤回这一段（destructive）→ 重试。
-    /// 与系统 `.contextMenu` 版的文案 / 图标 / 顺序 / 条件 / destructive 标记逐一对应。
+    /// 群消息操作动作集合：复制 → 撤回（自己）/ 撤回这一段（AI 分段）→ 删除（本地）→ 重试。
+    /// 0.4.2：**「删除（本地）」对所有已落库且未撤回的行开放**（US-1：我发的 / 角色发的 / 旁白 / 系统都可删），
+    /// 走 shared `deleteGroupMessageAny`（只删消息域，记忆与印象保留）。
+    /// 撤回类动作语义不变：outgoing 保留「撤回」，incoming `ai_json` 保留「撤回这一段」。
     private func messageMenuActions(for row: GroupBubbleRow) -> [KnockMenuAction] {
         var actions: [KnockMenuAction] = [
             KnockMenuAction("复制", systemImage: "doc.on.doc") {
                 model.copy(row: row)
             }
         ]
-        // 自己发出去的消息：撤回 / 删除（群聊无「对方」语义，两者都从本机群记录移除）
+        // 自己发出去的消息：撤回（群聊无「对方」语义，从本机群记录移除）
         if row.kind == .outgoing && row.messageId > 0 && !row.isRecalled {
             actions.append(
                 KnockMenuAction("撤回", systemImage: "arrow.uturn.backward", role: .destructive) {
                     pendingOwnRecall = row
-                }
-            )
-            actions.append(
-                KnockMenuAction("删除（本地）", systemImage: "trash", role: .destructive) {
-                    pendingOwnDelete = row
                 }
             )
         }
@@ -544,6 +742,14 @@ struct GroupChatView: View {
             actions.append(
                 KnockMenuAction("撤回这一段", systemImage: "arrow.uturn.backward", role: .destructive) {
                     pendingRecall = row
+                }
+            )
+        }
+        // 删除（本地）：0.4.2 起对所有发送者开放（不再限定 outgoing）。
+        if row.messageId > 0 && !row.isRecalled {
+            actions.append(
+                KnockMenuAction("删除（本地）", systemImage: "trash", role: .destructive) {
+                    pendingDelete = row
                 }
             )
         }
@@ -592,10 +798,10 @@ struct GroupChatView: View {
         )
     }
 
-    private var ownDeleteAlertBinding: Binding<Bool> {
+    private var deleteAlertBinding: Binding<Bool> {
         Binding(
-            get: { pendingOwnDelete != nil },
-            set: { if !$0 { pendingOwnDelete = nil } }
+            get: { pendingDelete != nil },
+            set: { if !$0 { pendingDelete = nil } }
         )
     }
 
@@ -807,6 +1013,20 @@ struct GroupMembersSheet: View {
                 .strokeBorder(KnockTokens.strokeSecondary, lineWidth: KnockTokens.strokeWidth)
         }
     }
+}
+
+// MARK: - 0.4.2 群聊删除取证钩子闸门
+
+/// 一次性闸门：同一 App 进程内只允许触发一次群聊删除类取证钩子。
+/// （此前出现过钩子每次进页面重复触发的教训 → 进程级静态标记兜底，重入页面不再重跑。）
+@MainActor
+private enum GroupDeleteDemoHooks {
+    static let hasAnyHook = ProcessInfo.processInfo.arguments.contains {
+        $0 == "--group-clear-demo" || $0 == "--group-menu-any-demo" ||
+            $0 == "--group-delete-any-demo" || $0 == "--group-clear-selftest" ||
+            $0 == "--group-recall-tombstone-demo"
+    }
+    static var didRun = false
 }
 
 extension Notification.Name {

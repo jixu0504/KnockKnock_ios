@@ -144,13 +144,15 @@ struct RoleEditView: View {
             ) {
                 Task { await deleteRole() }
             }
-            .alert("操作未完成", isPresented: Binding(
-                get: { errorText != nil },
-                set: { if !$0 { errorText = nil } }
-            )) {
-                Button("知道了") { errorText = nil }
-            } message: {
-                Text(errorText ?? "")
+            .knockNoticeDialog(
+                isPresented: Binding(
+                    get: { errorText != nil },
+                    set: { if !$0 { errorText = nil } }
+                ),
+                title: "操作未完成",
+                message: errorText ?? ""
+            ) {
+                errorText = nil
             }
         }
     }

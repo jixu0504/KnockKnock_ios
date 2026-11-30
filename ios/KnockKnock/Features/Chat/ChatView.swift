@@ -27,6 +27,8 @@ struct ChatView: View {
     static var photoE2EDidRun = false
     /// 看图/保存截图钩子的一次性闸门。
     static var imagePreviewDidRun = false
+    /// 确认弹窗截图钩子的一次性闸门。
+    static var confirmDialogDidRun = false
     @StateObject private var model: ChatViewModel
     @EnvironmentObject private var router: AppRouter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -80,6 +82,16 @@ struct ChatView: View {
             // 会反复自动发消息（真机调试时曾误触发，务必保持此防抖）。
             // 截图/验证钩子：`--image-preview-hold` 打开最近一张图片的全屏查看并停留；
             // 附带 `--image-save-test` 时自动保存一次到相册并记录结果（仅启动参数触发）。
+            // 截图钩子：`--confirm-dialog-demo` 打开「删除这条消息？」确认弹窗并停留（验证自绘风格）。
+            if ChatView.confirmDialogDidRun == false,
+               ProcessInfo.processInfo.arguments.contains("--confirm-dialog-demo") {
+                ChatView.confirmDialogDidRun = true
+                try? await Task.sleep(nanoseconds: 1_800_000_000)
+                if let message = model.messages.last(where: { $0.id > 0 }) {
+                    pendingDeleteMessage = message
+                    SelfTestLog.add("confirm dialog demo messageId=\(message.id)")
+                }
+            }
             if ChatView.imagePreviewDidRun == false,
                ProcessInfo.processInfo.arguments.contains("--image-preview-hold") {
                 ChatView.imagePreviewDidRun = true
@@ -213,14 +225,16 @@ struct ChatView: View {
             }
         }
         // T42 本地删除二次确认（对齐原版危险操作确认习惯）
-        .alert("删除这条消息？", isPresented: deleteAlertBinding) {
-            Button("删除", role: .destructive) {
-                if let message = pendingDeleteMessage { model.deleteLocal(message) }
-                pendingDeleteMessage = nil
-            }
-            Button("取消", role: .cancel) { pendingDeleteMessage = nil }
-        } message: {
-            Text("仅从本机记录中删除，不会撤回或通知对方。此操作不可恢复。")
+        // 确认弹窗：敲敲自绘面板（与长按菜单同款），不用系统 `.alert`。
+        .knockConfirmDialog(
+            isPresented: deleteAlertBinding,
+            title: "删除这条消息？",
+            message: "仅从本机记录中删除，不会撤回或通知对方。此操作不可恢复。",
+            confirmTitle: "删除",
+            isDestructive: true
+        ) {
+            if let message = pendingDeleteMessage { model.deleteLocal(message) }
+            pendingDeleteMessage = nil
         }
         // T42 图片全屏查看
         .fullScreenCover(item: $model.fullscreenImage) { message in

@@ -915,7 +915,15 @@ class PhotoBridge internal constructor(
             check("db.type-image", row?.type == "image", "type=${row?.type}")
             check("db.isMe-false", row?.isMe == false, "isMe=${row?.isMe}")
             check("db.sender-operator", row?.senderId == session.operatorId, "senderId=${row?.senderId}")
-            check("db.content-mediaId", row?.content == succeeded.mediaId, "content=${row?.content}")
+            // 0.4.0 起照片消息用 ImageMessageContract 编码（聊天页只认该 JSON 的 imageUri），
+            // 因此断言改为「解析出的 imageUri == mediaId」，兼容历史裸 mediaId 行。
+            val encodedImageUri = row?.content?.let { ImageMessageContract.parse(it)?.imageUri }
+                ?: row?.content.orEmpty().takeIf { it.startsWith("media/") }
+            check(
+                "db.content-mediaId",
+                encodedImageUri == succeeded.mediaId,
+                "content=${row?.content} parsed=$encodedImageUri",
+            )
             check("db.image-count+1", after == before + 1, "before=$before after=$after")
             check("media.resolvable", mediaRepository.resolve(succeeded.mediaId) != null, succeeded.mediaId)
             check("scene.stored", settingsRepo.getString("photo_scene_${succeeded.messageId}", "").isNotBlank(), "photo_scene_*")

@@ -325,6 +325,24 @@ class MessageRepository(
         db.replyTurnsQueries.deleteReplyTurnsBySession(sessionId)
     }
 
+    /**
+     * 0.4.2 群聊「清空聊天记录」专用：**同一事务**内只删本会话消息域的三类行
+     * （`chat_display_events` / `reply_turns` / `chat_messages`），避免中途失败留下半清状态。
+     *
+     * 记忆域（`memories` / `memory_items` / `memory_source_queue` / `memory_links` …）刻意不在此事务内：
+     * 它们按 sessionId 独立存储且与 `chat_messages` 没有任何外键或级联（`memory_source_queue` 还自带
+     * `contentText` 副本），所以删消息本身不会、也**不得**让记忆消失。
+     * **禁止**在此方法里追加任何记忆表的 DELETE（群聊「重启」路径才允许清记忆）。
+     */
+    suspend fun clearSessionMessageRows(sessionId: String) = withContext(DatabaseDispatcher.dispatcher) {
+        db.transaction {
+            db.chatDisplayEventsQueries.deleteSessionDisplayEvents(sessionId)
+            // Turns without their source messages are orphans and can block a reused message id later.
+            db.replyTurnsQueries.deleteReplyTurnsBySession(sessionId)
+            db.chatMessagesQueries.deleteSessionMessages(sessionId)
+        }
+    }
+
     suspend fun clearSessionPreview(sessionId: String, timestamp: Long = Clock.System.now().toEpochMilliseconds()) = withContext(DatabaseDispatcher.dispatcher) {
         db.chatSessionsQueries.updateLastMessage("", timestamp, sessionId)
     }

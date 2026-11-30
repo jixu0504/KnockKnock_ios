@@ -125,8 +125,6 @@ struct KnockConfirmDialog: View {
     }
 }
 
-// MARK: - 弹窗挂载修饰符
-
 private struct KnockConfirmDialogModifier: ViewModifier {
     @Binding var isPresented: Bool
     let title: String

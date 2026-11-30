@@ -36,6 +36,12 @@ import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 
+/** 群会话 id 前缀（Android 原版：`chat_sessions.operatorId/id` 均以 `group_` 开头）。 */
+private const val GROUP_ID_PREFIX = "group_"
+
+
+/** 线上模式撤回后的墓碑文案（system 行，居中灰字展示）。 */
+private const val RECALL_TOMBSTONE_TEXT: String = "你撤回了一条消息"
 /**
  * 群聊桥（T43）：真实 [GroupChatEngine] + 真实 DB + 真实模型/演示回退。
  *
@@ -303,15 +309,89 @@ class GroupChatBridge internal constructor(
      * （该键只用于私聊恢复上次模式，写成 last_mode_group_xx 是无意义的脏数据）。
      */
     /**
-     * 撤回自己发的群消息（群聊没有「对方」概念：撤回＝从本机群记录中移除该条并向所有成员隐藏）。
-     * 与私聊 `recallMessage` 同语义：删行 + 清理该消息触发的回复轮次 + 重算会话预览。
+     * 撤回自己发的群消息（0.4.2 语义修正）。
+     *
+     * - **线上模式**：留**墓碑占位**——消息行保留，`type` 改为 `system`、正文改为
+     *   「你撤回了一条消息」；同时清掉该消息触发的回复轮次并让引擎缓存失效。
+     *   UI 侧 system 行天然渲染为居中灰字，与微信观感一致。
+     * - **线下 / 导演模式**：不适用于「撤回」语境（用户在场、消息就是现实），
+     *   退化为本地删除 = [removeGroupMessage]（与 0.4.1 行为一致）。
+     *
+     * 两种模式都**不动任何记忆表**（记忆与撤回/删除解耦，见 0.4.2 计划书）。
      */
     fun recallGroupMessage(sessionId: String, messageId: Long, onDone: (String?) -> Unit) =
-        runOperation(onDone) { removeGroupMessage(sessionId, messageId) }
+        runOperation(onDone) { recallGroupMessageImpl(sessionId, messageId) }
+
+    /** 撤回实现：线上模式写墓碑，其它模式走删除。 */
+    private suspend fun recallGroupMessageImpl(sessionId: String, messageId: Long): String? {
+        if (!sessionId.startsWith(GROUP_ID_PREFIX)) return "仅支持撤回群聊消息"
+        val message = chatRepo.getMessageById(messageId) ?: return null // 已不存在视作成功
+        if (message.sessionId != sessionId) return "消息不属于该群"
+        val mode = runCatching { chatRepo.getSession(sessionId)?.mode }.getOrNull().orEmpty()
+        if (!mode.equals("online", ignoreCase = true)) {
+            return removeGroupMessage(sessionId, messageId)
+        }
+        // 线上：清回复轮次（这条被撤回的话引发的回复不该再挂着）
+        runCatching { chatRepo.deleteReplyTurnsBySourceMessage(messageId) }
+        runCatching { chatRepo.deleteMessageDisplayEvents(messageId) }
+        chatRepo.updateMessageContent(messageId, RECALL_TOMBSTONE_TEXT)
+        chatRepo.updateMessageType(messageId, "system")
+        refreshGroupPreview(sessionId)
+        engine.invalidateGroup(sessionId)
+        val after = chatRepo.getMessageById(messageId)
+            ?: return "撤回失败（消息行不见了）"
+        return if (after.type == "system" && after.content == RECALL_TOMBSTONE_TEXT) null else "撤回未生效（墓碑未写入）"
+    }
 
     /** 本地删除群消息（不撤回语义；仅删本机 DB 行并重算会话预览）。 */
     fun deleteGroupMessage(sessionId: String, messageId: Long, onDone: (String?) -> Unit) =
         runOperation(onDone) { removeGroupMessage(sessionId, messageId) }
+
+    /**
+     * 0.4.2：任意发送者的群消息本地删除（我 / 角色 / 旁白行都可删）。
+     *
+     * 语义与 [deleteGroupMessage] 一致（内部复用 [removeGroupMessage]），额外做两重保护：
+     * 1) 只接受 `group_` 前缀的群会话，私聊 id 直接拒绝 → 私聊删除语义完全不变；
+     * 2) 消息必须属于该群，避免把别的会话的 messageId 按群路径删掉。
+     *
+     * 删除范围仅消息域（消息行 + 展示事件 + 回复轮次 + 重算预览），**绝不触碰任何记忆表**。
+     */
+    fun deleteGroupMessageAny(sessionId: String, messageId: Long, onDone: (String?) -> Unit) =
+        runOperation(onDone) {
+            if (!sessionId.startsWith(GROUP_ID_PREFIX)) return@runOperation "仅支持删除群聊消息"
+            val message = chatRepo.getMessageById(messageId)
+            if (message != null && message.sessionId != sessionId) {
+                return@runOperation "删除失败（消息不属于该群聊）"
+            }
+            removeGroupMessage(sessionId, messageId)
+        }
+
+    /**
+     * 0.4.2：清空某群聊的聊天记录（群设置「清空聊天记录」入口）。
+     *
+     * 执行顺序：
+     * 1) 强校验 `group_` 前缀，私聊 id 直接拒绝并**零删除**（防止误清私聊）；
+     * 2) 单事务删除 `chat_display_events` / `reply_turns` / `chat_messages`（按 sessionId）；
+     * 3) 重算会话预览：已无消息 → `lastMessage` 置空、`lastTime` 归零；
+     * 4) [GroupChatEngine.invalidateGroup] 丢弃在飞 turn，防止旧上下文回写已清空的时间线；
+     * 5) 校验剩余条数为 0，否则返回错误。
+     *
+     * **记忆保留**：`memories`（按 sessionId 的短期/日摘要）、`memory_items`（sourceKind=GROUP_CHAT）、
+     * `memory_source_queue`（自带 contentText 副本）与 `chat_messages` 无外键无级联，也不在本方法
+     * 的删除范围内。本方法**不调用** `deleteShortTermMemory` / `clearGroupRestartMemory`（那是
+     * 「重启群聊」路径，语义完全不同），也不执行 `DELETE FROM memory_items WHERE sessionId = ?`。
+     */
+    fun clearGroupMessages(sessionId: String, onDone: (String?) -> Unit) =
+        runOperation(onDone) { clearGroupMessagesInternal(sessionId) }
+
+    private suspend fun clearGroupMessagesInternal(sessionId: String): String? {
+        if (!sessionId.startsWith(GROUP_ID_PREFIX)) return "仅支持清空群聊记录"
+        chatRepo.clearSessionMessageRows(sessionId)
+        clearGroupPreview(sessionId)
+        engine.invalidateGroup(sessionId)
+        val remaining = chatRepo.countMessages(sessionId)
+        return if (remaining == 0L) null else "清空失败（仍有 $remaining 条消息）"
+    }
 
     /** 撤回/删除共用实现：删消息行 → 清理关联回复轮次 → 重算会话预览 → 校验是否真的没了。 */
     private suspend fun removeGroupMessage(sessionId: String, messageId: Long): String? {
@@ -331,6 +411,19 @@ class GroupChatBridge internal constructor(
             sessionId,
             latest?.let { groupPreviewText(it) }.orEmpty(),
             latest?.timestamp ?: Clock.System.now().toEpochMilliseconds(),
+        )
+    }
+
+    /**
+     * 清空后的会话预览：已无消息 → `lastMessage` 置空、`lastTime` 归零（群列表显示空会话，而不是
+     * 伪造一个「刚刚」的时间）；若仍有残留则按最新一条重算（理论上不应发生，仅作兜底）。
+     */
+    private suspend fun clearGroupPreview(sessionId: String) {
+        val latest = chatRepo.getRecentMessagesSync(sessionId, 1).firstOrNull()
+        chatRepo.updateLastMessage(
+            sessionId,
+            latest?.let { groupPreviewText(it) }.orEmpty(),
+            latest?.timestamp ?: 0L,
         )
     }
 

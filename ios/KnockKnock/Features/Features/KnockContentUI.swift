@@ -399,6 +399,10 @@ private struct KnockNoticeDialogModifier: ViewModifier {
     @Binding var isPresented: Bool
     let title: String
     let message: String
+    /// 按钮文案（默认「知道了」；调用方可用「好」等更短的词）。
+    var confirmTitle: String = "知道了"
+    /// 关闭后的回调（可选；用于清空错误状态等）。
+    var onConfirm: (() -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -410,8 +414,13 @@ private struct KnockNoticeDialogModifier: ViewModifier {
                         .ignoresSafeArea()
                         .onTapGesture { isPresented = false }
                         .accessibilityHidden(true)
-                    KnockNoticeDialog(title: title, message: message) {
+                    KnockNoticeDialog(
+                        title: title,
+                        message: message,
+                        confirmTitle: confirmTitle
+                    ) {
                         isPresented = false
+                        onConfirm?()
                     }
                     .padding(.horizontal, KnockTokens.spacingXXL)
                     .accessibilityAddTraits(.isModal)
@@ -451,13 +460,17 @@ extension View {
     func knockNoticeDialog(
         isPresented: Binding<Bool>,
         title: String,
-        message: String
+        message: String,
+        confirmTitle: String = "知道了",
+        onConfirm: (() -> Void)? = nil
     ) -> some View {
         modifier(
             KnockNoticeDialogModifier(
                 isPresented: isPresented,
                 title: title,
-                message: message
+                message: message,
+                confirmTitle: confirmTitle,
+                onConfirm: onConfirm
             )
         )
     }

@@ -347,9 +347,15 @@ final class GroupChatViewModel: ObservableObject {
         }
     }
 
-    /// 撤回自己发的群消息（仅 outgoing 行；整条移除）。
+    /// 撤回自己发的群消息（仅 outgoing 行）。
+    /// 0.4.2 语义（shared）：**线上模式**撤回 = 保留消息行并写成墓碑
+    /// （`type=system` +「你撤回了一条消息」，UI 渲染为居中灰字）；线下/导演模式仍是直接删行。
+    /// 因此**不能** `refresh(dropping:)`（会把线上墓碑从刷新结果里过滤掉，看起来像被删）；
+    /// 先让本地缓存的旧行失效，再整页刷新，由 DB 里的最新形态（墓碑 / 删除）接管。
+    /// 两种模式都不动记忆表。
     func recallOwn(row: GroupBubbleRow) {
-        runOperation("撤回", dropping: [row.messageId]) { [weak self] in
+        messages.removeAll { $0.id == row.messageId }
+        runOperation("撤回") { [weak self] in
             guard let self else { return "已取消" }
             return await self.bridge.recallGroupMessage(sessionId: self.sessionId, messageId: row.messageId)
         }
@@ -360,6 +366,58 @@ final class GroupChatViewModel: ObservableObject {
         runOperation("删除", dropping: [row.messageId]) { [weak self] in
             guard let self else { return "已取消" }
             return await self.bridge.deleteGroupMessage(sessionId: self.sessionId, messageId: row.messageId)
+        }
+    }
+
+    /// 0.4.2：本地删除**任意发送者**的群消息（US-1：我发的 / 角色发的 / 旁白都可删）。
+    /// 只调 shared `deleteGroupMessageAny`（消息域收敛，**记忆与印象不删**）。
+    func deleteAny(row: GroupBubbleRow) {
+        guard !isActionBusy else { return }
+        isActionBusy = true
+        Task {
+            let error = await bridge.deleteGroupMessageAny(sessionId: sessionId, messageId: row.messageId)
+            isActionBusy = false
+            if let error {
+                errorText = "删除失败：\(error)"
+                showFeedback("删除失败")
+                GroupSelfTestLog.add(
+                    "group view deleteAny FAILED messageId=\(row.messageId) kind=\(row.kind) error=\(error)"
+                )
+                return
+            }
+            showFeedback("已删除")
+            GroupSelfTestLog.add(
+                "group view deleteAny ok messageId=\(row.messageId) kind=\(row.kind) " +
+                "sender=\(row.senderName) segment=\(row.segmentIndex)"
+            )
+            await refresh(dropping: [row.messageId])
+        }
+    }
+
+    /// 0.4.2：清空本群全部聊天记录（US-2）。只调 shared `clearGroupMessages`；
+    /// 成功后时间线立即清空并重新读库，**记忆与印象保留**（不改任何记忆表）。
+    func clearAllMessages() {
+        guard !isActionBusy else { return }
+        isActionBusy = true
+        Task {
+            let error = await bridge.clearGroupMessages(sessionId: sessionId)
+            isActionBusy = false
+            if let error {
+                errorText = "清空失败：\(error)"
+                showFeedback("清空失败")
+                GroupSelfTestLog.add("group view clearAll FAILED error=\(error)")
+                return
+            }
+            // 先清内存缓存：refresh() 会保留「更早已加载」的旧行（olderKept），
+            // 不清空会把刚删的消息原样回填进时间线。
+            messages = []
+            rows = []
+            cursor = 0
+            hasMore = false
+            showFeedback("群聊天记录已清空（记忆与印象已保留）")
+            GroupSelfTestLog.add("group view clearAll ok session=\(sessionId)")
+            await refresh()
+            GroupSelfTestLog.add("group view clearAll rows=\(rows.count)")
         }
     }
 
