@@ -240,9 +240,15 @@ struct KnockAvatar: View {
     }
 
     /// 首字：中文取首个汉字，英文取首字母（空名回退 "?"）。
+    ///
+    /// 0.4.3：跳过包裹名号用的引号类符号（`「」『』《》()【】"\'` 等），
+    /// 否则「11号」这类名字会取到「、占位显示成半个括号。
     private var initial: String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let first = trimmed.first else { return "?" }
+        let wrappers: Set<Character> = ["「", "」", "『", "』", "《", "》", "〈", "〉", "【", "】", "(", ")", "（", "）", "\"", "'", "“", "”", "‘", "’", "…", "-", "·"]
+        guard let first = trimmed.first(where: { !wrappers.contains($0) && !$0.isWhitespace }) else {
+            return trimmed.first.map(String.init) ?? "?"
+        }
         return String(first)
     }
 

@@ -120,6 +120,10 @@ class GroupChatEngine(
     // === 取消语义（oracle :261-271） ===
 
     /** 取消本群在飞请求：generation+1 + 清 pending + 取消 job + auto generation 换代 + 清 loading。 */
+
+    /** 诊断（0.4.3 验收）：最近一次临时群回合实际注入的「成员私聊背景」块原文（非临时群恒为空）。 */
+    fun lastTempGroupPrivateContext(): String = assembler.lastTempGroupPrivateContext()
+
     fun cancelGroupRequests(groupId: String) {
         scope.launch {
             val (aiJob, cleanupJob) = withState {

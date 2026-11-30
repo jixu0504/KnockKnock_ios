@@ -30,16 +30,23 @@ struct KnockSwipeBackEnabler: UIViewControllerRepresentable {
         /// 最近一次成功启用的导航控制器（用于日志/自检）。
         static weak var lastEnabled: UINavigationController?
 
+        /// 当前挂载的导航控制器（delegate 回调里用它判断栈深；
+        /// `gestureRecognizer.view` 是 UIView 而不是 UINavigationController，不能强转）。
+        private weak var navigation: UINavigationController?
+
         func attach(to navigationController: UINavigationController?) {
             guard let navigationController else { return }
             guard let gesture = navigationController.interactivePopGestureRecognizer else { return }
+            navigation = navigationController
             gesture.isEnabled = true
             gesture.delegate = self
             Coordinator.lastEnabled = navigationController
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            (gestureRecognizer.view as? UINavigationController)?.viewControllers.count ?? 0 > 1
+            // 只在有上一级时放行；根页横划不应触发返回（避免把根页移除）。
+            guard let navigation else { return false }
+            return navigation.viewControllers.count > 1
         }
 
         /// 与滚动/其它手势共存（`true` = 允许同时识别），不抢横滑关闭的手势。
@@ -68,7 +75,16 @@ struct KnockSwipeBackEnabler: UIViewControllerRepresentable {
         private func attach() {
             guard let navigationController else { return }
             coordinator?.attach(to: navigationController)
-            SelfTestLog.add("swipe-back attached nav=vcs\(navigationController.viewControllers.count)")
+            // 诊断：`--swipeback-debug` 时打印手势真实状态（isEnabled / delegate / 栈深），
+            // 用于在无法注入触控的环境里确认「手势已重新启用」。
+            guard ProcessInfo.processInfo.arguments.contains("--swipeback-debug") else { return }
+            let gesture = navigationController.interactivePopGestureRecognizer
+            SelfTestLog.add(
+                "swipe-back state enabled=\(gesture?.isEnabled == true ? 1 : 0) " +
+                "delegate=\(gesture?.delegate.map { String(describing: type(of: $0)) } ?? "nil") " +
+                "vcs=\(navigationController.viewControllers.count) " +
+                "gestureExists=\(gesture != nil ? 1 : 0)"
+            )
         }
     }
 }

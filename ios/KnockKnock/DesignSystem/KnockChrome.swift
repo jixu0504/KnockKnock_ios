@@ -45,7 +45,7 @@ private struct KnockHeaderTitleWidthKey: PreferenceKey {
 struct KnockBrandMark: View {
     var text: String
 
-    init(text: String = "敲敲") {
+    init(text: String = "KnockKnock") {
         self.text = text
     }
 

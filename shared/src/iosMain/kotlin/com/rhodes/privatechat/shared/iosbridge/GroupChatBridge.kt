@@ -13,6 +13,7 @@ import com.rhodes.privatechat.shared.domain.chat.group.GroupImageJsonContract
 import com.rhodes.privatechat.shared.domain.chat.group.GroupReplyParser
 import com.rhodes.privatechat.shared.domain.chat.group.RepositoryGroupChatExtras
 import com.rhodes.privatechat.shared.domain.chat.group.SettingsGroupPromptSource
+import com.rhodes.privatechat.shared.domain.chat.group.TempGroupIds
 import com.rhodes.privatechat.shared.domain.data.DatabaseMessageMaxIdSource
 import com.rhodes.privatechat.shared.domain.data.MessageIdAllocator
 import com.rhodes.privatechat.shared.model.AiMessage
@@ -38,6 +39,28 @@ import kotlinx.datetime.toLocalDateTime
 
 /** 群会话 id 前缀（Android 原版：`chat_sessions.operatorId/id` 均以 `group_` 开头）。 */
 private const val GROUP_ID_PREFIX = "group_"
+
+/**
+ * 0.4.3 R4：临时群聊（偶遇）会话 id 前缀，与 [TempGroupIds.PREFIX] 同源。
+ * `tmpgroup_*` 复用群聊引擎/消息协议，但**不**进既有 `group_*` 群列表，也不注入既有群聊提示词。
+ */
+private const val TEMP_GROUP_ID_PREFIX = TempGroupIds.PREFIX
+
+/**
+ * 群聊语义的会话判据（0.4.3 起同时放行临时群聊）：
+ * `group_*`（既有群）与 `tmpgroup_*`（临时群）。私聊 `session_*` 恒返回 false。
+ */
+private fun isGroupLikeSession(sessionId: String): Boolean =
+    sessionId.startsWith(GROUP_ID_PREFIX) || sessionId.startsWith(TEMP_GROUP_ID_PREFIX)
+
+/**
+ * 临时群聊固定模式 = `director`（需求方 0.4.3 修正 1）：
+ * 用户是场外导演，只下场景/指令；成员在场景内彼此相遇，用户不作为角色出场。
+ */
+private const val TEMP_GROUP_MODE = "director"
+
+/** 临时群聊模式切换被拒时的错误文案（UI 直接展示）。 */
+private const val TEMP_GROUP_MODE_LOCKED_MESSAGE = "临时群聊固定为导演模式"
 
 
 /** 线上模式撤回后的墓碑文案（system 行，居中灰字展示）。 */
@@ -324,7 +347,7 @@ class GroupChatBridge internal constructor(
 
     /** 撤回实现：线上模式写墓碑，其它模式走删除。 */
     private suspend fun recallGroupMessageImpl(sessionId: String, messageId: Long): String? {
-        if (!sessionId.startsWith(GROUP_ID_PREFIX)) return "仅支持撤回群聊消息"
+        if (!isGroupLikeSession(sessionId)) return "仅支持撤回群聊消息"
         val message = chatRepo.getMessageById(messageId) ?: return null // 已不存在视作成功
         if (message.sessionId != sessionId) return "消息不属于该群"
         val mode = runCatching { chatRepo.getSession(sessionId)?.mode }.getOrNull().orEmpty()
@@ -358,7 +381,7 @@ class GroupChatBridge internal constructor(
      */
     fun deleteGroupMessageAny(sessionId: String, messageId: Long, onDone: (String?) -> Unit) =
         runOperation(onDone) {
-            if (!sessionId.startsWith(GROUP_ID_PREFIX)) return@runOperation "仅支持删除群聊消息"
+            if (!isGroupLikeSession(sessionId)) return@runOperation "仅支持删除群聊消息"
             val message = chatRepo.getMessageById(messageId)
             if (message != null && message.sessionId != sessionId) {
                 return@runOperation "删除失败（消息不属于该群聊）"
@@ -385,7 +408,7 @@ class GroupChatBridge internal constructor(
         runOperation(onDone) { clearGroupMessagesInternal(sessionId) }
 
     private suspend fun clearGroupMessagesInternal(sessionId: String): String? {
-        if (!sessionId.startsWith(GROUP_ID_PREFIX)) return "仅支持清空群聊记录"
+        if (!isGroupLikeSession(sessionId)) return "仅支持清空群聊记录"
         chatRepo.clearSessionMessageRows(sessionId)
         clearGroupPreview(sessionId)
         engine.invalidateGroup(sessionId)
@@ -470,6 +493,8 @@ class GroupChatBridge internal constructor(
     }
 
     fun setGroupMode(sessionId: String, mode: String, onDone: (String?) -> Unit) = runOperation(onDone) {
+        // 0.4.3 R4：临时群聊固定为导演模式（场景由导演场外指导），不允许切换。
+        if (TempGroupIds.isTempGroup(sessionId)) return@runOperation TEMP_GROUP_MODE_LOCKED_MESSAGE
         val normalized = mode.trim().lowercase()
         require(normalized in CHAT_MODES) { "不支持的群聊模式：$mode" }
         val session = chatRepo.getSession(sessionId)
@@ -549,6 +574,170 @@ class GroupChatBridge internal constructor(
         }
     }
 
+    /**
+     * 0.4.3 R1：**移除群成员**（修「群聊内角色信息无法删除」缺陷）。
+     *
+     * 语义（计划书 §2.2）：
+     * 1) 强校验 `group_` / `tmpgroup_` 前缀与会话存在，私聊 id 零副作用拒绝；
+     * 2) 成员必须确实在 `chat_sessions.members`（逗号分隔；兼容按 id 或名字存储的历史群）；
+     * 3) **至少保留 1 名成员**，否则「至少要保留一位成员」；
+     * 4) 只更新 `chat_sessions.members`（顺带清掉该成员在 `mutedMembers` 里的残留）；
+     * 5) **历史消息全部保留**（成员已发过的发言属群历史，不删）；
+     * 6) [GroupChatEngine.invalidateGroup] 丢弃旧成员上下文缓存；
+     * 7) **不动 memories / memory_items / memory_source_queue / impressions / relationships**。
+     *
+     * 返回 null = 成功；非空 = 可直接展示的错误文案。
+     */
+    fun removeGroupMember(sessionId: String, memberOperatorId: String, onDone: (String?) -> Unit) =
+        runOperation(onDone) { removeGroupMemberInternal(sessionId, memberOperatorId) }
+
+    private suspend fun removeGroupMemberInternal(sessionId: String, memberOperatorId: String): String? {
+        if (!isGroupLikeSession(sessionId)) return "仅支持移除群聊成员"
+        val session = chatRepo.getSession(sessionId) ?: return "群聊不存在：$sessionId"
+        val target = memberOperatorId.trim()
+        if (target.isEmpty()) return "成员标识不能为空"
+        val stored = session.members.split(',').map { it.trim() }.filter { it.isNotBlank() }
+        if (stored.isEmpty()) return "该群没有可移除的成员"
+        // 成员列可能存 operatorId 或角色名（历史群/演示群）：两种形态都认，避免「看得见删不掉」。
+        val operator = runCatching { chatRepo.getOperator(target) }.getOrNull()
+            ?: runCatching { chatRepo.getAllOperatorsSync().firstOrNull { it.id == target || it.name == target } }.getOrNull()
+        val removableKeys = buildSet {
+            add(target)
+            operator?.let { add(it.id); add(it.name) }
+        }.filter { it.isNotBlank() }.toSet()
+        val matched = stored.filter { it in removableKeys }
+        if (matched.isEmpty()) return "该成员不在群里：$target"
+        val remaining = stored.filterNot { it in removableKeys }
+        if (remaining.isEmpty()) return "至少要保留一位成员"
+        val remainingCsv = remaining.joinToString(",")
+        val mutedAfter = session.mutedMembers.split(',').map { it.trim() }
+            .filter { it.isNotBlank() && it !in removableKeys }
+            .joinToString(",")
+        chatRepo.insertSession(session.copy(members = remainingCsv, mutedMembers = mutedAfter))
+        engine.invalidateGroup(sessionId)
+        val after = chatRepo.getSession(sessionId)?.members.orEmpty().split(',').map { it.trim() }
+        if (after.any { it in removableKeys }) return "移除失败（成员仍在群里）"
+        if (after.count { it.isNotBlank() } < 1) return "至少要保留一位成员"
+        return null
+    }
+
+    /**
+     * 0.4.3 R4：**创建临时群聊（偶遇 / 相遇场景）**。
+     *
+     * - 会话 id = `tmpgroup_<uuid>`（与 `group_*` / `session_*` 互不重叠，**零 schema 变更**）；
+     * - [anchorOperatorId] = 同行角色（用户当前与之在一起），落库时提到 `members` 首位（提示词据此标注「与你同行」）；
+     * - 其余 [memberOperatorIds] = 偶遇角色；**至少 2 名成员（含锚点）**；
+     * - [sceneText] 写入 `chat_sessions.rules`（相遇场景，供提示词规则 3 与 UI 卡片展示）；
+     * - `mode` **固定 `director`**（用户是场外导演，按需求方 0.4.3 修正 1）；
+     * - 成功后回调 (新会话 id, null)；失败回调 (null, 错误文案)，不落任何行。
+     */
+    fun createTempGroup(
+        memberOperatorIds: List<String>,
+        anchorOperatorId: String,
+        sceneText: String,
+        onDone: (String?, String?) -> Unit,
+    ) {
+        workScope.launch {
+            try {
+                val anchors = TempGroupIds.orderedMemberIds(anchorOperatorId, memberOperatorIds)
+                val anchor = anchorOperatorId.trim()
+                if (anchor.isEmpty()) throw IllegalArgumentException("请选择同行角色")
+                if (anchors.size < 2) throw IllegalArgumentException("至少选择 2 位成员（含同行角色）")
+                val operators = chatRepo.getAllOperatorsSync()
+                fun resolve(key: String): String? = operators.firstOrNull { it.id == key }?.id
+                    ?: operators.firstOrNull { it.name == key }?.id
+                    ?: operators.firstOrNull { it.id == key || it.name == key }?.id
+                val resolvedAnchor = resolve(anchor)
+                    ?: throw IllegalArgumentException("同行角色不存在：$anchor")
+                val resolvedMembers = anchors.mapNotNull { resolve(it) }.distinct()
+                if (resolvedAnchor !in resolvedMembers) {
+                    throw IllegalArgumentException("同行角色不存在：$anchor")
+                }
+                if (resolvedMembers.size < 2) throw IllegalArgumentException("至少选择 2 位成员（含同行角色）")
+                val anchorOperator = operators.first { it.id == resolvedAnchor }
+                val now = Clock.System.now().toEpochMilliseconds()
+                val sessionId = TempGroupIds.newSessionId()
+                chatRepo.insertSession(
+                    ChatSession(
+                        id = sessionId,
+                        operatorId = sessionId,
+                        operatorName = "偶遇 · ${anchorOperator.name}",
+                        lastMessage = "",
+                        lastTime = now,
+                        mode = TEMP_GROUP_MODE,
+                        members = TempGroupIds.orderedMemberIds(resolvedAnchor, resolvedMembers).joinToString(","),
+                        rules = sceneText.trim(),
+                    ),
+                )
+                mainScope.launch { onDone(sessionId, null) }
+            } catch (t: Throwable) {
+                mainScope.launch { onDone(null, t.message ?: "创建临时群聊失败") }
+            }
+        }
+    }
+
+    /**
+     * 0.4.3 R4：临时群聊列表（`operatorId LIKE 'tmpgroup_%'`，按最后活跃倒序）。
+     * 与 [listGroups]（仅 `group_%`）完全分离：临时群不进既有群列表，既有群列表行为不变。
+     */
+    /**
+     * 诊断（仅 0.4.3 验收用）：返回最近一次**临时群回合实际注入**的「成员私聊背景」原文。
+     * 用于向用户/验收证明「临时群里的角色确实读到了对应私聊消息与记忆」。
+     * 非临时群会话恒为空串。
+     */
+    fun debugLastTempGroupPrivateContext(): String =
+        runCatching { engine.lastTempGroupPrivateContext() }.getOrDefault("")
+
+    fun listTempGroups(onResult: (List<TempGroupSummaryDto>, String?) -> Unit) {
+        workScope.launch {
+            try {
+                val operators = chatRepo.getAllOperatorsSync().associateBy { it.id }
+                val groups = chatRepo.getAllSessionsSync()
+                    .filter { TempGroupIds.isTempGroup(it.id) || TempGroupIds.isTempGroup(it.operatorId) }
+                    .sortedByDescending { it.lastTime }
+                    .map { it.toTempSummaryDto(operators) }
+                mainScope.launch { onResult(groups, null) }
+            } catch (t: Throwable) {
+                mainScope.launch { onResult(emptyList(), t.message ?: "读取临时群聊失败") }
+            }
+        }
+    }
+
+    /** 0.4.3 R4：清空临时群聊消息（复用 0.4.2 的清空语义；记忆表一行不删）。 */
+    fun clearTempGroupMessages(sessionId: String, onDone: (String?) -> Unit) =
+        runOperation(onDone) {
+            if (!TempGroupIds.isTempGroup(sessionId)) return@runOperation "仅支持清空临时群聊记录"
+            clearGroupMessagesInternal(sessionId)
+        }
+
+    /** 0.4.3 R4：删除临时群聊单条消息（任意发送者；复用 0.4.2 的删除语义）。 */
+    fun deleteTempGroupMessage(sessionId: String, messageId: Long, onDone: (String?) -> Unit) =
+        runOperation(onDone) {
+            if (!TempGroupIds.isTempGroup(sessionId)) return@runOperation "仅支持删除临时群聊消息"
+            val message = chatRepo.getMessageById(messageId)
+            if (message != null && message.sessionId != sessionId) {
+                return@runOperation "删除失败（消息不属于该临时群聊）"
+            }
+            removeGroupMessage(sessionId, messageId)
+        }
+
+    /**
+     * 0.4.3 R4：删除临时群聊（场景结束后的「归档/删除」）。
+     *
+     * 只删会话行 + 该会话的消息域三类行；**刻意不走** `chatRepo.deleteSession`
+     * （它会 `purgeSessionData` 连带删 memories/memory_items/memory_source_queue 等记忆派生行）。
+     * 记忆表一行不删是 0.4.2 起就定下的红线，临时群同样适用。
+     */
+    fun deleteTempGroup(sessionId: String, onDone: (String?) -> Unit) =
+        runOperation(onDone) {
+            if (!TempGroupIds.isTempGroup(sessionId)) return@runOperation "仅支持删除临时群聊"
+            chatRepo.getSession(sessionId) ?: return@runOperation "临时群聊不存在：$sessionId"
+            chatRepo.clearSessionMessageRows(sessionId)
+            chatRepo.sessions.deleteSession(sessionId)
+            engine.invalidateGroup(sessionId)
+            if (chatRepo.getSession(sessionId) != null) "删除失败（会话仍在）" else null
+        }
+
     /** 群聊当前是否演示通道（未配置模型供应商/无 Key）；UI 用于「演示」标记。 */
     fun isDemoMode(): Boolean = !providerResolver.resolve().isConfigured
 
@@ -595,7 +784,10 @@ class GroupChatBridge internal constructor(
                     }
                 }
                 // T62：群聊回复后触发上下文维护（摘要/记忆重试）。
-                runCatching { replyMaintenanceHook?.invoke(event.groupId) }
+                // 0.4.3 R4：临时群聊不参与既有「摘要/长期记忆写入」群路径（计划书 §4.5：避免污染群记忆）。
+                if (!TempGroupIds.isTempGroup(event.groupId)) {
+                    runCatching { replyMaintenanceHook?.invoke(event.groupId) }
+                }
             }
             is GroupEngineEvent.Toast -> platformSynchronized(lock) {
                 if (capturedError.isEmpty()) capturedError = event.message
@@ -702,6 +894,32 @@ class GroupChatBridge internal constructor(
             mode = mode,
             autoEnabled = settingsRepo.getGroupAuto(id),
             autoStatus = runCatching { engine.autoGroupChatStatus(id) }.getOrDefault(""),
+        )
+    }
+
+    /**
+     * 0.4.3 R4：临时群聊列表行映射（锚点 = members 首位；场景取自 rules；模式固定 director）。
+     * 与 [GroupSummaryDto] 独立，避免给既有群列表 DTO 增列（Swift 侧零影响）。
+     */
+    private fun ChatSession.toTempSummaryDto(
+        operators: Map<String, com.rhodes.privatechat.shared.model.Operator>,
+    ): TempGroupSummaryDto {
+        val memberIds = TempGroupIds.memberIds(members)
+        val anchorId = TempGroupIds.anchorOperatorId(members)
+        return TempGroupSummaryDto(
+            sessionId = id,
+            name = operatorName.ifBlank { operatorId },
+            anchorOperatorId = anchorId,
+            anchorName = operators[anchorId]?.name.orEmpty(),
+            memberIdsCsv = memberIds.joinToString(","),
+            memberCount = memberIds.size,
+            memberNames = memberIds.map { operators[it]?.name ?: it },
+            sceneText = rules,
+            lastMessage = lastMessage,
+            lastTime = lastTime,
+            unreadCount = unreadCount,
+            isPinned = isPinned,
+            mode = mode,
         )
     }
 
@@ -869,6 +1087,30 @@ class GroupSummaryDto(
     val autoStatus: String,
 )
 
+/**
+ * 0.4.3 R4：临时群聊列表行。
+ *
+ * - [anchorOperatorId]/[anchorName] = 同行角色（`members` 首位）；
+ * - [memberNames] 按 members 顺序（锚点在前），供列表头像/名称展示；
+ * - [sceneText] = `chat_sessions.rules`（相遇场景，创建时写入）；
+ * - [mode] 恒为 `director`（临时群固定导演模式，不可切换）。
+ */
+class TempGroupSummaryDto(
+    val sessionId: String,
+    val name: String,
+    val anchorOperatorId: String,
+    val anchorName: String,
+    val memberIdsCsv: String,
+    val memberCount: Int,
+    val memberNames: List<String>,
+    val sceneText: String,
+    val lastMessage: String,
+    val lastTime: Long,
+    val unreadCount: Int,
+    val isPinned: Boolean,
+    val mode: String,
+)
+
 /** 群成员（operators 名册解析结果 + 禁言状态 = Android 群聊唯一成员权限维度）。 */
 class GroupMemberDto(
     val id: String,
@@ -991,8 +1233,12 @@ private class DemoGroupStreamingClient : StreamingClient {
         delay(150)
         val promptText = messages.joinToString("\n") { it.content }
         val members = parseMembers(promptText)
-        val userText = Regex("【用户本轮消息】\\s*\\n?\\s*用户[：:]\\s*([^\\n]*)")
-            .find(promptText)?.groupValues?.get(1)?.trim()?.take(80)?.ifBlank { null }
+        // 0.4.3：临时群的用户输入标签是「本轮输入 · 可能是导演指令，也可能是用户在场景中的言行」，
+        // 因此先认既有群聊标签，再退化为任意「用户：」行（演示通道只用于本地桩，容错优先）。
+        val userText = (Regex("【用户本轮消息】\\s*\\n?\\s*用户[：:]\\s*([^\\n]*)").find(promptText)
+            ?: Regex("【本轮输入[^\\n]*】\\s*\\n?\\s*用户[：:]\\s*([^\\n]*)").find(promptText)
+            ?: Regex("\\n用户[：:]\\s*([^\\n]*)").find(promptText))
+            ?.groupValues?.get(1)?.trim()?.take(80)?.ifBlank { null }
             ?: "大家好啊"
         val picked = members.take(2).ifEmpty { listOf("妮可" to "zzz058") }
         return buildString {

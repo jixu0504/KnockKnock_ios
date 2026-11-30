@@ -64,6 +64,8 @@ final class GroupChatViewModel: ObservableObject {
     @Published private(set) var isAutoBusy = false
     /// 成员列表 Sheet
     @Published var showMembers = false
+    /// 0.4.3：临时群聊删除成功后置 true（视图据此 dismiss 回上一层）
+    @Published private(set) var didDeleteGroup = false
     /// 图片全屏（群图片消息；本卡主要文本，保留渲染入口）
     @Published var fullscreenImage: GroupBubbleRow?
 
@@ -83,6 +85,13 @@ final class GroupChatViewModel: ObservableObject {
     }
 
     var title: String { detail?.name ?? "群聊" }
+
+    /// 0.4.3 R4：本会话是否为临时群聊（`tmpgroup_*`）。
+    /// 临时群固定导演模式且**不提供模式切换**（后端 `setGroupMode` 也会拒绝）。
+    var isTempGroup: Bool { sessionId.hasPrefix("tmpgroup_") }
+
+    /// 成员移除入口可用性：至少保留 1 名成员（与 shared 侧校验同口径）。
+    var canRemoveMember: Bool { (detail?.members.count ?? 0) > 1 }
 
     var subtitle: String {
         guard let detail else { return "群聊" }
@@ -243,6 +252,18 @@ final class GroupChatViewModel: ObservableObject {
 
     // MARK: - 发送（真实 GroupChatEngine）
 
+    /// 诊断（0.4.3 验收）：打印最近一次临时群回合**实际注入**的「成员私聊背景」原文，
+    /// 用于证明临时群里的角色确实读到了对应私聊消息与记忆。仅诊断钩子调用。
+    func dumpTempGroupContext() {
+        let text = bridge.debugLastTempGroupPrivateContext()
+        GroupSelfTestLog.add("tempgroup context dump chars=\(text.count)")
+        guard !text.isEmpty else {
+            GroupSelfTestLog.add("tempgroup context EMPTY（无注入）")
+            return
+        }
+        text.split(separator: "\n").forEach { GroupSelfTestLog.add("tempgroup ctx| \($0)") }
+    }
+
     func send(_ overrideText: String? = nil) {
         let text = (overrideText ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !isStreaming else { return }
@@ -329,6 +350,62 @@ final class GroupChatViewModel: ObservableObject {
         GroupSelfTestLog.add("group view members opened session=\(sessionId) count=\(detail?.memberCount ?? 0)")
     }
 
+    // MARK: - 0.4.3 R1：移除群成员
+
+    /// 把成员移出本群：只改 `chat_sessions.members`，**历史发言保留**、**记忆 / 关系 / 印象不动**。
+    /// 返回 nil = 成功；非 nil = 可直接展示的中文错误（供成员 Sheet 内联提示）。
+    @discardableResult
+    func removeMember(_ member: GroupMemberItem) async -> String? {
+        guard !isActionBusy else { return "正在处理其它操作，请稍后再试" }
+        guard (detail?.members.count ?? 0) > 1 else { return "至少要保留一位成员" }
+        isActionBusy = true
+        let error = await bridge.removeGroupMember(sessionId: sessionId, memberOperatorId: member.id)
+        isActionBusy = false
+        if let error {
+            // 失败原因由成员 Sheet 内联展示（不弹父页「操作失败」弹窗，避免同一错误出现两次）。
+            showFeedback("移除失败")
+            GroupSelfTestLog.add(
+                "group view removeMember FAILED session=\(sessionId) member=\(member.id) " +
+                "name=\(member.name) error=\(error)"
+            )
+            return error
+        }
+        if case .success(let item) = await bridge.loadGroupDetail(sessionId: sessionId) {
+            detail = item
+        }
+        showFeedback("已移出 \(member.name)")
+        GroupSelfTestLog.add(
+            "group view removeMember ok session=\(sessionId) member=\(member.id) name=\(member.name) " +
+            "remaining=\(detail?.members.count ?? -1) tempGroup=\(isTempGroup)"
+        )
+        return nil
+    }
+
+    /// 0.4.3 R4：「⋯ → 删除临时群」（场景结束后的清理）。
+    /// shared 侧只删会话行 + 消息域，**记忆一行不删**；成功后置 `didDeleteGroup` 让视图退出本页。
+    func deleteTempGroup() {
+        guard isTempGroup else { return }
+        guard !isActionBusy else { return }
+        isActionBusy = true
+        Task {
+            let error = await bridge.deleteTempGroup(sessionId: sessionId)
+            isActionBusy = false
+            if let error {
+                errorText = "删除临时群失败：\(error)"
+                showFeedback("删除失败")
+                GroupSelfTestLog.add("group view deleteTempGroup FAILED session=\(sessionId) error=\(error)")
+                return
+            }
+            messages = []
+            rows = []
+            cursor = 0
+            hasMore = false
+            showFeedback("临时群已删除（记忆与印象已保留）")
+            GroupSelfTestLog.add("group view deleteTempGroup ok session=\(sessionId)")
+            didDeleteGroup = true
+        }
+    }
+
     func toggleAutoChat(_ enabled: Bool) {
         guard !isAutoBusy else { return }
         isAutoBusy = true
@@ -375,7 +452,10 @@ final class GroupChatViewModel: ObservableObject {
         guard !isActionBusy else { return }
         isActionBusy = true
         Task {
-            let error = await bridge.deleteGroupMessageAny(sessionId: sessionId, messageId: row.messageId)
+            // 0.4.3：临时群走专属 API（语义相同：只删消息域，记忆不删；shared 侧额外校验 tmpgroup_ 前缀）。
+            let error = isTempGroup
+                ? await bridge.deleteTempGroupMessage(sessionId: sessionId, messageId: row.messageId)
+                : await bridge.deleteGroupMessageAny(sessionId: sessionId, messageId: row.messageId)
             isActionBusy = false
             if let error {
                 errorText = "删除失败：\(error)"
@@ -400,7 +480,10 @@ final class GroupChatViewModel: ObservableObject {
         guard !isActionBusy else { return }
         isActionBusy = true
         Task {
-            let error = await bridge.clearGroupMessages(sessionId: sessionId)
+            // 0.4.3：临时群走专属清空 API（同样只删消息域，记忆与印象保留）。
+            let error = isTempGroup
+                ? await bridge.clearTempGroupMessages(sessionId: sessionId)
+                : await bridge.clearGroupMessages(sessionId: sessionId)
             isActionBusy = false
             if let error {
                 errorText = "清空失败：\(error)"

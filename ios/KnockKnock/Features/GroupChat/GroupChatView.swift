@@ -37,6 +37,8 @@ struct GroupChatView: View {
     @State private var pendingDelete: GroupBubbleRow?
     /// 0.4.2：群聊操作「⋯」→ 清空聊天记录 的二次确认
     @State private var showsClearConfirm = false
+    /// 0.4.3 R4：临时群「⋯ → 删除临时群」二次确认
+    @State private var showsDeleteTempConfirm = false
     /// 群聊模式切换弹窗（线上 / 线下 / 导演）
     @State private var isModePickerPresented = false
 
@@ -69,6 +71,27 @@ struct GroupChatView: View {
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .task {
             await model.load()
+            // 0.4.3 验收钩子：临时群「连续性」验证——发一条导演指令 → 等回复 → dump 实际注入的
+            // 成员私聊背景（证明角色读到了对应私聊消息与记忆）。仅启动参数触发，一次性。
+            if GroupContinuityHook.didRun == false,
+               ProcessInfo.processInfo.arguments.contains("--tempgroup-continuity-selftest") {
+                GroupContinuityHook.didRun = true
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                GroupSelfTestLog.add("tempgroup continuity start session=\(model.sessionId) isTemp=\(model.isTempGroup)")
+                if !model.isTempGroup {
+                    GroupSelfTestLog.add("tempgroup continuity SKIP: 不是临时群")
+                } else {
+                    model.draft = "便利店门口，两个人撞见彼此，谁都没先开口。"
+                    model.send()
+                    for _ in 0..<90 where model.isStreaming {
+                        try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    }
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    model.dumpTempGroupContext()
+                    let latest = model.messages.last(where: { !$0.isMe && !$0.text.isEmpty })?.text ?? ""
+                    GroupSelfTestLog.add("tempgroup continuity reply=\(latest.prefix(160))")
+                }
+            }
             // 自动化证据钩子：`--group-open-members` 启动参数直接展开成员 Sheet（无触控环境截图用）
             if ProcessInfo.processInfo.arguments.contains("--group-open-members") {
                 try? await Task.sleep(nanoseconds: 400_000_000)
@@ -77,12 +100,14 @@ struct GroupChatView: View {
             }
         }
         .onDisappear { model.onDisappear() }
+        // 0.4.3 R4：删除临时群成功 → 退出本页（回到联系人「临时群聊」分类）
+        .onChange(of: model.didDeleteGroup) { _, deleted in
+            if deleted { dismiss() }
+        }
         .sheet(isPresented: $model.showMembers) {
-            GroupMembersSheet(
-                detail: model.detail,
-                isBusy: model.isAutoBusy,
-                onToggleAuto: { enabled in model.toggleAutoChat(enabled) }
-            )
+            // 0.4.3：Sheet 直接观察 ViewModel（而不是持有 detail 值快照），
+            // 这样「移出成员」后 detail 刷新会即时反映到成员列表 / 人数 / 入口可用性。
+            GroupMembersSheet(model: model)
         }
         // 确认弹窗统一用敲敲自绘面板（与长按列表同款），不用系统 `.alert` 的玻璃背景。
         .knockConfirmDialog(
@@ -124,6 +149,16 @@ struct GroupChatView: View {
             isDestructive: true
         ) {
             model.clearAllMessages()
+        }
+        // 0.4.3 R4「⋯ → 删除临时群」二次确认：临时群是场景构建器，删除只清会话与消息，**记忆保留**。
+        .knockConfirmDialog(
+            isPresented: $showsDeleteTempConfirm,
+            title: "删除这个临时群？",
+            message: "临时群与其中的对白会从本机删除；与角色相关的记忆、关系与印象会保留。此操作不可恢复。",
+            confirmTitle: "删除",
+            isDestructive: true
+        ) {
+            model.deleteTempGroup()
         }
         .knockNoticeDialog(
             isPresented: errorAlertBinding,
@@ -256,6 +291,70 @@ struct GroupChatView: View {
                 try? await Task.sleep(nanoseconds: 700_000_000)
                 await model.setMode("director")
                 GroupSelfTestLog.add("group mode director demo mode=\(model.modeText)")
+            }
+            // 0.4.3 R4 取证：`--tempgroup-chat-demo` 在临时群里发一条导演指令，
+            // 等成员把「偶遇」演出来再停留（截图 / 验证临时群提示词链路；空时间线也能截图）。
+            if ProcessInfo.processInfo.arguments.contains("--tempgroup-chat-demo"),
+               model.isTempGroup,
+               !TempGroupChatDemoGate.didRun {
+                TempGroupChatDemoGate.didRun = true
+                for _ in 0..<40 where !model.hasLoaded {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                }
+                try? await Task.sleep(nanoseconds: 800_000_000)
+                if model.rows.isEmpty, !model.isDemo {
+                    model.draft = "电影散场后，两个人在便利店门口撞见彼此，谁都没先开口。"
+                    model.send()
+                    for _ in 0..<180 where model.isStreaming {
+                        try? await Task.sleep(nanoseconds: 500_000_000)
+                    }
+                    try? await Task.sleep(nanoseconds: 1_500_000_000)
+                    GroupSelfTestLog.add(
+                        "tempGroup chat demo sent ok=\(model.rows.contains { $0.kind == .incoming }) " +
+                        "rows=\(model.rows.count) speakers=\(Set(model.rows.map(\.senderName)).count)"
+                    )
+                } else {
+                    GroupSelfTestLog.add(
+                        "tempGroup chat demo skip rows=\(model.rows.count) demo=\(model.isDemo) " +
+                        "temp=\(model.isTempGroup) mode=\(model.mode)"
+                    )
+                }
+            }
+            // 0.4.3 R4 自检：`--tempgroup-delete-selftest` 走真实删除链路
+            // （与「⋯ → 删除临时群 → 确认」同一个 `model.deleteTempGroup()`），
+            // 断言入口置位（视图 dismiss）+ 外部 sqlite3 复核会话行消失、记忆不变。
+            if ProcessInfo.processInfo.arguments.contains("--tempgroup-delete-selftest"),
+               model.isTempGroup,
+               !TempGroupChatDemoGate.deleteDidRun {
+                TempGroupChatDemoGate.deleteDidRun = true
+                for _ in 0..<40 where !model.hasLoaded {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                }
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                GroupSelfTestLog.add(
+                    "tempGroup delete selftest start session=\(model.sessionId) rows=\(model.rows.count)"
+                )
+                model.deleteTempGroup()
+                for _ in 0..<60 where !model.didDeleteGroup {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                }
+                GroupSelfTestLog.add(
+                    "tempGroup delete selftest RESULT PASS=\(model.didDeleteGroup) didDeleteGroup=" +
+                    "\(model.didDeleteGroup) rows=\(model.rows.count) session=\(model.sessionId) " +
+                    "feedback=\(model.actionFeedback ?? "-")"
+                )
+            }
+            // 0.4.3 R4 取证：`--tempgroup-actions-demo` 临时群里直接展开「⋯」操作菜单
+            // （验收「删除临时群」项存在；截图用）
+            if ProcessInfo.processInfo.arguments.contains("--tempgroup-actions-demo"),
+               model.isTempGroup,
+               !TempGroupChatDemoGate.actionsDidRun {
+                TempGroupChatDemoGate.actionsDidRun = true
+                for _ in 0..<40 where !model.hasLoaded {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                }
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                showGroupActions()
             }
             // 0.4.2 群聊删除取证钩子（--group-clear-demo / --group-menu-any-demo / --group-delete-any-demo）：
             // **一次性闸门**：同一进程只跑一次，进群重入 / `.task` 重跑都不会重复触发。
@@ -523,18 +622,25 @@ struct GroupChatView: View {
     /// 唯一入口「清空聊天记录」→ 自绘二次确认 → `clearAllMessages()`
     /// （只删消息域，**记忆与印象保留**）。
     private func showGroupActions() {
-        KnockMenuCenter.shared.present(
-            KnockMenuPresentation(
-                title: "群聊操作",
-                actions: [
-                    KnockMenuAction("清空聊天记录", systemImage: "trash", role: .destructive) {
-                        showsClearConfirm = true
-                    }
-                ]
+        var actions: [KnockMenuAction] = [
+            KnockMenuAction("清空聊天记录", systemImage: "trash", role: .destructive) {
+                showsClearConfirm = true
+            }
+        ]
+        // 0.4.3 R4：临时群额外提供「删除临时群」（场景结束后整个归档掉，二次确认）。
+        if model.isTempGroup {
+            actions.append(
+                KnockMenuAction("删除临时群", systemImage: "trash.slash", role: .destructive) {
+                    showsDeleteTempConfirm = true
+                }
             )
+        }
+        KnockMenuCenter.shared.present(
+            KnockMenuPresentation(title: "群聊操作", actions: actions)
         )
         GroupSelfTestLog.add(
-            "group view actions opened session=\(model.sessionId) rows=\(model.rows.count)"
+            "group view actions opened session=\(model.sessionId) temp=\(model.isTempGroup) " +
+            "actions=\(actions.map(\.title).joined(separator: "/")) rows=\(model.rows.count)"
         )
     }
 
@@ -550,8 +656,16 @@ struct GroupChatView: View {
                 .frame(width: 34, height: 34)
                 .accessibilityHidden(true)
             KnockText(model.title, role: .pageTitle, lineLimit: 1, minimumScaleFactor: 0.7)
+            // 0.4.3 R4：临时群在群名旁加「临时」徽标（与既有群一眼区分）
+            if model.isTempGroup {
+                KnockBadge(text: "临时", variant: .chat)
+                    .accessibilityLabel("临时群聊")
+            }
             Spacer(minLength: KnockTokens.spacingS)
-            modeChip
+            // 0.4.3 R4：临时群固定导演模式，**不渲染模式切换按钮**（后端 setGroupMode 也会拒绝）。
+            if !model.isTempGroup {
+                modeChip
+            }
             KnockCapsuleIconButton(
                 systemImage: "person.2.fill",
                 variant: .neutral,
@@ -820,17 +934,30 @@ struct GroupChatView: View {
     }
 }
 
-// MARK: - 成员列表 Sheet（成员 / 禁言 / 权限 / 自动互动开关）
+// MARK: - 成员列表 Sheet（成员 / 禁言 / 权限 / 自动互动开关 / 移出成员）
 
 struct GroupMembersSheet: View {
-    let detail: GroupDetailItem?
-    let isBusy: Bool
-    var onToggleAuto: (Bool) -> Void
+    /// 直接观察群聊 ViewModel：detail / 自动互动 / 移出成员都从这里读，
+    /// 避免用值快照导致「移出后成员列表不刷新」（0.4.3 实测缺陷）。
+    @ObservedObject var model: GroupChatViewModel
 
     @Environment(\.dismiss) private var dismiss
     @State private var autoEnabled: Bool = false
     /// 默认展开为大尺寸（成员列表可见；系统默认会选最小 detent）
     @State private var detent: PresentationDetent = .large
+    /// 0.4.3 R1：待移出成员（二次确认）
+    @State private var pendingRemove: GroupMemberItem?
+    /// 0.4.3 R1：移除请求进行中
+    @State private var isRemoveBusy = false
+    /// 0.4.3 R1：Sheet 内联结果提示（「已移出 X」/ 错误原因）
+    @State private var removeNotice: String?
+    @State private var removeNoticeIsError = false
+
+    /// 群详情（来自 ViewModel，随移出成员刷新）
+    private var detail: GroupDetailItem? { model.detail }
+    private var isBusy: Bool { model.isAutoBusy }
+    /// 0.4.3 R1：仅剩 1 人时移除入口禁用（与 shared 侧「至少保留一位成员」同口径）
+    private var canRemoveMember: Bool { model.canRemoveMember }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -840,6 +967,9 @@ struct GroupMembersSheet: View {
                     if let detail {
                         infoPanel(detail)
                         autoPanel(detail)
+                        if let removeNotice {
+                            removeNoticeRow(removeNotice)
+                        }
                         membersPanel(detail)
                     } else {
                         loadingRow
@@ -855,9 +985,97 @@ struct GroupMembersSheet: View {
         .toolbar(.hidden, for: .navigationBar)
         .presentationDetents([.large, .medium], selection: $detent)
         .presentationBackground(KnockTokens.canvas)
-        .onAppear { autoEnabled = detail?.autoEnabled ?? false }
+        // 0.4.3 R1：移出成员二次确认（敲敲自绘面板；文案写明历史发言 / 记忆保留）
+        .knockConfirmDialog(
+            isPresented: removeConfirmBinding,
+            title: "移出「\(pendingRemove?.name ?? "")」？",
+            message: "TA 在本群的历史发言会保留（群历史不删）；与 TA 的记忆、关系与印象不受影响。移出后 TA 不会再参与本群聊天。",
+            confirmTitle: "移出",
+            isDestructive: true
+        ) {
+            guard let member = pendingRemove else { return }
+            pendingRemove = nil
+            runRemove(member)
+        }
+        .onAppear {
+            autoEnabled = detail?.autoEnabled ?? false
+            // 0.4.3 R1 自检：`--group-member-remove-selftest` 走真实移除链路（不弹确认框），
+            // 断言「成员真的从 members 消失 + 历史消息/记忆行数不变」由外部 sqlite3 复核。
+            if ProcessInfo.processInfo.arguments.contains("--group-member-remove-selftest") {
+                Task {
+                    try? await Task.sleep(nanoseconds: 1_200_000_000)
+                    guard canRemoveMember, let target = detail?.members.last else {
+                        GroupSelfTestLog.add(
+                            "group members remove selftest SKIP reason=canRemove\(canRemoveMember) " +
+                            "members=\(detail?.members.count ?? 0)"
+                        )
+                        return
+                    }
+                    GroupSelfTestLog.add(
+                        "group members remove selftest start session=\(detail?.sessionId ?? "-") " +
+                        "member=\(target.id):\(target.name) beforeMembers=\(detail?.members.count ?? -1)"
+                    )
+                    runRemove(target)
+                    for _ in 0..<40 where isRemoveBusy {
+                        try? await Task.sleep(nanoseconds: 250_000_000)
+                    }
+                    try? await Task.sleep(nanoseconds: 800_000_000)
+                    let stillPresent = detail?.members.contains { $0.id == target.id } ?? true
+                    GroupSelfTestLog.add(
+                        "group members remove selftest RESULT PASS=\(!stillPresent) notice=\(removeNotice ?? "-") " +
+                        "afterMembers=\(detail?.members.count ?? -1) stillPresent=\(stillPresent)"
+                    )
+                }
+            }
+            // 自动化取证钩子：`--group-member-remove-demo` 打开成员 Sheet 后直接弹出移出确认（无触控截图用）
+            if ProcessInfo.processInfo.arguments.contains("--group-member-remove-demo") {
+                Task {
+                    try? await Task.sleep(nanoseconds: 900_000_000)
+                    guard canRemoveMember, let target = detail?.members.last else {
+                        GroupSelfTestLog.add(
+                            "group members remove demo SKIP reason=canRemove\(canRemoveMember) " +
+                            "members=\(detail?.members.count ?? 0)"
+                        )
+                        return
+                    }
+                    pendingRemove = target
+                    GroupSelfTestLog.add(
+                        "group members remove demo confirm opened member=\(target.id) name=\(target.name) " +
+                        "canRemove=\(canRemoveMember)"
+                    )
+                }
+            }
+        }
         .onChange(of: detail?.autoEnabled) { _, newValue in
             autoEnabled = newValue ?? false
+        }
+    }
+
+    private var removeConfirmBinding: Binding<Bool> {
+        Binding(
+            get: { pendingRemove != nil },
+            set: { if !$0 { pendingRemove = nil } }
+        )
+    }
+
+    /// 0.4.3 R1：执行移出（成功 → 内联「已移出」；失败 → 内联错误）。
+    private func runRemove(_ member: GroupMemberItem) {
+        guard !isRemoveBusy else { return }
+        isRemoveBusy = true
+        Task {
+            let error = await model.removeMember(member)
+            isRemoveBusy = false
+            if let error {
+                removeNotice = "移出失败：\(error)"
+                removeNoticeIsError = true
+            } else {
+                removeNotice = "已移出「\(member.name)」"
+                removeNoticeIsError = false
+            }
+            GroupSelfTestLog.add(
+                "group members remove result member=\(member.id) name=\(member.name) " +
+                "ok=\(error == nil) error=\(error ?? "-")"
+            )
         }
     }
 
@@ -932,7 +1150,7 @@ struct GroupMembersSheet: View {
                     get: { autoEnabled },
                     set: { value in
                         autoEnabled = value
-                        onToggleAuto(value)
+                        model.toggleAutoChat(value)
                     }
                 )) {
                     VStack(alignment: .leading, spacing: KnockTokens.spacingXXS) {
@@ -968,6 +1186,29 @@ struct GroupMembersSheet: View {
         }
     }
 
+    // MARK: 移除结果提示（Sheet 内联）
+
+    private func removeNoticeRow(_ text: String) -> some View {
+        HStack(spacing: KnockTokens.spacingS) {
+            Image(systemName: removeNoticeIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                .font(.system(size: 14, weight: .heavy))
+                .foregroundStyle(removeNoticeIsError ? KnockTokens.dangerBright : KnockTokens.electric)
+            KnockText(text, role: .captionStrong, lineLimit: 2)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, KnockTokens.spacingL)
+        .padding(.vertical, KnockTokens.spacingM)
+        .background(Capsule(style: .continuous).fill(KnockTokens.panel))
+        .overlay {
+            Capsule(style: .continuous)
+                .strokeBorder(
+                    removeNoticeIsError ? KnockTokens.danger : KnockTokens.stroke,
+                    lineWidth: KnockTokens.strokeWidth
+                )
+        }
+        .accessibilityLabel(text)
+    }
+
     // MARK: 成员
 
     private func membersPanel(_ detail: GroupDetailItem) -> some View {
@@ -977,8 +1218,15 @@ struct GroupMembersSheet: View {
             ForEach(detail.members) { member in
                 memberRow(member)
             }
-            KnockText("成员权限：「禁言」或「可发言」。", role: .caption, color: KnockTokens.textTertiary)
-                .padding(.horizontal, KnockTokens.spacingXS)
+            KnockText(
+                canRemoveMember
+                    ? "成员权限：「禁言」或「可发言」。行尾「⋯」→「移出群聊」可移除成员；历史发言与记忆保留。"
+                    : "成员权限：「禁言」或「可发言」。至少保留一位成员，当前无法再移出。",
+                role: .caption,
+                color: KnockTokens.textTertiary,
+                lineSpacing: 2
+            )
+            .padding(.horizontal, KnockTokens.spacingXS)
         }
     }
 
@@ -997,6 +1245,7 @@ struct GroupMembersSheet: View {
             }
             Spacer(minLength: KnockTokens.spacingS)
             KnockBadge(text: member.permissionText, variant: member.isMuted ? .danger : .neutral)
+            removeMenuButton(member)
         }
         .padding(.horizontal, KnockTokens.rowPaddingLeading)
         .padding(.trailing, KnockTokens.rowPaddingTrailing)
@@ -1012,6 +1261,49 @@ struct GroupMembersSheet: View {
             Capsule(style: .continuous)
                 .strokeBorder(KnockTokens.strokeSecondary, lineWidth: KnockTokens.strokeWidth)
         }
+    }
+
+    /// 行尾「⋯」：自绘菜单「移出群聊」→ 二次确认。只剩 1 人时禁用。
+    private func removeMenuButton(_ member: GroupMemberItem) -> some View {
+        Button {
+            showMemberMenu(member)
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 13, weight: .heavy))
+                .foregroundStyle(canRemoveMember ? KnockTokens.textPrimary : KnockTokens.textTertiary)
+                .frame(width: 28, height: 28)
+                .background(Circle().fill(KnockTokens.panel))
+                .overlay {
+                    Circle().strokeBorder(KnockTokens.stroke, lineWidth: KnockTokens.strokeWidth)
+                }
+                .frame(width: 40, height: 40)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!canRemoveMember)
+        .accessibilityLabel("\(member.name) 的更多操作")
+        .accessibilityHint(canRemoveMember ? "可移出群聊" : "至少要保留一位成员")
+    }
+
+    private func showMemberMenu(_ member: GroupMemberItem) {
+        KnockMenuCenter.shared.present(
+            KnockMenuPresentation(
+                title: member.name,
+                actions: [
+                    KnockMenuAction(
+                        "移出群聊",
+                        systemImage: "person.badge.minus",
+                        role: .destructive,
+                        isEnabled: canRemoveMember
+                    ) {
+                        pendingRemove = member
+                    }
+                ]
+            )
+        )
+        GroupSelfTestLog.add(
+            "group members menu opened member=\(member.id) name=\(member.name) canRemove=\(canRemoveMember)"
+        )
     }
 }
 
@@ -1029,7 +1321,20 @@ private enum GroupDeleteDemoHooks {
     static var didRun = false
 }
 
+/// 一次性闸门：`--tempgroup-chat-demo` 在进程内只发一条导演指令（进群重入不再重复发送）。
+@MainActor
+private enum TempGroupChatDemoGate {
+    static var didRun = false
+    static var actionsDidRun = false
+    static var deleteDidRun = false
+}
+
 extension Notification.Name {
     /// T43 自检：请群聊页刷新最新一页（自动化钩子使用）
     static let groupSelfTestRefresh = Notification.Name("rhodeslink.group.selftest.refresh")
+}
+
+/// 0.4.3 临时群连续性验收钩子的一次性闸门（进程级）。
+private enum GroupContinuityHook {
+    static var didRun = false
 }

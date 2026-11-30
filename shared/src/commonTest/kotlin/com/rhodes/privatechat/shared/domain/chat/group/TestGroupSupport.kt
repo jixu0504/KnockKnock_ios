@@ -35,12 +35,14 @@ class GroupEngineHarness(
     val timeSource: TestTimeSource = TestTimeSource(),
     val context: FakeGroupContextSource = FakeGroupContextSource(),
     val semantics: GroupChatSemantics = GroupChatSemantics(),
+    /** 提示词时钟（用于「提示词逐字节不变」类快照断言；默认系统时钟，既有测试行为不变）。 */
+    promptClock: kotlinx.datetime.Clock = kotlinx.datetime.Clock.System,
 ) {
     val settings = SettingsRepository(settingsStore)
     val clock = TestChatClock()
     val events = mutableListOf<GroupEngineEvent>()
     val extras = FakeGroupExtras()
-    val promptSource = SettingsGroupPromptSource(settings, kotlinx.datetime.Clock.System)
+    val promptSource = SettingsGroupPromptSource(settings, promptClock)
     val scope = CoroutineScope(Dispatchers.Default)
     var aiError: Throwable? = null
 

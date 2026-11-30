@@ -135,6 +135,83 @@ struct GroupDetailItem: Hashable {
     }
 }
 
+/// 0.4.3 R4：临时群聊列表行（真实 chat_sessions：`operatorId/id LIKE 'tmpgroup_%'`）。
+///
+/// 与 `GroupItem` 独立：临时群**不进** `listGroups()`，只在 `listTempGroups()`；
+/// 字段来自 shared `TempGroupSummaryDto`（锚点 = `members` 首位，场景 = `rules`，模式恒 director）。
+struct TempGroupItem: Identifiable, Hashable {
+    let sessionId: String
+    let name: String
+    /// 同行角色（用户当前与之在一起）
+    let anchorOperatorId: String
+    let anchorName: String
+    let memberIdsCsv: String
+    let memberCount: Int
+    let memberNames: [String]
+    /// 相遇场景（`chat_sessions.rules`，创建时写入）
+    let sceneText: String
+    let lastMessage: String
+    let lastTime: Int64
+    let unreadCount: Int
+    let isPinned: Bool
+    let mode: String
+
+    var id: String { sessionId }
+
+    init(dto: TempGroupSummaryDto) {
+        sessionId = dto.sessionId
+        name = dto.name
+        anchorOperatorId = dto.anchorOperatorId
+        anchorName = dto.anchorName
+        memberIdsCsv = dto.memberIdsCsv
+        memberCount = Int(dto.memberCount)
+        memberNames = dto.memberNames
+        sceneText = dto.sceneText
+        lastMessage = dto.lastMessage
+        lastTime = dto.lastTime
+        unreadCount = Int(dto.unreadCount)
+        isPinned = dto.isPinned
+        mode = dto.mode
+    }
+
+    /// 成员名册（0.4.3 修正：成员一视同仁，不再标注「同行」；锚点仅作 members 首位存储细节）。
+    var memberNamesText: String {
+        guard !memberNames.isEmpty else { return "\(memberCount) 位成员" }
+        return memberNames.joined(separator: " · ")
+    }
+
+    /// 场景摘要（单行，最多 24 字；空则退化为「未写场景」）。
+    var sceneSummary: String {
+        let trimmed = sceneText
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "未写场景" }
+        return trimmed.count > 24 ? String(trimmed.prefix(24)) + "…" : trimmed
+    }
+
+    /// 卡片副标题：成员 + 场景 + 最后消息（最有辨识度的信息优先）。
+    var subtitleText: String {
+        let last = lastMessage
+            .replacingOccurrences(of: "\n", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return [
+            memberNamesText,
+            "「\(sceneSummary)」",
+            last.isEmpty ? "（暂无对白）" : last,
+        ].joined(separator: " · ")
+    }
+
+    var lastTimeText: String {
+        guard lastTime > 0 else { return "" }
+        let seconds = lastTime > 10_000_000_000 ? Double(lastTime) / 1000 : Double(lastTime)
+        let date = Date(timeIntervalSince1970: seconds)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = Calendar.current.isDateInToday(date) ? "HH:mm" : "M/d"
+        return formatter.string(from: date)
+    }
+}
+
 /// 群消息的一个发言段（AI 行按发言人拆分）
 struct GroupMessageSegmentItem: Identifiable, Hashable {
     let index: Int
@@ -229,6 +306,11 @@ final class GroupSendHandle {
 @MainActor
 extension AppGraphClient {
     // MARK: 列表 / 详情 / 成员
+
+    /// 诊断（0.4.3 验收）：最近一次临时群回合实际注入的「成员私聊背景」原文。
+    func debugLastTempGroupPrivateContext() -> String {
+        groupBridge.debugLastTempGroupPrivateContext()
+    }
 
     func loadGroups() async -> Result<[GroupItem], BridgeError> {
         await withCheckedContinuation { continuation in
@@ -432,6 +514,95 @@ extension AppGraphClient {
                 } else {
                     continuation.resume(returning: .failure(BridgeError(message: "新建群聊失败")))
                 }
+            }
+        }
+    }
+
+    // MARK: - 0.4.3 R1：群成员移除
+
+    /// 移除群成员（`group_*` / `tmpgroup_*` 均放行；私聊 id 被 shared 侧拒绝）。
+    ///
+    /// 语义（计划书 §2.2）：只改 `chat_sessions.members`，**历史发言保留**（群历史），
+    /// **记忆 / 关系 / 印象一行都不动**；至少保留 1 名成员（清空会被拒绝）。
+    /// 返回 nil = 成功；非 nil = 可直接展示的中文错误。
+    func removeGroupMember(sessionId: String, memberOperatorId: String) async -> String? {
+        await withCheckedContinuation { continuation in
+            groupBridge.removeGroupMember(sessionId: sessionId, memberOperatorId: memberOperatorId) { error in
+                assertMainQueue("groups.removeMember")
+                continuation.resume(returning: error)
+            }
+        }
+    }
+
+    // MARK: - 0.4.3 R4：临时群聊（偶遇 / 相遇场景）
+
+    /// 临时群聊列表（`tmpgroup_%`，按最后活跃倒序）。与 `loadGroups()` 完全分离。
+    func loadTempGroups() async -> Result<[TempGroupItem], BridgeError> {
+        await withCheckedContinuation { continuation in
+            groupBridge.listTempGroups { dtos, error in
+                assertMainQueue("groups.listTemp")
+                if let error {
+                    continuation.resume(returning: .failure(BridgeError(message: error)))
+                } else {
+                    continuation.resume(returning: .success(dtos.map(TempGroupItem.init(dto:))))
+                }
+            }
+        }
+    }
+
+    /// 创建临时群聊：`memberOperatorIds` 为**偶遇角色**（不含锚点），`anchorOperatorId` 为同行角色。
+    /// 落库 id = `tmpgroup_<uuid>`，`mode` 固定 `director`，`rules` = 场景文本。
+    /// 成功返回新会话 sessionId（可直接 `router.openGroupChat(sessionId:)` 进群）。
+    func createTempGroup(
+        memberOperatorIds: [String],
+        anchorOperatorId: String,
+        sceneText: String
+    ) async -> Result<String, BridgeError> {
+        await withCheckedContinuation { continuation in
+            groupBridge.createTempGroup(
+                memberOperatorIds: memberOperatorIds,
+                anchorOperatorId: anchorOperatorId,
+                sceneText: sceneText
+            ) { sessionId, error in
+                assertMainQueue("groups.createTemp")
+                if let error {
+                    continuation.resume(returning: .failure(BridgeError(message: error)))
+                } else if let sessionId {
+                    continuation.resume(returning: .success(sessionId))
+                } else {
+                    continuation.resume(returning: .failure(BridgeError(message: "创建临时群聊失败")))
+                }
+            }
+        }
+    }
+
+    /// 清空临时群聊消息（**记忆保留**；只删消息域）。返回 nil = 成功。
+    func clearTempGroupMessages(sessionId: String) async -> String? {
+        await withCheckedContinuation { continuation in
+            groupBridge.clearTempGroupMessages(sessionId: sessionId) { error in
+                assertMainQueue("groups.clearTemp")
+                continuation.resume(returning: error)
+            }
+        }
+    }
+
+    /// 删除临时群聊单条消息（任意发送者）。返回 nil = 成功。
+    func deleteTempGroupMessage(sessionId: String, messageId: Int64) async -> String? {
+        await withCheckedContinuation { continuation in
+            groupBridge.deleteTempGroupMessage(sessionId: sessionId, messageId: messageId) { error in
+                assertMainQueue("groups.deleteTemp")
+                continuation.resume(returning: error)
+            }
+        }
+    }
+
+    /// 删除整个临时群聊（场景结束后的清理）：只删会话行 + 消息域，**记忆一行不删**。
+    /// 返回 nil = 成功。
+    func deleteTempGroup(sessionId: String) async -> String? {
+        await withCheckedContinuation { continuation in
+            groupBridge.deleteTempGroup(sessionId: sessionId) { error in
+                assertMainQueue("groups.deleteTempGroup")
+                continuation.resume(returning: error)
             }
         }
     }

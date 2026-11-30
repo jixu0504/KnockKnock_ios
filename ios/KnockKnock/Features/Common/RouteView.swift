@@ -10,6 +10,13 @@ struct RouteView: View {
     let route: Route
 
     var body: some View {
+        // 每个二级页也挂一次边缘右划探针：SwiftUI 在 push 时可能重置
+        // interactivePopGestureRecognizer 的 delegate，页面自身再挂一次可稳定生效。
+        routedContent.knockSwipeBackEnabled()
+    }
+
+    @ViewBuilder
+    private var routedContent: some View {
         switch route {
         case .chat(let sessionId):
             ChatView(sessionId: sessionId)

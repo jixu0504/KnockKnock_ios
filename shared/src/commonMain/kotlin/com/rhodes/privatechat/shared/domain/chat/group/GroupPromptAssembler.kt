@@ -54,6 +54,9 @@ data class GroupPromptBuildResult(
 /** 群聊提示词组装端口（生产 = [DefaultGroupPromptAssembler]；测试可替换）。 */
 interface GroupPromptAssembler {
     suspend fun assemble(request: GroupPromptBuildRequest): GroupPromptBuildResult
+
+    /** 诊断（0.4.3 验收）：最近一次临时群回合实际注入的「成员私聊背景」块；实现方可返回 ""。 */
+    fun lastTempGroupPrivateContext(): String = ""
 }
 
 /** 固定文案（oracle GVM:102-108 / :1390-1407 / :1567-1572 逐字迁移；属应用固定规则，不随用户自定义）。 */
@@ -133,6 +136,12 @@ object GroupPromptTexts {
         当前段数/字数要求：${if (mode == "online") "线上模式禁止旁白；每位成员必须发言${groupSpeechMin}~${groupSpeechMax}段，每段必须有${groupMsgMin}~${groupMsgMax}字。" else "线下/导演模式可输出【旁白】，写出时必须有${groupNarSegMin}~${groupNarSegMax}段、每段必须有${groupNarMin}~${groupNarMax}字；每位成员必须发言${groupSpeechMin}~${groupSpeechMax}段，每段必须有${groupMsgMin}~${groupMsgMax}字。"}
     """.trimIndent()
 
+    /**
+     * 0.4.3 R4：临时群聊私有上下文块的块标识（正文见 [TempGroupPromptTexts]）。
+     * **仅** `tmpgroup_` 会话注入；既有 `group_` 渲染路径不引用本常量，故群聊提示词逐字节不变。
+     */
+    const val TEMP_GROUP_PRIVATE_CONTEXT: String = TempGroupPromptTexts.TEMP_GROUP_PRIVATE_CONTEXT
+
     /** 内容重试时追加到 system 的重生成要求（oracle :1686-1692）。 */
     fun contentRetryRequirement(mode: String): String = """
 
@@ -151,6 +160,10 @@ object GroupPromptTexts {
  *   → 近期动态 20s → 每日摘要 10s → 成员人设（按 id 排序）→ 知识库绑定 10s + 召回 30s
  * → grpReplacements → 连续性块 + 上轮情绪 → GroupRuntimeContext（别名去重）
  * → 三模式 foundation/协议叠加 → 历史格式化 → 运行时上下文 user 消息 → 输出检查清单。
+ *
+ * 0.4.3 增量（R4 临时群聊）：会话 id 以 `tmpgroup_` 开头时，在模板渲染后、固定协议前追加
+ * `TEMP_GROUP_PRIVATE_CONTEXT` 成员私聊背景块（[TempGroupPrivateContextBuilder]）。
+ * 既有 `group_*` 会话该块恒为空串并被过滤，故既有群聊提示词逐字节不变。
  */
 class DefaultGroupPromptAssembler(
     private val store: ChatStore,
@@ -163,6 +176,13 @@ class DefaultGroupPromptAssembler(
     private val keysPort: GroupPromptKeysPort = GroupPromptKeysPort.DEFAULT,
     private val onStage: (stage: String, outcome: String) -> Unit = { _, _ -> },
 ) : GroupPromptAssembler {
+
+    /** 0.4.3 R4：临时群聊成员私聊背景采集（只读；非 tmpgroup_ 会话恒为空）。 */
+    private val tempGroupPrivateContextBuilder = TempGroupPrivateContextBuilder(store, extras, settings)
+    /** 诊断用：最近一次临时群回合实际注入的「成员私聊背景」块（非临时群恒为空串）。 */
+    private var lastTempGroupContext: String = ""
+
+    override fun lastTempGroupPrivateContext(): String = lastTempGroupContext
 
     private fun isDeepseekThinking(): Boolean =
         settings.provider == "deepseek" && settings.deepseekThinkingEnabled
@@ -242,6 +262,8 @@ class DefaultGroupPromptAssembler(
         val groupId = request.groupId
         val mode = request.mode
         val isAuto = request.isAuto
+        // 0.4.3 R4：临时群聊严格按会话 id 前缀分流（既有 group_* 全部走原分支）。
+        val isTempGroup = TempGroupIds.isTempGroup(groupId)
 
         // === required 序列（oracle :1112-1176） ===
         val session = required("群会话读取", "session_read", config.sessionReadMs) { store.getSession(groupId) }
@@ -448,11 +470,33 @@ class DefaultGroupPromptAssembler(
                         }
         }.orEmpty()
 
+        // === 0.4.3 临时群聊（偶遇）：成员私聊背景块（仅 tmpgroup_ 会话；group_ 分支零变化） ===
+        // 严格按会话 id 前缀分流：非临时群恒为空串 → 后续 layer 拼接被 filter 掉，既有群聊提示词逐字节不变。
+        val tempGroupPrivateContext = if (isTempGroup) {
+            try {
+                tempGroupPrivateContextBuilder.build(groupId, session, activeMembers)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                "" // 私聊背景读取失败只跳过该块，不阻断临时群回合
+            }
+        } else {
+            ""
+        }
+        // 诊断：留存最后一次真实注入的块（仅 tmpgroup_ 有值；既有 group_ 恒为空 → 零行为变化）
+        lastTempGroupContext = tempGroupPrivateContext
+
         // === 三层 system 拼接（oracle :1441-1493） ===
         val renderedTemplate = promptLayers.system
         val editableBehavior = promptSource.behaviorModule(mode)
+        // 临时群：基础「群聊回复原则」与「历史边界」换成在场中立的临时群版本（既有 group_ 分支原样）。
+        val foundationText = if (isTempGroup) TempGroupDirectorFrame.foundation() else GroupPromptTexts.foundation(mode)
+        val historyBoundaryText = if (isTempGroup) {
+            GroupPromptTexts.modeHistoryBoundary("offline")
+        } else {
+            GroupPromptTexts.modeHistoryBoundary(mode)
+        }
         val finalSystemPrompt = GroupPromptTexts.safetyBoundary() + "\n\n" + editableBehavior +
-            "\n\n" + GroupPromptTexts.foundation(mode) + GroupPromptTexts.modeHistoryBoundary(mode) + "\n\n" + renderedTemplate
+            "\n\n" + foundationText + historyBoundaryText + "\n\n" + renderedTemplate
         val customGroupProtocol = promptSource.customModuleOrNull("protocol", templateMode)
             ?.let { PromptRender.applyTemplate(it, grpReplacements) }
         val requiredGroupProtocol = PromptRender.applyTemplate(PromptModuleDefaults.outputProtocol("group", mode), grpReplacements)
@@ -478,8 +522,22 @@ class DefaultGroupPromptAssembler(
                 """.trimIndent()
             } else ""
 
-        val systemWithCustomProtocol = listOf(finalSystemPrompt, groupProtocol, narrationProtocol)
+        val rawSystemPrompt = listOf(
+            finalSystemPrompt,
+            // 0.4.3 临时群聊块插在模板之后、协议之前；非临时群为空串，被 filter 移除（既有群聊零变化）。
+            tempGroupPrivateContext,
+            // 临时群的导演/在场判定块（修正 4）：用户是否在场由每条导演指令决定。
+            if (isTempGroup) TempGroupDirectorFrame.PRESENCE_BLOCK else "",
+            groupProtocol,
+            narrationProtocol,
+        )
             .filter { it.isNotBlank() }.joinToString("\n\n")
+        // 临时群：把模板/行为模块/旁白协议里「导演不在场」类硬约束替换为条件表述（既有 group_ 不动一字）。
+        val systemWithCustomProtocol = if (isTempGroup) {
+            TempGroupDirectorFrame.sanitize(rawSystemPrompt)
+        } else {
+            rawSystemPrompt
+        }
 
         // === 历史（oracle :1494-1513） ===
         val historyLimit = promptSource.historyMessages()
@@ -506,7 +564,8 @@ class DefaultGroupPromptAssembler(
             val formatted = GroupReplyParser.formatGroupHistoryForPrompt(
                 msg,
                 activeMembers.map { it.name }.toSet(),
-                directorMode = mode == "director",
+                // 临时群里用户消息可能是导演指令，也可能是他在场景中的言行 → 历史用中立的「用户：」标签。
+                directorMode = mode == "director" && !isTempGroup,
             )
             if (formatted.isNotBlank()) {
                 apiMessages.add(AiMessage(if (msg.isMe) "user" else "assistant", formatted))
@@ -552,7 +611,12 @@ class DefaultGroupPromptAssembler(
                 apiMessages.add(
                     AiMessage(
                         "user",
-                        if (mode == "director") "【导演指令】\n导演：$userMsg" else "【用户本轮消息】\n用户：$userMsg",
+                        when {
+                            // 临时群：不预设用户在场/不在场，输入可能是导演指令，也可能是他本人在场景中的言行。
+                            isTempGroup -> TempGroupDirectorFrame.userTurnLabel(userMsg)
+                            mode == "director" -> "【导演指令】\n导演：$userMsg"
+                            else -> "【用户本轮消息】\n用户：$userMsg"
+                        },
                     ),
                 )
             }

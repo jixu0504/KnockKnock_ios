@@ -284,7 +284,11 @@ struct ChatListView: View {
     }
 
     private func open(_ session: SessionItem) {
-        if session.id.hasPrefix("group_") {
+        // 0.4.3：群聊语义同时含既有群 `group_*` 与临时群 `tmpgroup_*`。
+        // 临时群已从主页列表过滤（见 reload），此处防御路由——深链 / 旧数据 / 未来入口
+        // 打开临时群时仍进群聊页，不会错误落进私聊页。
+        let isGroupLike = session.id.hasPrefix("group_") || session.id.hasPrefix("tmpgroup_")
+        if isGroupLike {
             router.chatPath.append(Route.groupChat(sessionId: session.id))
         } else {
             router.chatPath.append(Route.chat(sessionId: session.id))
@@ -448,9 +452,14 @@ struct ChatListView: View {
 
         switch await environment.bridge.loadSessions() {
         case .success(let items):
-            sessions = items
+            // 0.4.3：临时群聊（tmpgroup_*）不进主页常驻会话列表。
+            // 临时群是「偶遇场景构建器」、用完即弃，入口固定为
+            // 「联系人 → 临时群聊」分类（需求方要求单开一块以便管理）。
+            let visible = items.filter { !$0.id.hasPrefix("tmpgroup_") }
+            sessions = visible
             errorText = nil
-            SelfTestLog.add("sessions list loaded count=\(items.count) first=\(items.first?.id ?? "-") pinned=\(items.filter(\.isPinned).map(\.id))")
+            let hiddenTemp = items.count - visible.count
+            SelfTestLog.add("sessions list loaded count=\(visible.count) hiddenTempGroups=\(hiddenTemp) first=\(visible.first?.id ?? "-") pinned=\(visible.filter(\.isPinned).map(\.id))")
         case .failure(let error):
             errorText = error.message
             SelfTestLog.add("sessions list failed error=\(error.message)")

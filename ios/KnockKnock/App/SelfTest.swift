@@ -196,7 +196,10 @@ enum SelfTestDriver {
         var firstSessionId: String?
         switch await environment.bridge.loadSessions() {
         case .success(let items):
-            firstSessionId = items.first(where: { !$0.id.hasPrefix("group_") })?.id ?? items.first?.id
+            // 0.4.3：临时群（tmpgroup_）不是私聊会话，必须一并排除，否则自检会拿它当私聊目标。
+            firstSessionId = items.first(where: {
+                !$0.id.hasPrefix("group_") && !$0.id.hasPrefix("tmpgroup_")
+            })?.id ?? items.first?.id
             SelfTestLog.add("sessions count=\(items.count) first=\(items.first?.id ?? "-") title=\(items.first?.title ?? "-") lastMessage=\(items.first?.lastMessage ?? "-")")
         case .failure(let error):
             SelfTestLog.add("sessions FAILED error=\(error.message)")

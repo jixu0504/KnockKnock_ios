@@ -39,6 +39,27 @@ enum RoleListFilter: String, CaseIterable, Hashable, Identifiable {
     }
 }
 
+/// 0.4.3 R4：联系人页**二级分类**（私聊 / 群聊 / 临时群聊）。
+///
+/// 与下面的 `RoleListFilter`（分类内筛选：全部 / 有会话 / 未开始）是**两个维度**：
+/// - 分类决定列表来源（私聊 = operators；群聊 = `listGroups()`；临时群聊 = `listTempGroups()`）；
+/// - 筛选只在私聊 / 群聊分类内生效（临时群聊分类不显示筛选条）。
+enum ContactsCategory: String, CaseIterable, Hashable, Identifiable {
+    case privateChat
+    case groups
+    case tempGroups
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .privateChat: return "私聊"
+        case .groups: return "群聊"
+        case .tempGroups: return "临时群聊"
+        }
+    }
+}
+
 struct RolesView: View {
     @EnvironmentObject private var environment: AppEnvironment
     @EnvironmentObject private var router: AppRouter
@@ -46,17 +67,28 @@ struct RolesView: View {
     @State private var roles: [RoleItem] = []
     /// T43 群聊分区（真实 chat_sessions：operatorId LIKE 'group_%'）
     @State private var groups: [GroupItem] = []
+    /// 0.4.3 R4：临时群聊（真实 chat_sessions：`tmpgroup_%`，与既有群列表完全隔离）
+    @State private var tempGroups: [TempGroupItem] = []
     @State private var showNewGroup = false
+    /// 0.4.3 R4：「新建临时群聊」表单（用户自行勾选成员；创建后直接进群）
+    @State private var showTempGroupCreate = false
     @State private var searchText = ""
     /// 分区展开/收起（群聊 / 私聊）
     @Environment(\.accessibilityReduceMotion) private var reduceMotionEnabled
-    /// 截图/调试钩子：`--roles-collapse-groups` 启动时收起群聊分区（让私聊分区首屏可见）；无参数零影响
-    @State private var groupsExpanded = !ProcessInfo.processInfo.arguments.contains("--roles-collapse-groups")
-    @State private var privateExpanded = true
+    /// 分区初始状态（0.4.3）：**群聊默认收起、私聊默认展开**；每次离开联系人页都恢复初始。
+    private static let initialGroupsExpanded = false
+    private static let initialPrivateExpanded = true
+    @State private var groupsExpanded = RolesView.initialGroupsExpanded
+    @State private var privateExpanded = RolesView.initialPrivateExpanded
+    /// 0.4.3：临时群聊分区展开态（新增分区，默认展开；与上面两个 0.4.3 需求初始态互不影响）
+    private static let initialTempExpanded = true
+    @State private var tempExpanded = RolesView.initialTempExpanded
     @State private var isLoading = false
     @State private var errorText: String?
     /// P2：二级筛选（全部 / 有会话 / 未开始）
     @State private var filter: RoleListFilter = .all
+    /// 0.4.3：二级分类（私聊 / 群聊 / 临时群聊）
+    @State private var category: ContactsCategory = .privateChat
     /// T49：角色人设编辑（.sheet(item:) 携带目标，避免 isPresented 闭包读到旧状态）
     @State private var roleEditTarget: RoleEditTarget?
 
@@ -83,6 +115,23 @@ struct RolesView: View {
         RoleListFilter.allCases.map { KnockSegmentItem(value: $0, title: $0.title) }
     }
 
+    /// 0.4.3：二级分类项（私聊 / 群聊 / 临时群聊）
+    private var categoryItems: [KnockSegmentItem<ContactsCategory>] {
+        ContactsCategory.allCases.map { KnockSegmentItem(value: $0, title: $0.title) }
+    }
+
+    /// 临时群聊列表（搜索词命中群名 / 成员名 / 场景）
+    private var filteredTempGroups: [TempGroupItem] {
+        let keyword = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty else { return tempGroups }
+        return tempGroups.filter { item in
+            item.name.localizedCaseInsensitiveContains(keyword)
+                || item.memberNamesText.localizedCaseInsensitiveContains(keyword)
+                || item.sceneText.localizedCaseInsensitiveContains(keyword)
+                || item.lastMessage.localizedCaseInsensitiveContains(keyword)
+        }
+    }
+
     var body: some View {
         ZStack {
             AmbientBackground(parallax: 0, showsStandee: false)
@@ -92,21 +141,38 @@ struct RolesView: View {
                 VStack(spacing: KnockTokens.spacingM) {
                     titleSection
                     KnockSearchBar(placeholder: "搜索联系人 / 阵营 / 关系", text: $searchText)
+                    // 0.4.3 R4：二级分类（私聊 / 群聊 / 临时群聊）——列表来源维度
                     KnockSegmentedBar(
-                        items: filterItems,
-                        selection: $filter,
+                        items: categoryItems,
+                        selection: $category,
                         height: KnockTokens.segmentedSmallHeight,
                         showsIcons: false
                     )
-                    .accessibilityLabel("联系人筛选")
+                    .accessibilityLabel("联系人分类")
+                    // 原有筛选（全部 / 有会话 / 未开始）只作用于私聊 / 群聊分类内部
+                    if category != .tempGroups {
+                        KnockSegmentedBar(
+                            items: filterItems,
+                            selection: $filter,
+                            height: KnockTokens.segmentedSmallHeight,
+                            showsIcons: false
+                        )
+                        .accessibilityLabel("联系人筛选")
+                    }
                 }
                 .padding(.horizontal, KnockTokens.screenPadding)
                 .padding(.top, KnockTokens.spacingS)
 
                 ScrollView {
                     LazyVStack(spacing: KnockTokens.spacingM) {
-                        groupSection
-                        contentSection
+                        switch category {
+                        case .privateChat:
+                            contentSection
+                        case .groups:
+                            groupSection
+                        case .tempGroups:
+                            tempGroupSection
+                        }
                     }
                     .padding(.horizontal, KnockTokens.screenPadding)
                     .padding(.top, KnockTokens.spacingM)
@@ -119,8 +185,20 @@ struct RolesView: View {
             .refreshable { await reload() }
         }
         .knockHideSystemChrome()
+        .onDisappear {
+            groupsExpanded = Self.initialGroupsExpanded
+            privateExpanded = Self.initialPrivateExpanded
+            tempExpanded = Self.initialTempExpanded
+        }
         .task {
             await reload()
+            // 0.4.3 R4：临时群聊取证 / 截图钩子（--tempgroup-*；仅启动参数触发，对用户路径零影响）
+            if TempGroupAutomation.isEnabled {
+                if let requested = TempGroupAutomation.requestedCategory { category = requested }
+                await TempGroupAutomation.runIfNeeded(environment: environment, router: router)
+                await reloadTempGroups()
+                if TempGroupAutomation.createSheetRequested { showTempGroupCreate = true }
+            }
             // T43 群聊全链路自检（--group-selftest；真实引擎 + DB + 深链，独立日志落盘）
             // T52：`--group-unread-selftest` 走同一入口（群聊未读 +N / 打开清零）
             if GroupChatAutomation.isEnabled || GroupChatAutomation.unreadSelfTestEnabled {
@@ -139,12 +217,20 @@ struct RolesView: View {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 if Task.isCancelled { break }
                 await reloadGroups()
+                await reloadTempGroups()
             }
         }
         .sheet(isPresented: $showNewGroup) {
             NewGroupView { sessionId in
                 router.openGroupChat(sessionId: sessionId)
                 Task { await reloadGroups() }
+            }
+        }
+        // 0.4.3 R4：「新建临时群聊」→ 创建临时群 → 直接进群
+        .sheet(isPresented: $showTempGroupCreate) {
+            TempGroupCreateView { sessionId in
+                router.openGroupChat(sessionId: sessionId)
+                Task { await reloadTempGroups() }
             }
         }
         .sheet(item: $roleEditTarget) { target in
@@ -290,6 +376,100 @@ struct RolesView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("群聊 \(group.name)，\(group.memberCountText)")
         .accessibilityHint("打开群聊")
+    }
+
+    // MARK: - 临时群聊分区（0.4.3 R4：偶遇 / 相遇场景）
+
+    /// 临时群聊分类：列表来自 `listTempGroups()`（`tmpgroup_%`，不进既有群列表）。
+    /// 卡片：`name`（偶遇 · 首位成员名）+ 成员名 + 场景摘要 + 最后消息；右上「新建临时群聊」入口。
+    private var tempGroupSection: some View {
+        KnockPanel(padding: KnockTokens.spacingM) {
+            VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
+                HStack(spacing: KnockTokens.spacingS) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 13, weight: .heavy))
+                        .foregroundStyle(KnockTokens.textSecondary)
+                        .accessibilityHidden(true)
+                    Button {
+                        withAnimation(reduceMotionEnabled ? nil : .easeOut(duration: 0.16)) { tempExpanded.toggle() }
+                    } label: {
+                        HStack(spacing: KnockTokens.spacingXS) {
+                            KnockText("临时群聊", role: .sectionTitle, lineLimit: 1)
+                            KnockBadge(text: "\(tempGroups.count)", variant: .neutral)
+                            Image(systemName: tempExpanded ? "chevron.down" : "chevron.right")
+                                .font(.system(size: 11, weight: .heavy))
+                                .foregroundStyle(KnockTokens.textSecondary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(tempExpanded ? "收起临时群聊分区" : "展开临时群聊分区")
+                    Spacer(minLength: KnockTokens.spacingS)
+                    Button {
+                        showTempGroupCreate = true
+                        GroupSelfTestLog.add("roles tempGroupCreate opened existing=\(tempGroups.count)")
+                    } label: {
+                        KnockText("新建临时群聊", role: .sectionTitle, color: KnockTokens.textPrimary, lineLimit: 1)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("新建临时群聊")
+                }
+                .accessibilityAddTraits(.isHeader)
+
+                if tempExpanded {
+                    if tempGroups.isEmpty {
+                        KnockEmptyState(
+                            title: "还没有临时群聊",
+                            message: "「新建临时群聊」自己勾选要加入的角色（至少 2 位），可写一句场景（如「街角的便利店门口」），角色们会把相遇演出来。",
+                            systemImage: "sparkles",
+                            actionTitle: "新建临时群聊",
+                            action: { showTempGroupCreate = true }
+                        )
+                    } else if filteredTempGroups.isEmpty {
+                        KnockEmptyState(
+                            title: "没有匹配的临时群聊",
+                            message: "没有群名 / 成员 / 场景匹配「\(searchText)」的临时群聊。",
+                            systemImage: "magnifyingglass"
+                        )
+                    } else {
+                        VStack(spacing: KnockTokens.spacingS) {
+                            ForEach(filteredTempGroups) { item in
+                                tempGroupRow(item)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func tempGroupRow(_ item: TempGroupItem) -> some View {
+        KnockListRow(
+            title: item.name,
+            subtitle: item.subtitleText,
+            height: KnockTokens.rowMinHeight,
+            action: {
+                router.contactsPath.append(Route.groupChat(sessionId: item.sessionId))
+                GroupSelfTestLog.add(
+                    "roles openTempGroup id=\(item.sessionId) name=\(item.name) " +
+                    "members=\(item.memberNamesText) scene=\(item.sceneSummary) anchor=\(item.anchorOperatorId)"
+                )
+            }
+        ) {
+            KnockRowGlyph(systemImage: "sparkles")
+        } trailing: {
+            HStack(spacing: KnockTokens.spacingS) {
+                if item.unreadCount > 0 {
+                    KnockBadge(text: "\(item.unreadCount)", variant: .chat)
+                } else if !item.lastTimeText.isEmpty {
+                    KnockText(item.lastTimeText, role: .badge, color: KnockTokens.textTertiary, lineLimit: 1)
+                }
+                KnockChevron()
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("临时群聊 \(item.name)，\(item.memberCount) 位成员")
+        .accessibilityHint("打开临时群聊")
     }
 
     // MARK: - 角色列表 / 状态
@@ -445,6 +625,7 @@ struct RolesView: View {
         }
 
         await reloadGroups()
+        await reloadTempGroups()
         await environment.refreshCounts()
     }
 
@@ -456,6 +637,20 @@ struct RolesView: View {
             GroupSelfTestLog.add("roles groups loaded count=\(items.count) first=\(items.first?.name ?? "-")")
         case .failure(let error):
             GroupSelfTestLog.add("roles groups load failed error=\(error.message)")
+        }
+    }
+
+    /// 0.4.3 R4：临时群聊列表（真实 chat_sessions `tmpgroup_%`；与群聊列表完全隔离）
+    private func reloadTempGroups() async {
+        switch await environment.bridge.loadTempGroups() {
+        case .success(let items):
+            tempGroups = items
+            GroupSelfTestLog.add(
+                "roles tempGroups loaded count=\(items.count) first=\(items.first?.name ?? "-") " +
+                "anchors=\(items.map(\.anchorName)) scenes=\(items.map(\.sceneSummary))"
+            )
+        case .failure(let error):
+            GroupSelfTestLog.add("roles tempGroups load failed error=\(error.message)")
         }
     }
 }
