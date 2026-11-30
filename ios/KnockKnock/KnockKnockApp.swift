@@ -198,6 +198,8 @@ private struct TabRootStack<Root: View>: View {
     var body: some View {
         NavigationStack(path: $path) {
             root()
+                // 全面屏边缘右划返回：导航栏被隐藏时系统会禁用该手势，这里全局恢复。
+                .knockSwipeBackEnabled()
                 .navigationDestination(for: Route.self) { route in
                     RouteView(route: route)
                 }

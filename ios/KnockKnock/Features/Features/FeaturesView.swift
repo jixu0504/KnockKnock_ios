@@ -38,7 +38,15 @@ struct FeaturesView: View {
             AmbientBackground(parallax: 0, showsStandee: false)
 
             VStack(spacing: 0) {
-                KnockHeader(title: "功能", subtitle: "广场与数据", showsBrand: true)
+                // 0.4.2：与其他 Tab 根页（聊天/联系人/设置）统一为**透明**顶栏——
+                // 旧 `KnockHeader` 自带不透明 canvas 底，会在顶部形成一块黑色横条把 ZENLESS 背景盖住；
+                // 同时按需求去掉「功能 / 广场与数据」标题文字，内容直接从品牌行开始。
+                HStack {
+                    KnockBrandMark()
+                    Spacer(minLength: KnockTokens.spacingS)
+                }
+                .padding(.horizontal, KnockTokens.screenPadding)
+                .padding(.top, KnockTokens.spacingXS)
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
