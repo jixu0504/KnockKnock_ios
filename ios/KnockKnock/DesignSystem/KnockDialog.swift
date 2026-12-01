@@ -166,9 +166,8 @@ private struct KnockConfirmDialogModifier: ViewModifier {
     }
 
     private func dismiss(confirmed: Bool) {
-        isPresented = false
-        if confirmed {
-            onConfirm()
+        KnockConfirmSequence.run(confirmed: confirmed, onConfirm: onConfirm) {
+            isPresented = false
         }
     }
 }
@@ -205,5 +204,18 @@ extension View {
                 onConfirm: onConfirm
             )
         )
+    }
+}
+
+/// 确认弹窗的「回调 / 关闭」执行顺序（0.4.4 回归缺陷的修复点，单独抽出以便自检断言）。
+///
+/// **必须先在 `onConfirm` 里读调用方状态，再 `close()` 关闭弹窗**：
+/// 调用方普遍把 `isPresented` 绑定成「optional != nil」，其 setter 在置 false 时会把
+/// 待处理目标（如 `pendingDeleteMessage`）清空；若先关闭，`onConfirm` 只能读到 nil，
+/// 于是表现为「点了删除毫无反应」。
+enum KnockConfirmSequence {
+    static func run(confirmed: Bool, onConfirm: () -> Void, close: () -> Void) {
+        if confirmed { onConfirm() }
+        close()
     }
 }

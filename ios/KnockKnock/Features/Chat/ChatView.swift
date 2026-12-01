@@ -29,6 +29,8 @@ struct ChatView: View {
     static var imagePreviewDidRun = false
     /// 确认弹窗截图钩子的一次性闸门。
     static var confirmDialogDidRun = false
+    /// 删除自检钩子的一次性闸门。
+    static var deleteSelftestDidRun = false
     @StateObject private var model: ChatViewModel
     @EnvironmentObject private var router: AppRouter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -76,6 +78,8 @@ struct ChatView: View {
         }
         .task {
             await model.load()
+            // 0.4.5 删除链路自检（仅启动参数）：断言确认弹窗执行顺序 + 走真实删除路径
+            await runChatDeleteSelftestIfNeeded()
             // v0.4.0 端到端验证钩子（仅启动参数）：自动发送指定文本，等待照片生成并落日志
             // 用法：--photo-e2e-test "<用户消息>"；配合 --imagegen-setup 注入生图 Key。
             // **只跑一次**：ChatView.task 会在每次进入/切换会话时重跑，若不设一次性标志
@@ -233,8 +237,7 @@ struct ChatView: View {
             confirmTitle: "删除",
             isDestructive: true
         ) {
-            if let message = pendingDeleteMessage { model.deleteLocal(message) }
-            pendingDeleteMessage = nil
+            confirmPendingDelete()
         }
         // T42 图片全屏查看
         .fullScreenCover(item: $model.fullscreenImage) { message in
@@ -812,6 +815,62 @@ struct ChatView: View {
             )
         }
         return actions
+    }
+
+    /// 确认删除当前待删消息（弹窗回调；抽成方法便于自检复用）。
+    private func confirmPendingDelete() {
+        guard let message = pendingDeleteMessage else {
+            SelfTestLog.add("delete confirm: pendingDeleteMessage=nil（顺序缺陷会走到这里）")
+            return
+        }
+        pendingDeleteMessage = nil
+        SelfTestLog.add("delete confirm execute messageId=\(message.id) side=\(message.side) type=\(message.type)")
+        model.deleteLocal(message)
+    }
+
+    /// 自检：`--chat-delete-selftest`
+    /// 1) 断言 KnockConfirmSequence 的执行顺序（回调先于关闭，回调里还能读到目标）；
+    /// 2) 走真实「设置待删 → 确认删除」路径，检查 DB 行确实消失。
+    private func runChatDeleteSelftestIfNeeded() async {
+        guard ProcessInfo.processInfo.arguments.contains("--chat-delete-selftest"),
+              ChatView.deleteSelftestDidRun == false else { return }
+        ChatView.deleteSelftestDidRun = true
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+
+        // 1) 顺序断言
+        var captured: String?
+        var pending: String? = "target"
+        KnockConfirmSequence.run(confirmed: true, onConfirm: { captured = pending }, close: { pending = nil })
+        let orderOK = (captured == "target")
+        SelfTestLog.add("delete selftest orderOK=\(orderOK) captured=\(captured ?? "nil")")
+
+        // 2) 真实删除（入站 AI 消息）：在本页 VM 内真发一条消息，等回复落库后删它
+        if !model.messages.contains(where: { $0.side != .outgoing && $0.id > 0 }) {
+            model.draft = "自检：验证删除链路"
+            model.send()
+            for _ in 0..<120 where !model.messages.contains(where: { $0.side != .outgoing && $0.id > 0 }) {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+            }
+        }
+        guard let target = model.messages.last(where: { $0.side != .outgoing && $0.id > 0 }) else {
+            SelfTestLog.add("delete selftest SKIP: 没有可删的入站消息（等待超时）")
+            return
+        }
+        pendingDeleteMessage = target
+        confirmPendingDelete()
+        var gone = false
+        for _ in 0..<30 {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            if case .success(let page) = await AppGraphClient.shared.loadMessagePage(
+                sessionId: model.sessionIdForAutomation, beforeId: 0, limit: 50
+            ), !page.items.contains(where: { $0.id == target.id }) {
+                gone = true
+                break
+            }
+        }
+        SelfTestLog.add(
+            "delete selftest RESULT PASS=\(orderOK && gone) messageId=\(target.id) gone=\(gone)"
+        )
     }
 
     // MARK: - 自绘菜单截图钩子（仅 --knock-menu-demo）
