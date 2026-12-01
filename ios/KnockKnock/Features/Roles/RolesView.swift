@@ -68,7 +68,11 @@ struct RolesView: View {
     /// T43 群聊分区（真实 chat_sessions：operatorId LIKE 'group_%'）
     @State private var groups: [GroupItem] = []
     /// 0.4.3 R4：临时群聊（真实 chat_sessions：`tmpgroup_%`，与既有群列表完全隔离）
-    @State private var tempGroups: [TempGroupItem] = []
+        @State private var tempGroups: [TempGroupItem] = []
+    /// 0.4.3：长按临时群卡片 →「删除临时群」的待确认目标
+    @State private var pendingTempGroupDelete: TempGroupItem?
+    /// 长按删除截图钩子的一次性闸门
+    static var quickDeleteDemoDidRun = false
     @State private var showNewGroup = false
     /// 0.4.3 R4：「新建临时群聊」表单（用户自行勾选成员；创建后直接进群）
     @State private var showTempGroupCreate = false
@@ -226,7 +230,45 @@ struct RolesView: View {
                 Task { await reloadGroups() }
             }
         }
+        // 截图钩子（仅启动参数）：`--tempgroup-quick-delete-demo` 打开「删除临时群聊？」确认弹窗并停留
+        .task {
+            guard ProcessInfo.processInfo.arguments.contains("--tempgroup-quick-delete-demo") else { return }
+            guard RolesView.quickDeleteDemoDidRun == false else { return }
+            RolesView.quickDeleteDemoDidRun = true
+            for _ in 0..<40 where tempGroups.isEmpty {
+                try? await Task.sleep(nanoseconds: 300_000_000)
+            }
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            if let first = tempGroups.first {
+                pendingTempGroupDelete = first
+                SelfTestLog.add("roles quickDelete demo id=\(first.sessionId) name=\(first.name)")
+            }
+        }
         // 0.4.3 R4：「新建临时群聊」→ 创建临时群 → 直接进群
+        // 长按删除临时群：自绘确认 → 删除（只清会话与消息，记忆保留）→ 刷新列表
+        .knockConfirmDialog(
+            isPresented: Binding(
+                get: { pendingTempGroupDelete != nil },
+                set: { if !$0 { pendingTempGroupDelete = nil } }
+            ),
+            title: "删除临时群聊？",
+            message: "「\(pendingTempGroupDelete?.name ?? "")」的聊天记录会从本机删除，记忆与印象会保留。此操作不可恢复。",
+            confirmTitle: "删除",
+            isDestructive: true
+        ) {
+            guard let target = pendingTempGroupDelete else { return }
+            pendingTempGroupDelete = nil
+            Task { @MainActor in
+                let error = await environment.bridge.deleteTempGroup(sessionId: target.sessionId)
+                if let error {
+                    SelfTestLog.add("roles deleteTempGroup FAILED id=\(target.sessionId) error=\(error)")
+                    errorText = error
+                } else {
+                    SelfTestLog.add("roles deleteTempGroup ok id=\(target.sessionId) name=\(target.name)")
+                    await reloadTempGroups()
+                }
+            }
+        }
         .sheet(isPresented: $showTempGroupCreate) {
             TempGroupCreateView { sessionId in
                 router.openGroupChat(sessionId: sessionId)
@@ -470,6 +512,18 @@ struct RolesView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("临时群聊 \(item.name)，\(item.memberCount) 位成员")
         .accessibilityHint("打开临时群聊")
+        // 0.4.3：长按临时群 → 快捷「删除临时群」（场景结束后一次性清理，不必先进群）
+        .knockContextMenu(
+            title: item.name,
+            actions: [
+                KnockMenuAction("打开", systemImage: "bubble.left.and.bubble.right") {
+                    router.contactsPath.append(Route.groupChat(sessionId: item.sessionId))
+                },
+                KnockMenuAction("删除临时群", systemImage: "trash", role: .destructive) {
+                    pendingTempGroupDelete = item
+                },
+            ]
+        )
     }
 
     // MARK: - 角色列表 / 状态
