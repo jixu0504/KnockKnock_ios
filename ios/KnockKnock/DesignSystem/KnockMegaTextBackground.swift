@@ -17,11 +17,17 @@
 //
 
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 struct KnockMegaTextBackground: View {
     /// 字块文案（默认按参考图使用 ZENLESS ZONE ZERO）。
     var phrase: String = "ZENLESS ZONE ZERO"
+    /// 字块整体不透明度倍率（默认 1）。桌面端窗口小、面板压在上面，需要更强的字块才看得出背景层。
+    var opacityScale: Double = 1
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -80,9 +86,12 @@ struct KnockMegaTextBackground: View {
                     ForEach(Array(Self.layers(fittingHeight: h).enumerated()), id: \.offset) { index, layer in
                         band(
                             fontSize: layer.fontSize,
-                            opacity: (isDark ? Self.darkOpacity : Self.lightOpacity) * layer.opacityScale,
+                            opacity: (isDark ? Self.darkOpacity : Self.lightOpacity)
+                                * layer.opacityScale
+                                * opacityScale,
                             duration: layer.duration,
-                            y: layer.centerY
+                            y: layer.centerY,
+                            centerX: proxy.size.width / 2
                         )
                     }
                 }
@@ -93,7 +102,13 @@ struct KnockMegaTextBackground: View {
         .accessibilityHidden(true)
     }
 
-    private func band(fontSize: CGFloat, opacity: Double, duration: Double, y: CGFloat) -> some View {
+    private func band(
+        fontSize: CGFloat,
+        opacity: Double,
+        duration: Double,
+        y: CGFloat,
+        centerX: CGFloat
+    ) -> some View {
         MegaDrawnRow(
             phrase: phrase,
             fontSize: fontSize,
@@ -104,7 +119,9 @@ struct KnockMegaTextBackground: View {
         // 斜向：整行沿 -17° 排列；宽度给足，避免旋转后左右露白
         .rotationEffect(.degrees(-17))
         .frame(height: fontSize * 1.35)
-        .position(x: UIScreen.main.bounds.width / 2, y: y)
+        // 居中基准用**自身容器宽度**（旧实现取 UIScreen.main.bounds.width，
+        // 在非全屏的宿主里会把字块整体推偏，Mac 分栏窗口尤其明显）
+        .position(x: centerX, y: y)
     }
 }
 

@@ -22,7 +22,11 @@
 //
 
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 // MARK: - 敲敲头像样式（黑底 + 1.5pt 蓝圈 + 白色 heavy 首字）
 

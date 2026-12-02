@@ -1,9 +1,12 @@
 import SwiftUI
+
+#if os(iOS)
 import UIKit
+#endif
 
 /// 全面屏「左侧边缘右划返回」适配（0.4.2）。
 ///
-/// 本工程所有页面都用 `.toolbar(.hidden, for: .navigationBar)` 隐藏系统导航栏并自绘 `KnockHeader`；
+/// 本工程所有页面都用 `.knockHideToolbar()` 隐藏系统导航栏并自绘 `KnockHeader`；
 /// SwiftUI 在导航栏隐藏时会把 `interactivePopGestureRecognizer` 关掉，导致边缘右划失效。
 /// 这里挂一个零尺寸的 UIKit 视图，拿到所在的 `UINavigationController` 后：
 /// 1. 重新启用 `interactivePopGestureRecognizer`；
@@ -11,6 +14,13 @@ import UIKit
 /// 3. 保留系统手势的视觉与物理特性（跟手、可取消），不自造 SwiftUI DragGesture。
 ///
 /// 用法：挂在 `NavigationStack` 的根内容上（见 `TabRootStack`），`background` 方式不参与布局。
+#if os(macOS)
+/// macOS：没有 `UINavigationController` 的边缘返回手势，整个探针退化为空 View
+/// （返回改用 ⌘[，见 `KnockKnockMac/MacCommands.swift`）。
+struct KnockSwipeBackEnabler: View {
+    var body: some View { Color.clear.frame(width: 0, height: 0) }
+}
+#else
 struct KnockSwipeBackEnabler: UIViewControllerRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -88,9 +98,10 @@ struct KnockSwipeBackEnabler: UIViewControllerRepresentable {
         }
     }
 }
+#endif
 
 extension View {
-    /// 启用「左侧边缘右划返回」（导航栏隐藏时系统会禁用，这里恢复）。
+    /// 启用「左侧边缘右划返回」（导航栏隐藏时系统会禁用，这里恢复）——仅 iOS。
     func knockSwipeBackEnabled() -> some View {
         background(KnockSwipeBackEnabler().frame(width: 0, height: 0).allowsHitTesting(false))
     }

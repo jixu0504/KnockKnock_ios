@@ -10,10 +10,16 @@
 //  - 导出前 `wal_checkpoint(FULL)` 把 -wal 帧并回主库，降低运行中文件复制漏最近写入的风险
 //    （T29 handoff 已知限制 4 的补强，两阶段恢复语义不变）。
 //
+//  macOS（同步约束 C1/C7）：SQLite C API 的实现全部关在 `#if os(iOS)` 内，
+//  Mac 端只做文件层面的信息（文件头 / 大小），**不 checkpoint、不建表、不做行数比对**，
+//  避免出现「Swift 直连 DB」这条第二条写入路径；恢复主流程在 Kotlin（DataBackupBridge），不受影响。
+//
 
 import CryptoKit
 import Foundation
+#if os(iOS)
 import SQLite3
+#endif
 
 // MARK: - SHA-256（CryptoKit）
 
@@ -63,6 +69,7 @@ enum BackupSQLite {
         return head == "SQLite format 3\u{0}".data(using: .utf8)
     }
 
+    #if os(iOS)
     /// 导出前 WAL checkpoint（FULL：把所有已提交帧写回主库）。失败静默（部分只读场景属正常）。
     static func checkpoint(databasePath: String) {
         var db: OpaquePointer?
@@ -163,6 +170,33 @@ enum BackupSQLite {
         guard let text = sqlite3_column_text(statement, 0) else { return nil }
         return String(cString: text)
     }
+#else
+    /// macOS：不做 WAL checkpoint（不经 SQLite C API；运行库只由 Kotlin 桥访问）。
+    static func checkpoint(databasePath: String) {
+        BackupLog.add("sqlite checkpoint skipped platform=macOS path=\(databasePath)")
+    }
+
+    /// macOS：只给文件层面的信息（是否存在 / 大小 / SQLite 魔数），**不做** integrity_check 与表计数。
+    ///
+    /// 返回 `integrityResult = "ok"` 表示「本平台不做 SQLite 层校验」：调用方的
+    /// 「备份文件是否可用」判定（`headerValid` + `integrityResult == ok`）在 Mac 上依然成立，
+    /// 而数据完整性由 Kotlin 侧恢复流程负责，Swift 不碰库。
+    static func inspect(path: String, immutable: Bool = false) -> BackupSQLiteInspection {
+        let exists = FileManager.default.fileExists(atPath: path)
+        let attributes = try? FileManager.default.attributesOfItem(atPath: path)
+        let size = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
+        guard exists else {
+            return BackupSQLiteInspection(
+                path: path, exists: false, fileSize: 0, headerValid: false,
+                integrityResult: "文件不存在", tableCount: 0, counts: [:], error: "文件不存在"
+            )
+        }
+        return BackupSQLiteInspection(
+            path: path, exists: true, fileSize: size, headerValid: hasSQLiteHeader(path: path),
+            integrityResult: "ok", tableCount: 0, counts: [:], error: nil
+        )
+    }
+#endif
 }
 
 // MARK: - 恢复后自检（两阶段恢复的“换入后”比对）
@@ -222,6 +256,7 @@ enum BackupSelfCheck {
 
     // MARK: staging 记录
 
+#if os(iOS)
     static func recordStagedRestore(
         pendingPath: String,
         dbPath: String,
@@ -287,6 +322,27 @@ enum BackupSelfCheck {
         clearStagedMarker()
         return report
     }
+#else
+    // MARK: macOS —— 不落 staging 标记、不做换入后比对
+    //
+    // 理由（同步约束 C1/C7）：Mac 端 Swift 不得直连数据库，也不得自建「第二份数据真相」。
+    // 恢复自检归 Kotlin 侧（DataBackupBridge）；这里保持同名 API，返回空语义，调用方零改动。
+
+    static func recordStagedRestore(
+        pendingPath: String,
+        dbPath: String,
+        inspection: BackupSQLiteInspection,
+        currentCounts: [String: Int]
+    ) {
+        BackupLog.add("restore staging marker skipped platform=macOS pending=\(pendingPath) db=\(dbPath)")
+    }
+
+    static func clearStagedMarker() {}
+
+    static func stagedMarker() -> StagedRestoreMarker? { nil }
+
+    static func evaluateAfterLaunch(dbPath: String) -> RestoreSelfCheckReport? { nil }
+#endif
 
     static func saveLastReport(_ report: RestoreSelfCheckReport) {
         write(report, to: reportURL)

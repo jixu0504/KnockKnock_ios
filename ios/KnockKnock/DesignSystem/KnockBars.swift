@@ -117,12 +117,14 @@ struct KnockSearchBar: View {
 
 /// 胶囊分段栏：整条胶囊容器 + 选中黄胶囊（内缩 4pt）+ 浅蓝外圈 + 黑字。
 /// - `height == 44` → 一级（Tab 替代）；`height == 36` → 二级筛选（更小字号/图标）；
-/// - `showsIcons` 控制是否渲染 SF Symbol（单色 heavy）。
+/// - `showsIcons` 控制是否渲染 SF Symbol（单色 heavy）；
+/// - `showsTitles == false` → 纯图标分段（Mac 左栏「单人 / 双人」），`title` 只作无障碍标签。
 struct KnockSegmentedBar<Value: Hashable>: View {
     let items: [KnockSegmentItem<Value>]
     @Binding var selection: Value
     var height: CGFloat
     var showsIcons: Bool
+    var showsTitles: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
@@ -131,12 +133,14 @@ struct KnockSegmentedBar<Value: Hashable>: View {
         items: [KnockSegmentItem<Value>],
         selection: Binding<Value>,
         height: CGFloat = KnockTokens.segmentedHeight,
-        showsIcons: Bool = true
+        showsIcons: Bool = true,
+        showsTitles: Bool = true
     ) {
         self.items = items
         self._selection = selection
         self.height = height
         self.showsIcons = showsIcons
+        self.showsTitles = showsTitles
     }
 
     /// 36pt（二级）用小字号，44pt（一级）用 Tab 字号。
@@ -192,16 +196,18 @@ struct KnockSegmentedBar<Value: Hashable>: View {
         HStack(spacing: isSmall ? 4 : 6) {
             if showsIcons, let systemImage = item.systemImage {
                 Image(systemName: systemImage)
-                    .font(.system(size: isSmall ? 12 : 14, weight: .heavy))
+                    .font(.system(size: showsTitles ? (isSmall ? 12 : 14) : (isSmall ? 13 : 16), weight: .heavy))
                     .foregroundStyle(isSelected ? KnockTokens.onElectric : KnockTokens.textPrimary)
             }
-            KnockText(
-                item.title,
-                role: isSmall ? .captionStrong : .tabLabel,
-                color: isSelected ? KnockTokens.onElectric : KnockTokens.textPrimary,
-                lineLimit: 1,
-                minimumScaleFactor: 0.85
-            )
+            if showsTitles {
+                KnockText(
+                    item.title,
+                    role: isSmall ? .captionStrong : .tabLabel,
+                    color: isSelected ? KnockTokens.onElectric : KnockTokens.textPrimary,
+                    lineLimit: 1,
+                    minimumScaleFactor: 0.85
+                )
+            }
         }
         // 选中胶囊「等分槽位」：长度随槽位撑满（与一级 TabBar 完全一致），不再随内容自然宽
         .padding(.horizontal, isSmall ? 4 : 6)

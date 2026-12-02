@@ -10,15 +10,23 @@
 //  - expirationHandler 取消当前结算协程（层不中断已 running 执行体：与 Android cancel 语义一致）。
 //
 
-import BackgroundTasks
 import Foundation
 
+#if os(iOS)
+import BackgroundTasks
+#endif
+
+// macOS：`BGTaskScheduler` 不存在（AppKit 没有后台刷新通道），`register()` / `schedule()`
+// 只记一行日志后返回；前台 tick 与启动/回前台 catch-up 走同一条路径，A7 语义不变。
 enum A7BackgroundRefresh {
     /// Info.plist `BGTaskSchedulerPermittedIdentifiers` 必须包含该标识符。
     static let taskIdentifier = "com.xsbcjx.knockknock.a7.refresh"
 
     /// App 启动时调用（必须在 `applicationDidFinishLaunching` 前/早期注册）。
     static func register() {
+        #if os(macOS)
+        NSLog("[KnockKnock][A7][BG] register skipped（macOS 无 BGTaskScheduler，降级前台补算）id=%@", taskIdentifier)
+        #else
         let registered = BGTaskScheduler.shared.register(
             forTaskWithIdentifier: taskIdentifier,
             using: nil
@@ -26,10 +34,14 @@ enum A7BackgroundRefresh {
             handle(task: task)
         }
         NSLog("[KnockKnock][A7][BG] register id=%@ ok=%d", taskIdentifier, registered ? 1 : 0)
+        #endif
     }
 
     /// 请求下一次后台刷新（机会型；失败只记日志，不影响前台补算）。
     static func schedule() {
+        #if os(macOS)
+        // macOS 没有后台任务调度：不提交（否则每次调用都刷失败日志），由前台 tick 兜底。
+        #else
         let request = BGAppRefreshTaskRequest(identifier: taskIdentifier)
         request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
         do {
@@ -38,8 +50,10 @@ enum A7BackgroundRefresh {
         } catch {
             NSLog("[KnockKnock][A7][BG] submit failed（降级前台补算）err=%@", error.localizedDescription)
         }
+        #endif
     }
 
+    #if os(iOS)
     private static func handle(task: BGTask) {
         guard let refresh = task as? BGAppRefreshTask else {
             task.setTaskCompleted(success: false)
@@ -58,4 +72,5 @@ enum A7BackgroundRefresh {
             work.cancel()
         }
     }
+    #endif
 }

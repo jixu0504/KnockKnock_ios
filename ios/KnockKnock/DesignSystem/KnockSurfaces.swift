@@ -125,10 +125,13 @@ struct KnockRowTrailingText: View {
 
 /// 敲敲胶囊列表行：底 `#171717` + 1.5pt 次描边 + 极淡棋盘格 + 左 44pt 图标/头像。
 /// 高度 64–72pt（默认 68）；有 `action` 时渲染为 Button。
+/// `isSelected == true` → 电光黄底 + 浅蓝外圈 + 黑字（Mac 左栏「当前会话」）。
 struct KnockListRow<Leading: View, Trailing: View>: View {
     private let title: String
     private let subtitle: String?
     private let height: CGFloat
+    private let isSelected: Bool
+    private let lineLimit: Int
     private let action: (() -> Void)?
     private let leading: () -> Leading
     private let trailing: () -> Trailing
@@ -139,6 +142,8 @@ struct KnockListRow<Leading: View, Trailing: View>: View {
         title: String,
         subtitle: String? = nil,
         height: CGFloat = KnockTokens.rowHeight,
+        isSelected: Bool = false,
+        lineLimit: Int = 2,
         action: (() -> Void)? = nil,
         @ViewBuilder leading: @escaping () -> Leading,
         @ViewBuilder trailing: @escaping () -> Trailing
@@ -146,13 +151,28 @@ struct KnockListRow<Leading: View, Trailing: View>: View {
         self.title = title
         self.subtitle = subtitle
         self.height = height
+        self.isSelected = isSelected
+        self.lineLimit = lineLimit
         self.action = action
         self.leading = leading
         self.trailing = trailing
     }
 
     private var strokeColor: Color {
-        colorSchemeContrast == .increased ? KnockTokens.strokeContrast : KnockTokens.strokeSecondary
+        if isSelected { return KnockTokens.electricRing }
+        return colorSchemeContrast == .increased ? KnockTokens.strokeContrast : KnockTokens.strokeSecondary
+    }
+
+    private var fillColor: Color {
+        isSelected ? KnockTokens.electric : KnockTokens.row
+    }
+
+    private var titleColor: Color {
+        isSelected ? KnockTokens.onElectric : KnockTokens.textPrimary
+    }
+
+    private var subtitleColor: Color {
+        isSelected ? KnockTokens.onElectric : KnockTokens.textSecondary
     }
 
     var body: some View {
@@ -170,9 +190,9 @@ struct KnockListRow<Leading: View, Trailing: View>: View {
         HStack(spacing: KnockTokens.spacingM) {
             leading()
             VStack(alignment: .leading, spacing: KnockTokens.spacingXXS) {
-                KnockText(title, role: .rowTitle, lineLimit: 2)
+                KnockText(title, role: .rowTitle, color: titleColor, lineLimit: lineLimit)
                 if let subtitle, !subtitle.isEmpty {
-                    KnockText(subtitle, role: .caption, color: KnockTokens.textSecondary, lineLimit: 2)
+                    KnockText(subtitle, role: .caption, color: subtitleColor, lineLimit: lineLimit)
                 }
             }
             Spacer(minLength: KnockTokens.spacingS)
@@ -184,8 +204,9 @@ struct KnockListRow<Leading: View, Trailing: View>: View {
         .frame(minHeight: height)
         .background {
             Capsule(style: .continuous)
-                .fill(KnockTokens.row)
-                .overlay(KnockCheckerOverlay())
+                .fill(fillColor)
+                // 黄底不叠棋盘格（白墨会脏化纯黄），深灰行才叠
+                .overlay(KnockCheckerOverlay().opacity(isSelected ? 0 : 1))
                 .clipShape(Capsule(style: .continuous))
         }
         .overlay {

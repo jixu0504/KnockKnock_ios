@@ -23,7 +23,11 @@
 //
 
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 // MARK: - 纹理种类
 
@@ -242,6 +246,8 @@ struct KnockCamoBackground: View {
     /// 主界面（聊天列表 / 联系人 / 功能 / 设置及二级页）默认开启；
     /// **聊天会话页显式关闭**（保持原有观感）。
     var megaText: Bool = true
+    /// 大字块不透明度倍率（默认 1；桌面分栏窗口传更大值让背景层看得出来）。
+    var megaTextOpacity: Double = 1
 
     var body: some View {
         ZStack {
@@ -251,7 +257,7 @@ struct KnockCamoBackground: View {
             // 迷彩纹理在下，大字块在上（否则被纹理盖住）
             KnockTexture(kind: .camo, intensity: intensity * 0.7)
             if megaText {
-                KnockMegaTextBackground()
+                KnockMegaTextBackground(opacityScale: megaTextOpacity)
                     .opacity(intensity)
             }
         }

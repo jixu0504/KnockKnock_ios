@@ -26,7 +26,13 @@
 //
 
 import SwiftUI
+import CoreText
+
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 // MARK: - 字体层级
 
@@ -430,12 +436,44 @@ enum KnockFonts {
     }
 
     /// 指定字号的「仿粗」字体（供 SwiftUI `Font(_ uiFont:)` 使用）。
+    ///
+    /// iOS：`UIFontDescriptor` 加 weight trait（0.35 ≈ 半个像素级加权）；
+    /// macOS：`NSFontDescriptor` 用 `traits` 字典里的 `.weight`，语义一致。
     static func emboldened(size: CGFloat) -> UIFont {
         guard let base = UIFont(name: inpinHongMeng, size: size) else {
             return .systemFont(ofSize: size, weight: .medium)
         }
+        #if os(macOS)
+        let descriptor = base.fontDescriptor.addingAttributes([
+            .traits: [NSFontDescriptor.TraitKey.weight: fauxBoldWeight]
+        ])
+        return NSFont(descriptor: descriptor, size: size) ?? base
+        #else
         let traits: [UIFontDescriptor.TraitKey: Any] = [.weight: fauxBoldWeight]
         let descriptor = base.fontDescriptor.addingAttributes([.traits: traits])
         return UIFont(descriptor: descriptor, size: size)
+        #endif
+    }
+
+    /// 注册随包的字体文件（`Resources/Fonts/`）。
+    ///
+    /// iOS：`Info.plist → UIAppFonts` 已登记，系统启动时自动注册，这里只做一次兜底
+    /// `CTFontManagerRegisterFontsForURL`；macOS：`Info-macOS.plist → ATSApplicationFontsPath = Fonts`，
+    /// 同样由系统在启动时按路径注册，缺失时才在这里补注册。
+    static func registerBundledFonts() {
+        #if os(macOS)
+        guard !isAvailable(inpinHongMeng) else { return }
+        // macOS target 的资源同步组会把 Resources/Fonts 下的文件拍平到 Contents/Resources 根，
+        // 既没有 Fonts 子目录、ATSApplicationFontsPath 也随之失效 —— 先按 Fonts 找，找不到退回根目录。
+        var candidates = Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: "Fonts") ?? []
+        candidates += Bundle.main.urls(forResourcesWithExtension: "otf", subdirectory: "Fonts") ?? []
+        if candidates.isEmpty {
+            candidates = Bundle.main.urls(forResourcesWithExtension: "ttf", subdirectory: nil) ?? []
+            candidates += Bundle.main.urls(forResourcesWithExtension: "otf", subdirectory: nil) ?? []
+        }
+        for url in candidates {
+            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        }
+        #endif
     }
 }

@@ -16,7 +16,11 @@
 //
 
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 enum GlassTokens {
     // MARK: - 品牌强调（旧名 → 电光黄；黄 = App 交互语言）
@@ -119,10 +123,17 @@ extension Color {
         lightAlpha: Double = 1.0,
         darkAlpha: Double = 1.0
     ) -> Color {
-        Color(uiColor: UIColor { trait in
+        #if os(macOS)
+        return Color(uiColor: UIColor.knockDynamic { traits in
+            let isDark = traits.isDark
+            return UIColor(hexValue: isDark ? dark : light, alpha: isDark ? darkAlpha : lightAlpha)
+        })
+        #else
+        return Color(uiColor: UIColor { trait in
             let isDark = trait.userInterfaceStyle == .dark
             return UIColor(hexValue: isDark ? dark : light, alpha: isDark ? darkAlpha : lightAlpha)
         })
+        #endif
     }
 }
 

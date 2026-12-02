@@ -34,7 +34,11 @@
 //
 
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 // MARK: - 菜单动作模型
 
@@ -332,11 +336,14 @@ private struct KnockContextMenuModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // 菜单打开期间锁定最近滚动视图（长按判定前不锁，避免列表发黏）
+            // 菜单打开期间锁定最近滚动视图（长按判定前不锁，避免列表发黏）。
+            // macOS 没有 `UIScrollView` 祖先探针，滚动锁退化（面板本身照常用）。
             .background {
+                #if os(iOS)
                 KnockScrollLockView(locked: isMenuPresented)
                     .frame(width: 0, height: 0)
                     .accessibilityHidden(true)
+                #endif
             }
             // 高优先级长按：不劫持快速点击；拖动 > 22pt 时长按失败，滚动照常
             .highPriorityGesture(
@@ -347,9 +354,8 @@ private struct KnockContextMenuModifier: ViewModifier {
     }
 
     private func presentMenu() {
-        let generator = UIImpactFeedbackGenerator(style: .light)
-        generator.prepare()
-        generator.impactOccurred()
+        // 触觉反馈：iOS 走 `UIImpactFeedbackGenerator(.light)`，macOS 由 `PlatformHaptics` 空实现。
+        PlatformHaptics.impact(.light)
 
         let presentation = KnockMenuPresentation(
             title: title,
@@ -383,6 +389,7 @@ private struct KnockAccessibilityMenuActions: ViewModifier {
 
 // MARK: - 滚动锁定探针（行内无法改祖先 ScrollView，用零尺寸 UIView 向上找最近滚动视图）
 
+#if os(iOS)
 private struct KnockScrollLockView: UIViewRepresentable {
     var locked: Bool
 
@@ -434,6 +441,7 @@ final class KnockScrollLockUIView: UIView {
         return nil
     }
 }
+#endif
 
 // MARK: - 菜单宿主（App 根部挂一次，浮在全部内容之上）
 

@@ -44,6 +44,11 @@ final class AppEnvironment: ObservableObject {
                     : "播种失败：\(result.error ?? "未知错误")"
                 sessionCount = result.count
                 SelfTestLog.add("bootstrap sessions=\(result.count) error=\(result.error ?? "-")")
+                // 播种发生在列表首次加载之后（两者都是启动时的并发 .task）：
+                // 不同步刷新，首启会停在空列表，必须重启才见会话。
+                if result.error == nil, result.count > 0 {
+                    NotificationCenter.default.post(name: .chatDataDidChangeExternally, object: nil)
+                }
             } else {
                 seedMessage = "已就绪：\(items.count) 个会话"
             }

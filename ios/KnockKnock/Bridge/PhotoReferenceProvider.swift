@@ -20,7 +20,11 @@
 //
 
 import Foundation
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 import Shared
 
 enum PhotoReferenceProvider {
@@ -130,7 +134,11 @@ enum PhotoReferenceProvider {
         let scaled = renderer.image { _ in
             image.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
         }
+        #if os(macOS)
+        return scaled.knockPNGData
+        #else
         return scaled.pngData()
+        #endif
     }
 
     private static func bundledPath(name: String, ext: String, subdirectory: String) -> String? {
