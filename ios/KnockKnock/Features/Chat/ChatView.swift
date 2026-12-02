@@ -73,12 +73,22 @@ struct ChatView: View {
                 timeline
                 composerStack
             }
-            .background(KnockTokens.chatPanel)
+            // Mac 分栏里右栏已是一块独立面板：再铺一层 chatPanel（纯黑）会在面板上
+            // 切出一个色差明显的黑框，消息与输入栏会与左栏底色脱节，故分栏时留透明。
+            .background(embeddedInSplit ? Color.clear : KnockTokens.chatPanel)
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
             .padding(.horizontal, embeddedInSplit ? 0 : KnockTokens.screenPadding)
             .padding(.bottom, 4)
         }
-        .background(chatBackground)
+        .background {
+            // 分栏时右栏容器（MacChatPane）已提供背景与纹理，聊天页不再叠自己的一层，
+            // 否则迷彩 + chatPanel 两层叠在面板上会形成一块明显更黑的内嵌框。
+            if embeddedInSplit {
+                Color.clear
+            } else {
+                chatBackground
+            }
+        }
         // 计划书 2.3 / 7.1-9：隐藏系统导航栏与 TabBar，顶栏自绘
         .knockHideToolbar()
         .knockHideTabBar()
@@ -208,6 +218,7 @@ struct ChatView: View {
             model.send(notification.object as? String)
         }
 
+        #if os(iOS)
         .sheet(isPresented: $isEmojiPickerPresented) {
             EmojiPickerSheet { emoji in
                 isEmojiPickerPresented = false
@@ -216,6 +227,7 @@ struct ChatView: View {
                 isEmojiPickerPresented = false
             }
         }
+        #endif
         // T42 图片附件：PhotosPicker → Data → 缩放 → shared 媒体入库 → 引擎 sendImageMessage
         .photosPicker(
             isPresented: $isPhotoPickerPresented,
@@ -463,6 +475,20 @@ struct ChatView: View {
             if let quoted = model.quotedMessage {
                 quoteBar(for: quoted)
             }
+            #if os(macOS)
+            // 桌面端不弹独立窗口：表情面板从输入栏正上方展开，随聊天区一起留在原窗口内。
+            if isEmojiPickerPresented {
+                EmojiPickerPanel { emoji in
+                    isEmojiPickerPresented = false
+                    model.sendEmoji(emoji)
+                } onClose: {
+                    isEmojiPickerPresented = false
+                }
+                .padding(.horizontal, KnockTokens.spacingM)
+                .padding(.bottom, KnockTokens.spacingS)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+            #endif
             GlassInputBar(
                 text: $model.draft,
                 isStreaming: model.isStreaming,
@@ -470,9 +496,11 @@ struct ChatView: View {
                 onSend: { model.send() },
                 onCancel: { model.cancel() },
                 onAddAttachment: { isPhotoPickerPresented = true },
-                onOpenEmoji: model.mode.lowercased() == "online" ? { isEmojiPickerPresented = true } : nil
+                onOpenEmoji: model.mode.lowercased() == "online" ? { isEmojiPickerPresented = true } : nil,
+                showsBackdrop: !embeddedInSplit
             )
         }
+        .animation(.easeOut(duration: 0.18), value: isEmojiPickerPresented)
     }
 
     /// 错误条：实色面板 + 1.5pt 描边 + 危险红图标（无毛玻璃）。
@@ -603,7 +631,11 @@ struct ChatView: View {
             // 计划书 7.1-9 / 第五章：iOS 26+ 关闭系统滚动边缘玻璃效果
             .knockScrollEdgeEffectHidden()
             // Mac 分栏：消息滚到顶栏下方时渐隐（macOS 26+ 走系统软边缘，低版本自绘遮罩）
-            .knockTopScrollFade(enabled: showsTopScrollFade, tint: KnockTokens.chatPanel)
+            // 分栏时聊天页不再铺 chatPanel，渐隐色必须跟随右栏面板底，否则会留一条色差横带
+            .knockTopScrollFade(
+                enabled: showsTopScrollFade,
+                tint: embeddedInSplit ? KnockTokens.panel : KnockTokens.chatPanel
+            )
             // 只在「末尾新增」时滚到底（发送/首屏），前插更早消息时不打断阅读位置；
             // T59：以最后一个显示项 id/文本为准（一条消息展开多段后仍能跟随打字机滚动）。
             .onChange(of: model.displayItems.last?.id) { _, _ in

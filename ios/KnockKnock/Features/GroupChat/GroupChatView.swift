@@ -60,15 +60,23 @@ struct GroupChatView: View {
                     isStreaming: model.isStreaming,
                     placeholder: "在群里说点什么…",
                     onSend: { model.send() },
-                    onCancel: { model.cancel() }
+                    onCancel: { model.cancel() },
+                    showsBackdrop: !embeddedInSplit
                 )
             }
-            .background(KnockTokens.chatPanel)
+            // Mac 分栏里右栏已是独立面板，再叠 chatPanel 会切出色差明显的黑框
+            .background(embeddedInSplit ? Color.clear : KnockTokens.chatPanel)
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
             .padding(.horizontal, embeddedInSplit ? 0 : KnockTokens.screenPadding)
             .padding(.bottom, 4)
         }
-        .background(GlassTokens.chatBackground)
+        .background {
+            if embeddedInSplit {
+                Color.clear
+            } else {
+                GlassTokens.chatBackground
+            }
+        }
         // 计划书 2.3 / 7.1-9：隐藏系统导航栏与 TabBar
         .knockHideToolbar()
         .knockHideTabBar()
