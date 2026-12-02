@@ -753,6 +753,7 @@ final class ChatViewModel: ObservableObject {
                 SelfTestLog.add("chat ops \(name) ok")
                 // 同步接入点 3：本地写入（删除 / 撤回等）后触发（空实现，零副作用）
                 SyncTrigger.shared.onLocalWrite()
+                NotificationCenter.default.post(name: .knockSessionListNeedsRefresh, object: nil)
                 // 先按 messageId 精确落变更：不等下一次网络/分页刷新，气泡立即变（撤回/删除即时生效）。
                 if let mutation, !Self.isLegacyMergeSimulationEnabled {
                     await applyLocalMutation(mutation, operation: name)
@@ -981,6 +982,8 @@ final class ChatViewModel: ObservableObject {
                 statusLine = session.map { "\($0.modeText) · 私聊" } ?? "在线"
                 // 同步接入点 3：发送成功后触发（空实现，零副作用）
                 SyncTrigger.shared.onLocalWrite()
+                // 会话摘要/排序已变：通知侧栏刷新（Mac 两栏列表靠它更新最近消息顺序）
+                NotificationCenter.default.post(name: .knockSessionListNeedsRefresh, object: nil)
             } else {
                 let reason = result.error.isEmpty ? "本轮未生成可见回复" : result.error
                 message.text = "发送失败：\(reason)"
@@ -1227,6 +1230,8 @@ extension Notification.Name {
     /// 已打开的聊天页（ChatViewModel）与会话列表（ChatListView）监听后刷新；
     /// userInfo 见 [ChatExternalChangeKey]（可选，缺失时按「全局变更」刷新）。
     static let chatDataDidChangeExternally = Notification.Name("rhodeslink.chat.dataChangedExternally")
+    /// 会话列表需要刷新（最近消息 / 排序变化）。Mac 两栏左栏监听它重排角色。
+    static let knockSessionListNeedsRefresh = Notification.Name("rhodeslink.session.listNeedsRefresh")
 }
 
 enum ChatExternalChangeKey {

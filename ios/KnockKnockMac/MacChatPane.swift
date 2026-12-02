@@ -16,11 +16,12 @@ import SwiftUI
 
 struct MacChatPane: View {
     @ObservedObject var model: MacSidebarModel
+    @EnvironmentObject private var router: AppRouter
 
     var body: some View {
         VStack(spacing: 0) {
             // 群聊页自带顶栏（模式 / 成员 / ⋯ 操作都在里面），再画一条会重复标题
-            if !model.isGroupSelected {
+            if !model.isGroupSelected && !model.isSettingsSelected {
                 header
             }
             content
@@ -151,6 +152,16 @@ struct MacChatPane: View {
         case .group(let sessionId):
             GroupChatView(sessionId: sessionId, embeddedInSplit: true)
                 .id("group-\(sessionId)")
+
+        case .settings:
+            // 设置页在右栏内导航：绑定同一个 settingsPath，二级页才推得进来
+            NavigationStack(path: $router.settingsPath) {
+                SettingsView()
+                    .navigationDestination(for: Route.self) { route in
+                        RouteView(route: route)
+                    }
+            }
+            .id("settings-pane")
 
         case nil:
             emptyState

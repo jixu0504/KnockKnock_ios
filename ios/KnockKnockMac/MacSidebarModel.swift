@@ -42,6 +42,9 @@ enum MacSidebarSegment: String, CaseIterable, Hashable, Identifiable {
 enum MacPaneTarget: Hashable {
     case session(id: String)
     case group(id: String)
+    /// 设置页作为右栏目标呈现（不走 sheet：macOS 的 attached sheet 里
+    /// 导航与点击行为不稳，右栏内嵌与 iOS 的 Tab 内导航语义一致）。
+    case settings
 }
 
 // MARK: - 左栏数据源
@@ -80,6 +83,8 @@ final class MacSidebarModel: ObservableObject {
     private var pendingInfo: MacRoleInfo?
     /// 截图钩子：`--mac-empty` 强制空列表（验证空态视觉，不影响真实数据）。
     private let forcesEmptyList = ProcessInfo.processInfo.arguments.contains("--mac-empty")
+    /// 会话列表刷新监听（发送/删除后重排）。
+    private var refreshObserver: NSObjectProtocol?
 
     init(bridge: AppGraphClient = AppGraphClient.shared) {
         self.bridge = bridge
@@ -94,6 +99,20 @@ final class MacSidebarModel: ObservableObject {
         if let index = args.firstIndex(of: "--mac-info"), index + 1 < args.count,
            let info = MacRoleInfo(rawValue: args[index + 1].lowercased()) {
             pendingInfo = info
+        }
+
+        // 发送/删除后会话摘要与排序会变：监听聊天页的变更通知重排左栏。
+        // 去抖 0.4s，避免流式回复过程中每段都触发一次全量 reload。
+        refreshObserver = NotificationCenter.default.addObserver(
+            forName: .knockSessionListNeedsRefresh,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                await self.reload()
+            }
         }
     }
 
@@ -114,15 +133,22 @@ final class MacSidebarModel: ObservableObject {
         let entries = roles.map { role in
             PrivateChatEntry(role: role, session: bySessionId[role.sessionId])
         }
+        // 排序口径：**有消息的会话**按最近消息时间倒序排最前（这才是用户说的「最近有消息往上排」）；
+        // 空会话（建了没聊）次之；完全没会话的角色按名字垫底。
+        // 之前只比 lastTime，会让「刚点开过的空会话」顶掉真正有消息的会话。
+        func rank(_ entry: PrivateChatEntry) -> Int {
+            guard let session = entry.session else { return 2 }
+            let hasMessage = !session.lastMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || session.isPinned
+            return hasMessage ? 0 : 1
+        }
         return entries.sorted { lhs, rhs in
-            switch (lhs.session, rhs.session) {
-            case let (l?, r?):
-                if l.lastTime != r.lastTime { return l.lastTime > r.lastTime }
-                return lhs.role.name < rhs.role.name
-            case (.some, .none): return true
-            case (.none, .some): return false
-            case (.none, .none): return lhs.role.name < rhs.role.name
+            let l = rank(lhs), r = rank(rhs)
+            if l != r { return l < r }
+            if l == 0, let ls = lhs.session, let rs = rhs.session, ls.lastTime != rs.lastTime {
+                return ls.lastTime > rs.lastTime
             }
+            return lhs.role.name < rhs.role.name
         }
     }
 
@@ -226,6 +252,8 @@ final class MacSidebarModel: ObservableObject {
             return sessions.first { $0.id == id }?.title ?? ""
         case .group(let id):
             return groups.first { $0.sessionId == id }?.name ?? ""
+        case .settings:
+            return "设置"
         case .none:
             return ""
         }
@@ -268,10 +296,22 @@ final class MacSidebarModel: ObservableObject {
         }
     }
 
-    /// 打开会话 / 群聊：右栏切回聊天。
+    /// 打开会话 / 群聊 / 设置：右栏切换。
     func open(_ target: MacPaneTarget) {
         selection = target
         isShowingRoleInfo = false
+    }
+
+    /// 打开设置页（品牌栏齿轮）。`resetPath` 时把设置导航栈退回首页，
+    /// 否则会停在上次看的二级页（router 由调用方注入，模型不持有全局单例）。
+    func openSettings(router: AppRouter, resetPath: Bool = true) {
+        if resetPath { router.settingsPath = NavigationPath() }
+        open(.settings)
+    }
+
+    var isSettingsSelected: Bool {
+        if case .settings = selection { return true }
+        return false
     }
 
     /// 置顶 / 取消置顶（仅对有会话的角色有意义）。

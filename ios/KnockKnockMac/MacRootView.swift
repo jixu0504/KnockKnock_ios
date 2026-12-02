@@ -19,8 +19,7 @@ struct MacRootView: View {
     @EnvironmentObject private var environment: AppEnvironment
     @EnvironmentObject private var router: AppRouter
     @StateObject private var model = MacSidebarModel.shared
-    /// 设置页：两栏布局里没有 Tab 栏，入口放在品牌栏右侧。
-    @State private var isSettingsPresented = false
+    /// 设置页作为右栏目标呈现（不再用 sheet）。
 
     static let sidebarWidth: CGFloat = 320
     static let gap: CGFloat = 14
@@ -48,29 +47,38 @@ struct MacRootView: View {
         }
         .frame(minWidth: 940, minHeight: 620)
         .background(KnockTokens.canvas)
-        .sheet(isPresented: $isSettingsPresented) {
-            // SettingsView 内部用 navigationDestination 做二级页，必须自带导航容器；
-            // 它自己又隐藏了系统导航栏，所以关闭键只能由外层浮一层提供（否则无处可退）。
-            ZStack(alignment: .topTrailing) {
-                NavigationStack {
-                    SettingsView()
-                        .environmentObject(environment)
-                        .environmentObject(environment.settings)
-                        .environmentObject(router)
-                }
 
-                KnockCloseButton(label: "关闭设置") {
-                    isSettingsPresented = false
-                }
-                .padding(KnockTokens.spacingM)
-            }
-            .frame(minWidth: 760, minHeight: 640)
-        }
         .task {
             // 等 shared 图与播种就绪，再读取列表（App 层已 start，此处幂等）
             await environment.start()
             await model.loadIfNeeded()
+            await runSettingsRouteHookIfNeeded()
         }
+    }
+
+    /// 验证钩子（仅启动参数）：`--mac-settings-route <appearance|providers|backup|…>`
+    /// 自动打开设置并推入指定二级页，用于免交互核对设置页各功能是否真的可用。
+    private func runSettingsRouteHookIfNeeded() async {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: "--mac-settings-route"), index + 1 < args.count else { return }
+        let key = args[index + 1].lowercased()
+        let route: Route
+        switch key {
+        case "appearance": route = .settingsAppearance
+        case "accessibility": route = .settingsAccessibility
+        case "providers", "provider": route = .settingsProviders
+        case "backup", "backups": route = .settingsBackup
+        case "chat-performance", "performance": route = .settingsChatPerformance
+        case "prompt", "prompts", "prompt-editor": route = .settingsPromptEditor
+        case "notifications": route = .settingsNotifications
+        case "debug-logs", "logs": route = .settingsDebugLogs
+        case "memory": route = .memoryList
+        default: return
+        }
+        try? await Task.sleep(nanoseconds: 1_200_000_000)
+        model.openSettings(router: router)
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        router.settingsPath.append(route)
     }
 
     // MARK: - 第 2 层：顶部品牌栏（独立圆角面板，跨全宽）
@@ -88,7 +96,7 @@ struct MacRootView: View {
             Spacer(minLength: KnockTokens.spacingS)
 
             Button {
-                isSettingsPresented = true
+                model.openSettings(router: router)
             } label: {
                 Image(systemName: "gearshape.fill")
                     .font(.system(size: 15, weight: .heavy))
