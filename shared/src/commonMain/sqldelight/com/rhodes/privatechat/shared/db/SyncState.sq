@@ -1,0 +1,21 @@
+-- 同步运行态键值（计划书 v1.1 §6.1 / §5.4）：
+--   lamport           本机 Lamport 计数（§6.2）
+--   cursor.<dev>      对端日志的字节偏移（§5.4）
+--   seeded.<dev>      本设备是否已把历史写进自己的日志（§5.6 零种子）
+--   paused            '1' 时 12 个同步触发器全部静默（§6.1 守卫）
+CREATE TABLE IF NOT EXISTS sync_state (
+    key TEXT NOT NULL PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+readState:
+SELECT value FROM sync_state WHERE key = ?;
+
+writeState:
+INSERT OR REPLACE INTO sync_state(key, value) VALUES (?, ?);
+
+deleteState:
+DELETE FROM sync_state WHERE key = ?;
+
+allKeys:
+SELECT key FROM sync_state;

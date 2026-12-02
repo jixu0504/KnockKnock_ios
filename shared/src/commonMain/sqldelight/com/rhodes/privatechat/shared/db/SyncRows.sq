@@ -1,0 +1,84 @@
+-- 同步引擎专用行读写（计划书 v1.1 §7.1「数据语义在 Kotlin」）。
+--
+-- 刻意不碰 ChatMessages.sq / ChatSessions.sq / Operators.sq / Relationships.sq：
+-- 那四份文件的既有语句与索引是 47 件金样与全部历史查询的承重结构（计划书 §14「明确不改」）。
+-- 本文件只补同步所需的最小语句集，字段顺序与建表顺序一致。
+
+-- ---------- chat_messages ----------
+
+syncMessage:
+SELECT * FROM chat_messages WHERE id = CAST(:localKey AS INTEGER);
+
+syncInsertMessage:
+INSERT OR REPLACE INTO chat_messages(id, sessionId, senderId, senderName, content, type, mode, emotion, activity, location, narration, segmentGroup, intimacyChange, timestamp, isMe)
+VALUES (:id, :sessionId, :senderId, :senderName, :content, :type, :mode, :emotion, :activity, :location, :narration, :segmentGroup, :intimacyChange, :timestamp, :isMe);
+
+syncUpdateMessage:
+UPDATE chat_messages SET
+    sessionId = :sessionId, senderId = :senderId, senderName = :senderName, content = :content,
+    type = :type, mode = :mode, emotion = :emotion, activity = :activity, location = :location,
+    narration = :narration, segmentGroup = :segmentGroup, intimacyChange = :intimacyChange,
+    timestamp = :timestamp, isMe = :isMe
+WHERE id = :id;
+
+syncDeleteMessage:
+DELETE FROM chat_messages WHERE id = CAST(:localKey AS INTEGER);
+
+-- 会话摘要重算（合并远端消息后按最新一条消息刷新 chat_sessions.lastMessage/lastTime）
+sessionLatestMessage:
+SELECT * FROM chat_messages WHERE sessionId = :sessionId ORDER BY timestamp DESC, id DESC LIMIT 1;
+
+sessionIdForMessage:
+SELECT sessionId FROM chat_messages WHERE id = :id;
+
+-- ---------- chat_sessions ----------
+
+syncSession:
+SELECT * FROM chat_sessions WHERE id = :id;
+
+syncUpsertSession:
+INSERT OR REPLACE INTO chat_sessions(id, operatorId, operatorName, lastMessage, lastTime, mode, isPinned, unreadCount, members, rules, avatarUri, mutedMembers)
+VALUES (:id, :operatorId, :operatorName, :lastMessage, :lastTime, :mode, :isPinned, :unreadCount, :members, :rules, :avatarUri, :mutedMembers);
+
+syncDeleteSession:
+DELETE FROM chat_sessions WHERE id = :id;
+
+-- 只更新派生的摘要字段，绝不触碰 isPinned / unreadCount / members 等用户或业务字段
+syncUpdateSessionSummary:
+UPDATE chat_sessions SET lastMessage = :lastMessage, lastTime = :lastTime WHERE id = :id;
+
+-- ---------- operators ----------
+
+syncOperator:
+SELECT * FROM operators WHERE id = :id;
+
+syncUpsertOperator:
+INSERT OR REPLACE INTO operators(id, name, title, description, gender, avatarUri, location, activity, emotion, intimacy, privatePrompt, groupPrompt, memoryInjection, userRelation, lmb, attack, defense, meldPref, activityLevel, voiceName, voiceSpeed, voicePitch)
+VALUES (:id, :name, :title, :description, :gender, :avatarUri, :location, :activity, :emotion, :intimacy, :privatePrompt, :groupPrompt, :memoryInjection, :userRelation, :lmb, :attack, :defense, :meldPref, :activityLevel, :voiceName, :voiceSpeed, :voicePitch);
+
+syncDeleteOperator:
+DELETE FROM operators WHERE id = :id;
+
+-- ---------- relationships ----------
+-- relationships 的 INTEGER 主键是 AUTOINCREMENT，跨设备必然不同：对端行的身份是
+-- (operatorId, relatedOperatorId) 唯一索引，不是 id（见计划书 §3 F5 的反例）。
+
+syncRelationship:
+SELECT * FROM relationships WHERE id = :id;
+
+syncRelationshipNatural:
+SELECT * FROM relationships WHERE operatorId = :operatorId AND relatedOperatorId = :relatedOperatorId;
+
+syncInsertRelationship:
+INSERT OR REPLACE INTO relationships(operatorId, relatedOperatorId, relatedOperatorName, type, intimacy, isPreset, note)
+VALUES (:operatorId, :relatedOperatorId, :relatedOperatorName, :type, :intimacy, :isPreset, :note);
+
+syncUpdateRelationship:
+UPDATE relationships SET
+    operatorId = :operatorId, relatedOperatorId = :relatedOperatorId,
+    relatedOperatorName = :relatedOperatorName, type = :type,
+    intimacy = :intimacy, isPreset = :isPreset, note = :note
+WHERE id = :id;
+
+syncDeleteRelationship:
+DELETE FROM relationships WHERE id = :id;

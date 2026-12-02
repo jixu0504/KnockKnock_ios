@@ -212,6 +212,9 @@ final class AppGraphClient {
     /// 这里只暴露 shared 桥对象供其 extension 使用（不向上导出 Kotlin 类型）。
     var photoBridge: PhotoBridge { graph.photo() }
 
+    /// 跨设备同步桥（T8）：Swift 包装在 `Sync/SyncClient.swift` 中，这里只暴露 shared 桥对象。
+    var syncBridge: SyncBridge { graph.sync() }
+
     // MARK: 启动播种（幂等；Phase 3 壳在无会话时调用，正式 App 由 onboarding 取代）
 
     func bootstrap() async -> (count: Int, error: String?) {

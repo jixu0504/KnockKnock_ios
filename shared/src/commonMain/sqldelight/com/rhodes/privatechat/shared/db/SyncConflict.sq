@@ -1,0 +1,24 @@
+-- 冲突留痕（计划书 v1.1 §6.1 / §6.2）：
+--   resolution = 'remote-won' | 'local-won' | 'tombstone'
+-- 只记录、不改数据；设置页诊断读最近若干条。
+CREATE TABLE IF NOT EXISTS sync_conflict (
+    id INTEGER NOT NULL PRIMARY KEY,
+    uid TEXT NOT NULL,
+    tbl TEXT NOT NULL,
+    local_rev INTEGER NOT NULL,
+    remote_rev INTEGER NOT NULL,
+    resolution TEXT NOT NULL,
+    at INTEGER NOT NULL
+);
+
+insertConflict:
+INSERT INTO sync_conflict(uid, tbl, local_rev, remote_rev, resolution, at) VALUES (?, ?, ?, ?, ?, ?);
+
+recentConflicts:
+SELECT * FROM sync_conflict ORDER BY id DESC LIMIT ?;
+
+countConflicts:
+SELECT COUNT(*) FROM sync_conflict;
+
+clearConflicts:
+DELETE FROM sync_conflict;

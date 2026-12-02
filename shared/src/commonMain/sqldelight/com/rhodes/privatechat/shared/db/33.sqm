@@ -1,0 +1,144 @@
+-- 迁移 33：schema 33 → 34（同步影子层，计划书 v1.1 §6.1）。
+--
+-- 三张新表 + 12 个触发器（4 张业务表 × INSERT/UPDATE/DELETE）。
+-- 表结构在 SyncMap.sq / SyncState.sq / SyncConflict.sq 里也有一份（fresh 安装走 create 路径，
+-- 迁移路径不会执行），本文件负责**已有库升级**时的建表与触发器安装。
+--
+-- 与计划书的一处现场修正：影子表主键用 (tbl, local_key)；chat_sessions / operators 的主键是
+-- TEXT，relationships 的 INTEGER 主键跨设备不稳定，无法直接放进 local_id。详见 SyncMap.sq 头注。
+
+CREATE TABLE IF NOT EXISTS sync_map (
+    tbl TEXT NOT NULL,
+    local_key TEXT NOT NULL,
+    local_id INTEGER NOT NULL DEFAULT 0,
+    uid TEXT NOT NULL,
+    applied_rev INTEGER NOT NULL DEFAULT 0,
+    applied_dev TEXT NOT NULL DEFAULT '',
+    dirty INTEGER NOT NULL DEFAULT 1,
+    deleted INTEGER NOT NULL DEFAULT 0,
+    changed_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (tbl, local_key)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS sync_map_uid ON sync_map(uid);
+CREATE INDEX IF NOT EXISTS sync_map_dirty ON sync_map(dirty, changed_at);
+
+CREATE TABLE IF NOT EXISTS sync_state (key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS sync_conflict (
+    id INTEGER NOT NULL PRIMARY KEY,
+    uid TEXT NOT NULL,
+    tbl TEXT NOT NULL,
+    local_rev INTEGER NOT NULL,
+    remote_rev INTEGER NOT NULL,
+    resolution TEXT NOT NULL,
+    at INTEGER NOT NULL
+);
+
+-- ---------- chat_messages ----------
+
+CREATE TRIGGER IF NOT EXISTS sync_msg_ins AFTER INSERT ON chat_messages
+WHEN (SELECT value FROM sync_state WHERE key = 'paused') IS NOT '1'
+BEGIN
+    INSERT OR IGNORE INTO sync_map(tbl, local_key, local_id, uid, applied_rev, applied_dev, dirty, deleted, changed_at)
+    VALUES ('chat_messages', CAST(NEW.id AS TEXT), NEW.id, lower(hex(randomblob(16))), 0, '', 1, 0, strftime('%s', 'now') * 1000);
+    UPDATE sync_map SET dirty = 1, deleted = 0, changed_at = strftime('%s', 'now') * 1000
+    WHERE tbl = 'chat_messages' AND local_key = CAST(NEW.id AS TEXT);
+END;
+
+CREATE TRIGGER IF NOT EXISTS sync_msg_upd AFTER UPDATE ON chat_messages
+WHEN (SELECT value FROM sync_state WHERE key = 'paused') IS NOT '1'
+BEGIN
+    INSERT OR IGNORE INTO sync_map(tbl, local_key, local_id, uid, applied_rev, applied_dev, dirty, deleted, changed_at)
+    VALUES ('chat_messages', CAST(NEW.id AS TEXT), NEW.id, lower(hex(randomblob(16))), 0, '', 1, 0, strftime('%s', 'now') * 1000);
+    UPDATE sync_map SET dirty = 1, changed_at = strftime('%s', 'now') * 1000
+    WHERE tbl = 'chat_messages' AND local_key = CAST(NEW.id AS TEXT);
+END;
+
+CREATE TRIGGER IF NOT EXISTS sync_msg_del AFTER DELETE ON chat_messages
+WHEN (SELECT value FROM sync_state WHERE key = 'paused') IS NOT '1'
+BEGIN
+    UPDATE sync_map SET deleted = 1, dirty = 1, changed_at = strftime('%s', 'now') * 1000
+    WHERE tbl = 'chat_messages' AND local_key = CAST(OLD.id AS TEXT);
+END;
+
+-- ---------- chat_sessions ----------
+
+CREATE TRIGGER IF NOT EXISTS sync_sess_ins AFTER INSERT ON chat_sessions
+WHEN (SELECT value FROM sync_state WHERE key = 'paused') IS NOT '1'
+BEGIN
+    INSERT OR IGNORE INTO sync_map(tbl, local_key, local_id, uid, applied_rev, applied_dev, dirty, deleted, changed_at)
+    VALUES ('chat_sessions', NEW.id, 0, lower(hex(randomblob(16))), 0, '', 1, 0, strftime('%s', 'now') * 1000);
+    UPDATE sync_map SET dirty = 1, deleted = 0, changed_at = strftime('%s', 'now') * 1000
+    WHERE tbl = 'chat_sessions' AND local_key = NEW.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS sync_sess_upd AFTER UPDATE ON chat_sessions
+WHEN (SELECT value FROM sync_state WHERE key = 'paused') IS NOT '1'
+BEGIN
+    INSERT OR IGNORE INTO sync_map(tbl, local_key, local_id, uid, applied_rev, applied_dev, dirty, deleted, changed_at)
+    VALUES ('chat_sessions', NEW.id, 0, lower(hex(randomblob(16))), 0, '', 1, 0, strftime('%s', 'now') * 1000);
+    UPDATE sync_map SET dirty = 1, changed_at = strftime('%s', 'now') * 1000
+    WHERE tbl = 'chat_sessions' AND local_key = NEW.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS sync_sess_del AFTER DELETE ON chat_sessions
+WHEN (SELECT value FROM sync_state WHERE key = 'paused') IS NOT '1'
+BEGIN
+    UPDATE sync_map SET deleted = 1, dirty = 1, changed_at = strftime('%s', 'now') * 1000
+    WHERE tbl = 'chat_sessions' AND local_key = OLD.id;
+END;
+
+-- ---------- operators ----------
+
+CREATE TRIGGER IF NOT EXISTS sync_op_ins AFTER INSERT ON operators
+WHEN (SELECT value FROM sync_state WHERE key = 'paused') IS NOT '1'
+BEGIN
+    INSERT OR IGNORE INTO sync_map(tbl, local_key, local_id, uid, applied_rev, applied_dev, dirty, deleted, changed_at)
+    VALUES ('operators', NEW.id, 0, lower(hex(randomblob(16))), 0, '', 1, 0, strftime('%s', 'now') * 1000);
+    UPDATE sync_map SET dirty = 1, deleted = 0, changed_at = strftime('%s', 'now') * 1000
+    WHERE tbl = 'operators' AND local_key = NEW.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS sync_op_upd AFTER UPDATE ON operators
+WHEN (SELECT value FROM sync_state WHERE key = 'paused') IS NOT '1'
+BEGIN
+    INSERT OR IGNORE INTO sync_map(tbl, local_key, local_id, uid, applied_rev, applied_dev, dirty, deleted, changed_at)
+    VALUES ('operators', NEW.id, 0, lower(hex(randomblob(16))), 0, '', 1, 0, strftime('%s', 'now') * 1000);
+    UPDATE sync_map SET dirty = 1, changed_at = strftime('%s', 'now') * 1000
+    WHERE tbl = 'operators' AND local_key = NEW.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS sync_op_del AFTER DELETE ON operators
+WHEN (SELECT value FROM sync_state WHERE key = 'paused') IS NOT '1'
+BEGIN
+    UPDATE sync_map SET deleted = 1, dirty = 1, changed_at = strftime('%s', 'now') * 1000
+    WHERE tbl = 'operators' AND local_key = OLD.id;
+END;
+
+-- ---------- relationships ----------
+
+CREATE TRIGGER IF NOT EXISTS sync_rel_ins AFTER INSERT ON relationships
+WHEN (SELECT value FROM sync_state WHERE key = 'paused') IS NOT '1'
+BEGIN
+    INSERT OR IGNORE INTO sync_map(tbl, local_key, local_id, uid, applied_rev, applied_dev, dirty, deleted, changed_at)
+    VALUES ('relationships', CAST(NEW.id AS TEXT), NEW.id, lower(hex(randomblob(16))), 0, '', 1, 0, strftime('%s', 'now') * 1000);
+    UPDATE sync_map SET dirty = 1, deleted = 0, changed_at = strftime('%s', 'now') * 1000
+    WHERE tbl = 'relationships' AND local_key = CAST(NEW.id AS TEXT);
+END;
+
+CREATE TRIGGER IF NOT EXISTS sync_rel_upd AFTER UPDATE ON relationships
+WHEN (SELECT value FROM sync_state WHERE key = 'paused') IS NOT '1'
+BEGIN
+    INSERT OR IGNORE INTO sync_map(tbl, local_key, local_id, uid, applied_rev, applied_dev, dirty, deleted, changed_at)
+    VALUES ('relationships', CAST(NEW.id AS TEXT), NEW.id, lower(hex(randomblob(16))), 0, '', 1, 0, strftime('%s', 'now') * 1000);
+    UPDATE sync_map SET dirty = 1, changed_at = strftime('%s', 'now') * 1000
+    WHERE tbl = 'relationships' AND local_key = CAST(NEW.id AS TEXT);
+END;
+
+CREATE TRIGGER IF NOT EXISTS sync_rel_del AFTER DELETE ON relationships
+WHEN (SELECT value FROM sync_state WHERE key = 'paused') IS NOT '1'
+BEGIN
+    UPDATE sync_map SET deleted = 1, dirty = 1, changed_at = strftime('%s', 'now') * 1000
+    WHERE tbl = 'relationships' AND local_key = CAST(OLD.id AS TEXT);
+END;

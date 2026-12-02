@@ -71,6 +71,8 @@ private struct RootShell: View {
                 case .active:
                     environment.bridge.setA7Foreground(true)
                     A7BackgroundRefresh.schedule()
+                    // 同步接入点 2：回前台（同一节流窗口内与 onAppLaunch 合并）
+                    SyncTrigger.shared.onWindowFocus()
                 case .background:
                     environment.bridge.setA7Foreground(false)
                     A7BackgroundRefresh.schedule()
@@ -80,6 +82,8 @@ private struct RootShell: View {
             }
             .task {
                 await environment.start()
+                // 同步接入点 1：App 启动（空实现；同步开发只改 SyncTrigger 内部）
+                SyncTrigger.shared.onAppLaunch()
                 // 自动化验证钩子：`--open-url rhodes://…` 走与 onOpenURL 完全相同的
                 // AppRouter.handle(url:) 路径（模拟器无法点击系统「在 KnockKnock 中打开？」确认框）。
                 SelfTestDriver.handleLaunchURLIfNeeded(router: router)

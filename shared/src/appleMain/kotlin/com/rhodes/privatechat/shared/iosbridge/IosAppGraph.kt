@@ -5,6 +5,7 @@ import com.rhodes.privatechat.shared.data.ImpressionEvidenceRepository
 import com.rhodes.privatechat.shared.data.ImpressionRepository
 import com.rhodes.privatechat.shared.db.DatabaseLocations
 import com.rhodes.privatechat.shared.db.DatabaseWrapper
+import com.rhodes.privatechat.shared.getPlatformName
 import com.rhodes.privatechat.shared.domain.memory.MemoryDiagnostics
 import com.rhodes.privatechat.shared.domain.memory.MemoryOperationSink
 import com.rhodes.privatechat.shared.platform.IosDebugLogger
@@ -102,6 +103,18 @@ class IosAppGraph internal constructor() {
 
     private val sessionBridge = SessionListBridge(chatRepo, settingsRepo, workScope, mainScope)
     private val settingsBridge = SettingsBridge(settingsRepo)
+    // T8：跨设备同步（Kotlin 引擎 + Swift 文件语义）。Swift 启动时注入实现 Kotlin `FolderStore`
+    // （ObjC 名 `SyncFolderStore`）的 `MacFolderStore`；默认设备名按平台取（iOS `iphone-jack` / macOS `mac-jack`）。
+    // 懒构建：Swift 首次调 `sync()` 时才创建（避免 iOS 未用同步时构造 MediaSync / 触碰 DB）。
+    private val syncBridge: SyncBridge by lazy {
+        SyncBridge(
+            dbWrapper = dbWrapper,
+            settings = settingsRepo,
+            workScope = workScope,
+            mainScope = mainScope,
+            defaultDeviceName = if (getPlatformName() == "macOS") "mac-jack" else "iphone-jack",
+        )
+    }
     private val providerBridge = ProviderBridge(settingsRepo, mainScope, workScope)
     private val memoryBridge = MemoryBridge(chatRepo, settingsRepo, workScope, mainScope)
     private val historyBridge = MessageHistoryBridge(chatRepo, workScope, mainScope)
@@ -418,6 +431,9 @@ class IosAppGraph internal constructor() {
     fun sessions(): SessionListBridge = sessionBridge
 
     fun settings(): SettingsBridge = settingsBridge
+
+    /** 跨设备同步（T8）：Swift 唯一入口（sync/status/设备名/开关/目录选择/诊断）。 */
+    fun sync(): SyncBridge = syncBridge
 
     /** 模型供应商配置 / 连接测试（T37：真实模型接入设置页）。 */
     fun providers(): ProviderBridge = providerBridge

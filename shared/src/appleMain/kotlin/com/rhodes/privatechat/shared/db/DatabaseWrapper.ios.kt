@@ -1,5 +1,7 @@
 package com.rhodes.privatechat.shared.db
 
+import com.rhodes.privatechat.shared.sync.SyncSchema
+
 actual class DatabaseWrapper {
     private var injectedDatabase: RhodesDatabase? = null
 
@@ -9,6 +11,11 @@ actual class DatabaseWrapper {
     }
 
     actual val database: RhodesDatabase by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        injectedDatabase ?: RhodesDatabase(DatabaseLocations.createDefaultDriver())
+        injectedDatabase ?: run {
+            val driver = DatabaseLocations.createDefaultDriver()
+            // 同步触发器必须早于任何业务写入：否则「开同步前发的消息」不会进影子表。
+            SyncSchema.ensureTriggers(driver)
+            RhodesDatabase(driver)
+        }
     }
 }

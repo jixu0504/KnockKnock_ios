@@ -1587,6 +1587,35 @@ class SettingsRepository(private val settings: ObservableSettings) {
         if (draftActive) draftValues[key] = null else settings.remove(key)
     }
 
+    // === 同步用：设置键枚举 + 规范字符串读写（供 SettingsSync，绕过 draft，直接命底层） ===
+    //
+    // 设置里既有 String（prompt 模板、identity），也有 Int（`prompt_*_version`）、
+    // Boolean（`prompt_*_custom`）。同步统一按「规范字符串」传递，落盘时按键类型还原。
+    fun allSettingKeys(): Set<String> = settings.keys
+
+    fun hasSettingKey(key: String): Boolean = settings.hasKey(key)
+
+    fun readSettingAsString(key: String): String? {
+        if (!settings.hasKey(key)) return null
+        return when {
+            key.endsWith("_version") -> settings.getInt(key, 0).toString()
+            key.endsWith("_custom") -> settings.getBoolean(key, false).toString()
+            else -> settings.getString(key, "")
+        }
+    }
+
+    fun writeSettingFromString(key: String, value: String?) {
+        if (value == null) {
+            settings.remove(key)
+            return
+        }
+        when {
+            key.endsWith("_version") -> value.toIntOrNull()?.let { settings.putInt(key, it) } ?: settings.remove(key)
+            key.endsWith("_custom") -> settings.putBoolean(key, value == "true")
+            else -> settings.putString(key, value)
+        }
+    }
+
     fun applyContextMode(mode: String) {
         contextMode = mode
         when (mode) {
