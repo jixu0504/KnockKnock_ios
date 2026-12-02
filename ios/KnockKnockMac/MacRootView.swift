@@ -17,10 +17,13 @@ import SwiftUI
 
 struct MacRootView: View {
     @EnvironmentObject private var environment: AppEnvironment
+    @EnvironmentObject private var router: AppRouter
     @StateObject private var model = MacSidebarModel.shared
+    /// 设置页：两栏布局里没有 Tab 栏，入口放在品牌栏右侧。
+    @State private var isSettingsPresented = false
 
-    private static let sidebarWidth: CGFloat = 320
-    private static let gap: CGFloat = 14
+    static let sidebarWidth: CGFloat = 320
+    static let gap: CGFloat = 14
     private static let windowPadding: CGFloat = 18
     private static let brandBarHeight: CGFloat = 62
 
@@ -45,6 +48,24 @@ struct MacRootView: View {
         }
         .frame(minWidth: 940, minHeight: 620)
         .background(KnockTokens.canvas)
+        .sheet(isPresented: $isSettingsPresented) {
+            // SettingsView 内部用 navigationDestination 做二级页，必须自带导航容器；
+            // 它自己又隐藏了系统导航栏，所以关闭键只能由外层浮一层提供（否则无处可退）。
+            ZStack(alignment: .topTrailing) {
+                NavigationStack {
+                    SettingsView()
+                        .environmentObject(environment)
+                        .environmentObject(environment.settings)
+                        .environmentObject(router)
+                }
+
+                KnockCloseButton(label: "关闭设置") {
+                    isSettingsPresented = false
+                }
+                .padding(KnockTokens.spacingM)
+            }
+            .frame(minWidth: 760, minHeight: 640)
+        }
         .task {
             // 等 shared 图与播种就绪，再读取列表（App 层已 start，此处幂等）
             await environment.start()
@@ -65,6 +86,20 @@ struct MacRootView: View {
             KnockText("knock knock", role: .brand, tracking: -0.2, lineLimit: 1)
 
             Spacer(minLength: KnockTokens.spacingS)
+
+            Button {
+                isSettingsPresented = true
+            } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: 15, weight: .heavy))
+                    .foregroundStyle(KnockTokens.textPrimary)
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(KnockTokens.rowIconWell))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("设置")
         }
         .padding(.horizontal, KnockTokens.spacingL)
         .frame(height: Self.brandBarHeight)

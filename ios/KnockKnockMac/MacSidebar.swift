@@ -5,7 +5,7 @@
 //  结构（自上而下）：
 //  1. 胶囊分段栏：单人 `person.fill` / 双人 `person.2.fill`（纯图标，复用 `KnockSegmentedBar`）；
 //  2. 会话列表：胶囊行（复用 `KnockListRow`），选中行 = 电光黄底 + 黑字；空态有完整视觉；
-//  3. 底部「角色控件」胶囊：当前角色的 日常信息 / 关键信息 / 活动信息，点击向上弹出 `MacRoleMenu`。
+//  3. 底部「角色控件」胶囊：当前角色的人设编辑 / 聊天模式 / 添加关系，点击向上弹出 `MacRoleMenu`。
 //
 //  临时群聊（`tmpgroup_*`）在 Mac 端不出现：数据源 `MacSidebarModel` 已过滤，
 //  「群聊」分段只列 `loadGroups()` 返回的正式群。
@@ -98,11 +98,11 @@ struct MacSidebar: View {
 
                 switch model.segment {
                 case .privateChat:
-                    if model.privateSessions.isEmpty {
-                        emptyList(hint: "还没有私聊会话")
+                    if model.privateEntries.isEmpty {
+                        emptyList(hint: "还没有角色")
                     } else {
-                        ForEach(model.privateSessions) { session in
-                            sessionRow(session)
+                        ForEach(model.privateEntries) { entry in
+                            privateEntryRow(entry)
                         }
                     }
                 case .groupChat:
@@ -155,6 +155,104 @@ struct MacSidebar: View {
 
             KnockText(hint, role: .caption, color: KnockTokens.textSecondary, lineLimit: 1)
                 .padding(.top, KnockTokens.spacingXS)
+        }
+    }
+
+    /// 私聊行：角色为主，有会话时补上摘要/时间/未读；没聊过显示身份或「还没聊过」。
+    private func privateEntryRow(_ entry: MacSidebarModel.PrivateChatEntry) -> some View {
+        let session = entry.session
+        let isSelected = session.map { model.isSelectedSession($0) } ?? false
+        let subtitleText: String
+        if let session, !session.lastMessage.isEmpty {
+            subtitleText = session.lastMessage
+        } else if !entry.role.title.isEmpty {
+            subtitleText = entry.role.title
+        } else {
+            subtitleText = "还没聊过"
+        }
+        return KnockListRow(
+            title: entry.role.name,
+            subtitle: subtitleText,
+            height: 64,
+            isSelected: isSelected,
+            lineLimit: 1,
+            action: { Task { await model.openPrivateChat(entry) } }
+        ) {
+            KnockAvatar(avatarId: entry.role.avatarId, name: entry.role.name, size: 48)
+                .accessibilityHidden(true)
+        } trailing: {
+            trailingColumn(
+                timeText: session?.lastTimeText ?? "",
+                unread: session?.unreadCount ?? 0,
+                isPinned: session?.isPinned ?? false,
+                isSelected: isSelected
+            )
+        }
+        // Mac 上用系统右键菜单：自绘的 `knockContextMenu` 是 0.35s 长按手势触发的，
+        // 桌面端右键不会触发它（且触控板右键/双指点按都不走 LongPressGesture）。
+        .contextMenu { menuButtons(entry) }
+        .accessibilityLabel("\(entry.role.name)，\(subtitleText)")
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+    }
+
+    /// 角色行右键/长按菜单。动作与 iOS 会话行一致（置顶 / 已读 / 移除），
+    /// 另外补两项角色专属操作：编辑人设、查看资料。
+    private func privateEntryMenuActions(_ entry: MacSidebarModel.PrivateChatEntry) -> [KnockMenuAction] {
+        var actions: [KnockMenuAction] = []
+
+        actions.append(
+            KnockMenuAction("打开聊天", systemImage: "bubble.left.and.bubble.right") {
+                Task { await model.openPrivateChat(entry) }
+            }
+        )
+        actions.append(
+            KnockMenuAction("编辑人设", systemImage: "person.text.rectangle") {
+                Task { await model.openRoleInfo(.daily, for: entry) }
+            }
+        )
+        actions.append(
+            KnockMenuAction("添加关系", systemImage: "person.badge.plus") {
+                Task { await model.openRoleInfo(.activity, for: entry) }
+            }
+        )
+
+        if let session = entry.session {
+            actions.append(
+                KnockMenuAction(
+                    session.isPinned ? "取消置顶" : "置顶",
+                    systemImage: session.isPinned ? "pin.slash" : "pin"
+                ) {
+                    Task { await model.togglePin(entry) }
+                }
+            )
+            actions.append(
+                KnockMenuAction("标记已读", systemImage: "envelope.open") {
+                    Task { await model.markRead(entry) }
+                }
+            )
+            actions.append(
+                KnockMenuAction("从主页移除", systemImage: "trash", role: .destructive) {
+                    Task { await model.hideSession(entry) }
+                }
+            )
+        }
+        return actions
+    }
+
+    /// 把 `KnockMenuAction` 转成系统右键菜单项（与左栏长按菜单同一份动作定义）。
+    @ViewBuilder
+    private func menuButtons(_ entry: MacSidebarModel.PrivateChatEntry) -> some View {
+        ForEach(privateEntryMenuActions(entry)) { action in
+            Button(role: action.role == .destructive ? .destructive : nil) {
+                action.action()
+            } label: {
+                if let icon = action.systemImage {
+                    Label(action.title, systemImage: icon)
+                } else {
+                    Text(action.title)
+                }
+            }
+            .disabled(!action.isEnabled)
         }
     }
 
@@ -274,7 +372,7 @@ struct MacSidebar: View {
                 .accessibilityHidden(true)
 
                 KnockText(
-                    isEnabled ? model.infoSection.title : "日常信息",
+                    isEnabled ? model.infoSection.title : "人设编辑",
                     role: .rowTitle,
                     color: isEnabled ? KnockTokens.textPrimary : KnockTokens.textTertiary,
                     lineLimit: 1
@@ -296,7 +394,7 @@ struct MacSidebar: View {
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
-        .accessibilityLabel(isEnabled ? model.infoSection.title : "日常信息（未选择角色）")
+        .accessibilityLabel(isEnabled ? model.infoSection.title : "人设编辑（未选择角色）")
         .accessibilityHint(isEnabled ? "展开角色信息菜单" : "选择一个私聊角色后可用")
     }
 }

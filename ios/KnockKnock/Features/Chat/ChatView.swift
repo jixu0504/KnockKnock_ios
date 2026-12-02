@@ -35,6 +35,8 @@ struct ChatView: View {
     @EnvironmentObject private var router: AppRouter
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
+    /// Mac 分栏注入的弹窗左基准（nil = 居中，iOS 原样）。
+    @Environment(\.knockDialogLeadingInset) private var dialogLeadingInset
     /// 首屏滚到底完成后才允许上滑分页（否则初始布局时顶部 header 的 onAppear 会误触发预加载）
     @State private var didInitialScroll = false
     /// T42：图片附件选择（+ → PhotosPicker → shared 媒体入库 → 引擎发送）
@@ -378,6 +380,20 @@ struct ChatView: View {
                 .ignoresSafeArea()
                 .onTapGesture { isModePickerPresented = false }
 
+            // Mac 分栏注入左基准：面板贴着左栏右缘向右展开；iOS 未注入 → 居中（原样）
+            HStack(spacing: 0) {
+                if let inset = dialogLeadingInset {
+                    Spacer().frame(width: inset)
+                }
+                dialogContent
+                if dialogLeadingInset != nil { Spacer(minLength: 0) }
+            }
+        }
+        .transition(.opacity)
+    }
+
+    @ViewBuilder
+    private var dialogContent: some View {
             KnockDialogPanel(title: "切换模式") {
                 VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
                     ForEach(ChatViewModel.chatModes) { item in
@@ -394,8 +410,6 @@ struct ChatView: View {
                 }
             }
             .padding(.horizontal, 28)
-        }
-        .transition(.opacity)
     }
 
     private func modeOptionRow(_ item: ChatModeOption) -> some View {

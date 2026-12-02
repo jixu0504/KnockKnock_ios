@@ -5,7 +5,7 @@
 //  职责：
 //  - 两套列表：私聊会话（`bridge.loadSessions()`，剔除 `tmpgroup_` 临时群）+ 正式群聊（`loadGroups()`，
 //    shared 侧只返回 `group_*`，临时群不进左栏，符合「Mac 端不还原临时群聊」的约束）；
-//  - 选中态：私聊 / 群聊 / 底部「日常信息」里的功能页，右栏据此渲染；
+//  - 选中态：私聊 / 群聊 / 底部角色控件（人设编辑 / 聊天模式 / 添加关系），右栏据此渲染；
 //  - 用户身份首字（底部胶囊头像位）：`bridge.loadUserProfile()` 的昵称首字，读不到时回退「我」。
 //
 //  数据全部来自真实 Shared 桥（SQLite），本文件不新增任何持久化键。
@@ -50,14 +50,19 @@ enum MacPaneTarget: Hashable {
 final class MacSidebarModel: ObservableObject {
     @Published var segment: MacSidebarSegment = .privateChat
     @Published private(set) var sessions: [SessionItem] = []
+    /// 全部角色（`loadRoles()`）。私聊栏列的是角色而不是「有会话的会话」，
+    /// 所以没聊过的角色也在列表里。
+    @Published private(set) var roles: [RoleItem] = []
     @Published private(set) var groups: [GroupItem] = []
     @Published var selection: MacPaneTarget?
     @Published private(set) var isLoading = false
     @Published private(set) var errorText: String?
+    /// 私聊建会话失败等操作错误（左栏顶部提示用）。
+    @Published private(set) var roleActionError: String?
     /// 底部胶囊头像位的首字（昵称首字，读不到时「我」）。
     @Published private(set) var userInitial: String = "我"
     @Published private(set) var nickname: String = ""
-    /// 底部「角色控件」当前选中的分组（日常信息 / 关键信息 / 活动信息）。
+    /// 底部「角色控件」当前选中的功能（人设编辑 / 聊天模式 / 添加关系）。
     @Published var infoSection: MacRoleInfo = .daily
     /// 右栏是否正在展示角色信息页（false = 展示聊天）。
     @Published var isShowingRoleInfo = false
@@ -94,7 +99,34 @@ final class MacSidebarModel: ObservableObject {
 
     // MARK: 派生
 
-    /// 私聊：`loadSessions()` 去掉临时群（`tmpgroup_*`）与正式群（`group_*`）。
+    /// 私聊条目：每个角色一行，`session` 为 nil 表示还没聊过（点开时再建会话）。
+    struct PrivateChatEntry: Identifiable {
+        let role: RoleItem
+        let session: SessionItem?
+        var id: String { role.id }
+    }
+
+    /// 私聊栏：**全部角色**（不只是有会话的），有会话的按最近消息排在前面，
+    /// 没聊过的按名字排在后面。
+    var privateEntries: [PrivateChatEntry] {
+        if forcesEmptyList { return [] }
+        let bySessionId = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let entries = roles.map { role in
+            PrivateChatEntry(role: role, session: bySessionId[role.sessionId])
+        }
+        return entries.sorted { lhs, rhs in
+            switch (lhs.session, rhs.session) {
+            case let (l?, r?):
+                if l.lastTime != r.lastTime { return l.lastTime > r.lastTime }
+                return lhs.role.name < rhs.role.name
+            case (.some, .none): return true
+            case (.none, .some): return false
+            case (.none, .none): return lhs.role.name < rhs.role.name
+            }
+        }
+    }
+
+    /// 有会话的私聊（默认选中、未读统计仍以它为准）。
     var privateSessions: [SessionItem] {
         let items = sessions.filter { !$0.id.hasPrefix("tmpgroup_") && !$0.id.hasPrefix("group_") }
         return forcesEmptyList ? [] : items
@@ -107,7 +139,7 @@ final class MacSidebarModel: ObservableObject {
 
     var isEmptyForCurrentSegment: Bool {
         switch segment {
-        case .privateChat: return privateSessions.isEmpty
+        case .privateChat: return privateEntries.isEmpty
         case .groupChat: return visibleGroups.isEmpty
         }
     }
@@ -131,6 +163,13 @@ final class MacSidebarModel: ObservableObject {
             errorText = nil
         case .failure(let error):
             errorText = error.message
+        }
+
+        switch await bridge.loadRoles() {
+        case .success(let items):
+            roles = items
+        case .failure(let error):
+            if errorText == nil { errorText = error.message }
         }
 
         switch await bridge.loadGroups() {
@@ -218,7 +257,7 @@ final class MacSidebarModel: ObservableObject {
 
     /// 左栏「角色控件」选中某项：
     /// - 关键信息 = 聊天模式切换 → 回聊天页并请求打开模式弹窗（复用 ChatView 同一套机制）；
-    /// - 日常信息 / 活动信息 = 右栏页面（人设编辑 / 添加关系）。
+    /// - 人设编辑 / 添加关系 = 右栏页面。
     func selectInfo(_ info: MacRoleInfo) {
         infoSection = info
         if info.showsPanePage {
@@ -233,6 +272,68 @@ final class MacSidebarModel: ObservableObject {
     func open(_ target: MacPaneTarget) {
         selection = target
         isShowingRoleInfo = false
+    }
+
+    /// 置顶 / 取消置顶（仅对有会话的角色有意义）。
+    func togglePin(_ entry: PrivateChatEntry) async {
+        guard let session = entry.session else { return }
+        if let error = await bridge.togglePinSession(id: session.id) {
+            roleActionError = error
+        } else {
+            roleActionError = nil
+            await reload()
+        }
+    }
+
+    /// 标记该会话已读。
+    func markRead(_ entry: PrivateChatEntry) async {
+        guard let session = entry.session else { return }
+        if let error = await bridge.markSessionRead(id: session.id) {
+            roleActionError = error
+        } else {
+            roleActionError = nil
+            await reload()
+        }
+    }
+
+    /// 从主页移除会话（角色本身保留在列表里，只是不再显示会话摘要）。
+    func hideSession(_ entry: PrivateChatEntry) async {
+        guard let session = entry.session else { return }
+        if let error = await bridge.hideSession(id: session.id) {
+            roleActionError = error
+        } else {
+            roleActionError = nil
+            if case .session(let id)? = selection, id == session.id {
+                selection = nil
+            }
+            await reload()
+        }
+    }
+
+    /// 右键菜单用：选中该角色并直接打开指定角色控件页（人设编辑 / 添加关系）。
+    /// 没聊过的角色先建会话，否则右栏拿不到角色上下文。
+    func openRoleInfo(_ info: MacRoleInfo, for entry: PrivateChatEntry) async {
+        await openPrivateChat(entry)
+        guard case .session = selection else { return }
+        selectInfo(info)
+    }
+
+    /// 打开某个角色的私聊。
+    /// 已有会话直接选中；没聊过则先 `startChat` 建会话（与 iOS 新建聊天同一条桥），
+    /// 建好后刷新列表并选中，避免右栏拿到不存在的 sessionId。
+    func openPrivateChat(_ entry: PrivateChatEntry) async {
+        if let session = entry.session {
+            open(.session(id: session.id))
+            return
+        }
+        switch await bridge.startChat(operatorId: entry.role.id) {
+        case .success(let sessionId):
+            await reload()
+            open(.session(id: sessionId))
+            roleActionError = nil
+        case .failure(let error):
+            roleActionError = error.message
+        }
     }
 
     func isSelectedSession(_ session: SessionItem) -> Bool {

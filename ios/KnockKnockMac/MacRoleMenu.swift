@@ -2,15 +2,15 @@
 //  MacRoleMenu.swift
 //  Mac 左栏底部「角色控件」菜单（Mac 专属，不参与 iOS 编译）。
 //
-//  参考图规格：底部胶囊 = **当前选中角色的控件入口**（默认「日常信息」），
-//  点击向上弹出面板，三项按角色信息分组：日常信息 / 关键信息 / 活动信息，
-//  当前项电光黄底 + 黑字；面板下方仍是那颗胶囊（箭头翻转）。
+//  底部胶囊 = **当前选中角色的控件入口**，文字显示当前选中项；点击向上弹出面板，
+//  三项按功能直接命名（人设编辑 / 聊天模式 / 添加关系），当前项电光黄底 + 黑字；
+//  面板下方仍是那颗胶囊（箭头翻转）。
 //
 //  三项落到现有能力（不造假数据、不留空按钮）：
-//  - 日常信息 → `RoleEditView`（人设编辑，与角色详情页同一个编辑器）；
-//  - 关键信息 → 聊天模式切换（线上 / 线下 / 导演）：复用 `ChatView` 顶栏那颗模式胶囊的机制，
+//  - 人设编辑 → `RoleEditView`（与角色详情页同一个编辑器）；
+//  - 聊天模式 → 线上 / 线下 / 导演切换：复用 `ChatView` 顶栏那颗模式胶囊的机制，
 //    通过 `.knockOpenChatModePicker` 通知打开它的弹窗，不在 Mac 端另写模式状态；
-//  - 活动信息 → `RelationsView`（关系网）并直接打开其中的「添加关系」Sheet。
+//  - 添加关系 → `RelationsView`（关系网）并直接打开其中的「添加关系」Sheet。
 //
 //  视觉纪律：实色面板 + 1.5pt 描边（复用 `KnockTokens`），无毛玻璃、无渐变。
 //
@@ -28,9 +28,9 @@ enum MacRoleInfo: String, CaseIterable, Hashable, Identifiable {
 
     var title: String {
         switch self {
-        case .daily: return "日常信息"
-        case .key: return "关键信息"
-        case .activity: return "活动信息"
+        case .daily: return "人设编辑"
+        case .key: return "聊天模式"
+        case .activity: return "添加关系"
         }
     }
 

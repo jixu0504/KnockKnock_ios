@@ -324,6 +324,10 @@ private struct KnockStrokeCompensationKey: EnvironmentKey {
     static let defaultValue: Bool = KnockPreferences.strokeCompensationEnabled
 }
 
+private struct KnockDialogLeadingInsetKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
+}
+
 extension EnvironmentValues {
     /// 是否绘制程序化纹理（降低透明度模式下内部还会强制关闭）。
     var knockTextureEnabled: Bool {
@@ -335,5 +339,14 @@ extension EnvironmentValues {
     var knockStrokeCompensation: Bool {
         get { self[KnockStrokeCompensationKey.self] }
         set { self[KnockStrokeCompensationKey.self] = newValue }
+    }
+
+    /// 弹窗（切换模式等）的左基准距离。
+    ///
+    /// `nil`（默认）= 居中，iOS 全屏页的原样行为；Mac 分栏注入「左栏宽度 + 间隙」，
+    /// 让弹窗贴着左侧选项卡向右展开，而不是浮在聊天区正中央。
+    var knockDialogLeadingInset: CGFloat? {
+        get { self[KnockDialogLeadingInsetKey.self] }
+        set { self[KnockDialogLeadingInsetKey.self] = newValue }
     }
 }

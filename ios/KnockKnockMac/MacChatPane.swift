@@ -25,6 +25,10 @@ struct MacChatPane: View {
             }
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // 切换模式弹窗贴着右栏左缘向右展开。
+                // 注意 overlay 坐标系是**右栏**，不是整个窗口：这里只需 0（左对齐），
+                // 再加左栏宽度会把面板推到右栏中间去。
+                .environment(\.knockDialogLeadingInset, 0)
         }
         .background {
             RoundedRectangle(cornerRadius: KnockTokens.panelRadius, style: .continuous)
@@ -137,7 +141,8 @@ struct MacChatPane: View {
                     sessionId: sessionId,
                     embeddedInSplit: true,
                     showsHeader: false,
-                    showsTopScrollFade: true
+                    // 顶部渐隐：实机看着不像参考图、需求方要求先不做，关闭（实现保留，便于以后再开）
+                    showsTopScrollFade: false
                 )
                     // 切换会话必须重建视图（ChatViewModel 随视图初始化）
                     .id("session-\(sessionId)")
