@@ -17,7 +17,11 @@
 //
 
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 struct SettingsView: View {
     @EnvironmentObject private var environment: AppEnvironment
@@ -57,6 +61,8 @@ struct SettingsView: View {
                         navigationGroup
                             .id(Self.routeRowsAnchor)
                         memoryGroup
+                        // P6 同步分组（禁用态占位：设备名只读 / 目录未接入 / 立即同步禁用）
+                        SyncSettingsSection()
                         aboutGroup
                     }
                     .padding(.horizontal, KnockTokens.screenPadding)

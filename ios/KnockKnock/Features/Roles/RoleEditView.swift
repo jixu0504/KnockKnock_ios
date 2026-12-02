@@ -22,7 +22,11 @@
 
 import PhotosUI
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// RoleEditView 的 sheet(item:) 目标：`__new__` = 新建，其它 = operatorId。
 struct RoleEditTarget: Identifiable, Hashable {
@@ -129,7 +133,7 @@ struct RoleEditView: View {
             }
             .knockHideSystemChrome()
             .task { await load() }
-            .fullScreenCover(isPresented: $showKnockAvatarPicker) { knockAvatarSheet }
+            .knockFullScreen(isPresented: $showKnockAvatarPicker) { knockAvatarSheet }
             .onChange(of: photoItem) { _, newItem in
                 guard let newItem else { return }
                 Task { await loadPickedPhoto(newItem) }
@@ -922,7 +926,12 @@ enum AvatarImageProcessor {
     }
 
     static func squareJPEG(image: UIImage, maxSide: CGFloat = 1024) -> Data? {
-        guard let cgImage = image.cgImage else {
+        #if os(macOS)
+        let sourceCGImage = image.knockCGImage
+        #else
+        let sourceCGImage = image.cgImage
+        #endif
+        guard let cgImage = sourceCGImage else {
             // 无 CGImage（极少见）：退化为整体绘制缩放
             let side = min(image.size.width, image.size.height)
             guard side > 0 else { return nil }
@@ -945,8 +954,12 @@ enum AvatarImageProcessor {
         let target = min(CGFloat(pixelSide), maxSide)
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: target, height: target))
         let output = renderer.image { _ in
+            #if os(macOS)
+            UIImage(knockCGImage: cropped).draw(in: CGRect(x: 0, y: 0, width: target, height: target))
+            #else
             UIImage(cgImage: cropped, scale: 1, orientation: image.imageOrientation)
                 .draw(in: CGRect(x: 0, y: 0, width: target, height: target))
+            #endif
         }
         return output.jpegData(compressionQuality: 0.9)
     }

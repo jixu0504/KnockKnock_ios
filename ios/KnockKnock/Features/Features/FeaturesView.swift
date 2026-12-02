@@ -127,7 +127,7 @@ struct FeaturesView: View {
                 await refreshBadges()
             }
         }
-        .fullScreenCover(isPresented: $showKnowledgeSelfTest) {
+        .knockFullScreen(isPresented: $showKnowledgeSelfTest) {
             NavigationStack {
                 KnowledgeListView()
             }

@@ -20,7 +20,11 @@
 //
 
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 // MARK: - 系统导航栏 / 滚动边缘隐藏
 
@@ -28,18 +32,22 @@ extension View {
     /// 隐藏系统导航栏（设置域页面统一改用自绘标题 / `KnockHeader`）。
     func settingsKnockNavigationChrome() -> some View {
         self
-            .toolbar(.hidden, for: .navigationBar)
+            .knockHideToolbar()
             .settingsKnockScrollEdgeHidden()
     }
 
     /// iOS 26+ 关闭滚动边缘玻璃效果；旧系统为 no-op（计划书第五章 Liquid Glass 对策）。
     @ViewBuilder
     func settingsKnockScrollEdgeHidden() -> some View {
+        #if os(iOS)
         if #available(iOS 26.0, *) {
             self.scrollEdgeEffectHidden(true)
         } else {
             self
         }
+        #else
+        self
+        #endif
     }
 }
 

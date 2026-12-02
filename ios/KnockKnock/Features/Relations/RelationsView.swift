@@ -25,6 +25,8 @@ struct RelationsView: View {
 
     let operatorId: String
     let operatorName: String
+    /// 进入即打开「添加关系」Sheet（Mac 左栏「活动信息」入口用；默认 false，iOS 行为不变）。
+    var opensAddSheetOnAppear: Bool = false
 
     @State private var entries: [RelationEntryItem] = []
     @State private var candidates: [RelationOperatorItem] = []
@@ -109,7 +111,8 @@ struct RelationsView: View {
         .task {
             // 截图钩子：`--relations-demo-add` 自动打开添加 Sheet（仅模拟器自动化使用；
             // 轮询等待候选角色加载完成，避免数据加载慢时错过打开时机）
-            guard ProcessInfo.processInfo.arguments.contains("--relations-demo-add") else { return }
+            guard opensAddSheetOnAppear
+                    || ProcessInfo.processInfo.arguments.contains("--relations-demo-add") else { return }
             for _ in 0..<24 {
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 if !candidates.isEmpty { showAddSheet = true; return }
@@ -383,6 +386,8 @@ private struct RelationAddSheet: View {
 
     let operatorId: String
     let operatorName: String
+    /// 进入即打开「添加关系」Sheet（Mac 左栏「活动信息」入口用；默认 false，iOS 行为不变）。
+    var opensAddSheetOnAppear: Bool = false
     let candidates: [RelationOperatorItem]
     let typeOptions: [RelationTypeOptionItem]
     let onSaved: (RelationMutationItem) -> Void

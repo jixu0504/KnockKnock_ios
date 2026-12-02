@@ -15,7 +15,11 @@
 //
 
 import Foundation
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 import Combine
 
 // MARK: - 0.4.0 照片生成 UI 状态
@@ -747,6 +751,8 @@ final class ChatViewModel: ObservableObject {
             } else {
                 showFeedback("\(name)完成")
                 SelfTestLog.add("chat ops \(name) ok")
+                // 同步接入点 3：本地写入（删除 / 撤回等）后触发（空实现，零副作用）
+                SyncTrigger.shared.onLocalWrite()
                 // 先按 messageId 精确落变更：不等下一次网络/分页刷新，气泡立即变（撤回/删除即时生效）。
                 if let mutation, !Self.isLegacyMergeSimulationEnabled {
                     await applyLocalMutation(mutation, operation: name)
@@ -973,6 +979,8 @@ final class ChatViewModel: ObservableObject {
                 if !final.isEmpty { message.text = final }
                 if message.text.isEmpty { message.text = "（本轮无可见文本）" }
                 statusLine = session.map { "\($0.modeText) · 私聊" } ?? "在线"
+                // 同步接入点 3：发送成功后触发（空实现，零副作用）
+                SyncTrigger.shared.onLocalWrite()
             } else {
                 let reason = result.error.isEmpty ? "本轮未生成可见回复" : result.error
                 message.text = "发送失败：\(reason)"

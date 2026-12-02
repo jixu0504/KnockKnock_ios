@@ -18,6 +18,9 @@
 
 import SwiftUI
 
+// iOS 入口。macOS 侧的 `@main` 在 `ios/KnockKnockMac/KnockKnockMacApp.swift`（计划书 §7.2）。
+// `RootShell` / `RootTabView` 保持 internal，供两端复用（Mac 直接嵌 `RootTabView`）。
+#if os(iOS)
 @main
 struct KnockKnockApp: App {
     init() {
@@ -43,6 +46,7 @@ struct KnockKnockApp: App {
         }
     }
 }
+#endif
 
 // MARK: - 正式壳根容器（持有 AppEnvironment / AppRouter / 生命周期与自动化钩子）
 
@@ -154,7 +158,7 @@ struct RootTabView: View {
                 .tag(AppTab.settings)
         }
         // 计划书 7.1-9：系统 TabBar 必须隐藏且无玻璃边缘
-        .toolbar(.hidden, for: .tabBar)
+        .knockHideTabBar()
         .tint(KnockTokens.electric)
         .preferredColorScheme(settings.appearance.colorScheme)
         // T53：字体大小（小/标准/大）→ 全局 Dynamic Type 缩放（聊天与列表字体一并生效）
@@ -207,7 +211,7 @@ private struct TabRootStack<Root: View>: View {
                     KnockTabBar(items: tabItems, selection: $router.selectedTab)
                 }
         }
-        .toolbar(.hidden, for: .tabBar)
+        .knockHideTabBar()
     }
 }
 

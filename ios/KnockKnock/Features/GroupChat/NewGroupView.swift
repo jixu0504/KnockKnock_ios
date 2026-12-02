@@ -61,7 +61,7 @@ struct NewGroupView: View {
             .knockScrollEdgeEffectHidden()
         }
         .background(KnockCamoBackground())
-        .toolbar(.hidden, for: .navigationBar)
+        .knockHideToolbar()
         .task { await loadRoles() }
     }
 

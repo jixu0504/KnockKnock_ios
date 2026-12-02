@@ -46,14 +46,28 @@ struct ChatView: View {
     @State private var pendingDeleteMessage: ChatMessage?
     /// T55：聊天模式选择弹窗（线上 / 线下 / 导演）
     @State private var isModePickerPresented = false
+    /// Mac 分栏模式：列表常驻左侧，聊天页不再需要返回键，也不重复加页边距。
+    private let embeddedInSplit: Bool
+    /// Mac 分栏模式下由右栏容器自绘顶栏，聊天页不再画自己的顶栏。
+    private let showsHeader: Bool
+    /// 顶部「消息滚到顶栏下方渐隐」的边界效果（默认关；仅 Mac 分栏传开，iOS 行为不变）。
+    private let showsTopScrollFade: Bool
 
-    init(sessionId: String) {
+    init(
+        sessionId: String,
+        embeddedInSplit: Bool = false,
+        showsHeader: Bool = true,
+        showsTopScrollFade: Bool = false
+    ) {
         _model = StateObject(wrappedValue: ChatViewModel(sessionId: sessionId))
+        self.embeddedInSplit = embeddedInSplit
+        self.showsHeader = showsHeader
+        self.showsTopScrollFade = showsTopScrollFade
     }
 
     var body: some View {
         VStack(spacing: 6) {
-            header
+            if showsHeader { header }
             // 参考图：消息 + 输入栏同处一块内凹圆角面板
             VStack(spacing: 0) {
                 timeline
@@ -61,13 +75,13 @@ struct ChatView: View {
             }
             .background(KnockTokens.chatPanel)
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .padding(.horizontal, KnockTokens.screenPadding)
+            .padding(.horizontal, embeddedInSplit ? 0 : KnockTokens.screenPadding)
             .padding(.bottom, 4)
         }
         .background(chatBackground)
         // 计划书 2.3 / 7.1-9：隐藏系统导航栏与 TabBar，顶栏自绘
-        .toolbar(.hidden, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
+        .knockHideToolbar()
+        .knockHideTabBar()
         // 键盘避让由 GlassInputBar 显式监听抬升（此处禁用系统自动推导，避免双重偏移）
         .ignoresSafeArea(.keyboard, edges: .bottom)
         // T55：模式弹窗（自绘敲敲面板，替代系统 confirmationDialog）
@@ -240,7 +254,7 @@ struct ChatView: View {
             confirmPendingDelete()
         }
         // T42 图片全屏查看
-        .fullScreenCover(item: $model.fullscreenImage) { message in
+        .knockFullScreen(item: $model.fullscreenImage) { message in
             FullScreenImageView(
                 url: model.imageURL(for: message),
                 caption: message.text,
@@ -266,6 +280,10 @@ struct ChatView: View {
         .onReceive(NotificationCenter.default.publisher(for: .chatOpsSelftestRefresh)) { _ in
             Task { await model.refresh() }
         }
+        // 外部请求打开「聊天模式」弹窗（Mac 左栏「关键信息」入口 → 与顶栏模式胶囊同一套机制）
+        .onReceive(NotificationCenter.default.publisher(for: .knockOpenChatModePicker)) { _ in
+            isModePickerPresented = true
+        }
     }
 
     // MARK: - 顶栏（标题真居中 + 模式小按钮在名称下方）
@@ -275,7 +293,7 @@ struct ChatView: View {
     /// 参考图聊天顶栏：浮动圆角黑条 = 返回 + 黄色手机标识 + 左对齐名称 + 右侧模式胶囊。
     private var header: some View {
         HStack(spacing: KnockTokens.spacingS) {
-            backButton
+            if !embeddedInSplit { backButton }
             Image("KnockPhone")
                 .resizable()
                 .scaledToFit()
@@ -291,7 +309,7 @@ struct ChatView: View {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .fill(KnockTokens.chatHeaderBar)
         )
-        .padding(.horizontal, KnockTokens.screenPadding)
+        .padding(.horizontal, embeddedInSplit ? 0 : KnockTokens.screenPadding)
         .padding(.top, KnockTokens.spacingXS)
     }
 
@@ -558,6 +576,20 @@ struct ChatView: View {
                             .transition(.opacity)
                     }
 
+                    // Mac 分栏：时间线末尾的「· 以上为最新 ·」提示（参考图底部灰字，iOS 不显示）
+                    if showsTopScrollFade && !model.messages.isEmpty {
+                        KnockText(
+                            "· 以上为最新 ·",
+                            role: .caption,
+                            color: KnockTokens.timestampText,
+                            lineLimit: 1,
+                            alignment: .center
+                        )
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 14)
+                        .accessibilityLabel("以上为最新消息")
+                    }
+
                     Color.clear
                         .frame(height: 1)
                         .id("timeline-bottom")
@@ -570,6 +602,8 @@ struct ChatView: View {
             .scrollDismissesKeyboard(.interactively)
             // 计划书 7.1-9 / 第五章：iOS 26+ 关闭系统滚动边缘玻璃效果
             .knockScrollEdgeEffectHidden()
+            // Mac 分栏：消息滚到顶栏下方时渐隐（macOS 26+ 走系统软边缘，低版本自绘遮罩）
+            .knockTopScrollFade(enabled: showsTopScrollFade, tint: KnockTokens.chatPanel)
             // 只在「末尾新增」时滚到底（发送/首屏），前插更早消息时不打断阅读位置；
             // T59：以最后一个显示项 id/文本为准（一条消息展开多段后仍能跟随打字机滚动）。
             .onChange(of: model.displayItems.last?.id) { _, _ in
@@ -959,6 +993,13 @@ struct ChatView: View {
     }
 }
 
+// MARK: - 外部通知（Mac 左栏「关键信息」入口复用同一套模式切换）
+
+extension Notification.Name {
+    /// 请求打开聊天模式弹窗；`object` 可带 sessionId 以只作用于当前会话。
+    static let knockOpenChatModePicker = Notification.Name("knockOpenChatModePicker")
+}
+
 // MARK: - 时间分隔条（图 A：`- 一分钟前 -` 灰色居中）
 
 /// 时间分隔：13pt medium `#8A8A8E`，居中 `- … -`（计划书 1.1 / 7.1-7）。
@@ -978,17 +1019,65 @@ struct TimeSeparator: View {
     }
 }
 
+// MARK: - 顶部渐隐边界（Mac 分栏用）
+
+extension View {
+    /// 顶部「消息渐隐消失」边界：
+    /// - macOS 26+：系统 `scrollEdgeEffectStyle(.soft, for: .top)`；
+    /// - 更早系统（含 iOS）：自绘一条与面板底色**完全相同**的渐变遮罩（面板底 → 透明），
+    ///   避免出现一条颜色对不上的横带。`enabled == false` 时原样返回（iOS 默认行为不变）。
+    @ViewBuilder
+    func knockTopScrollFade(enabled: Bool, tint: Color) -> some View {
+        if enabled {
+            #if os(macOS)
+            if #available(macOS 26.0, *) {
+                self.scrollEdgeEffectStyle(.soft, for: .top)
+            } else {
+                self.overlay(alignment: .top) {
+                    LinearGradient(
+                        colors: [tint, tint.opacity(0)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: 34)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
+            #else
+            self.overlay(alignment: .top) {
+                LinearGradient(
+                    colors: [tint, tint.opacity(0)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: 34)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+            #endif
+        } else {
+            self
+        }
+    }
+}
+
 // MARK: - 滚动边缘效果（iOS 26+ 条件编译）
 
 extension View {
     /// 计划书第五章 / 7.1-9：关闭系统滚动边缘玻璃效果（仅 iOS 26+ 存在该 API）。
+    /// iOS 走系统 API；macOS 由 `KnockMacCompat` 提供同名 no-op（AppKit 没有该效果）。
     @ViewBuilder
     func knockScrollEdgeEffectHidden() -> some View {
+        #if os(iOS)
         if #available(iOS 26.0, *) {
             self.scrollEdgeEffectHidden()
         } else {
             self
         }
+        #else
+        self
+        #endif
     }
 }
 

@@ -13,7 +13,11 @@
 //
 
 import Foundation
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 @MainActor
 enum ChatOpsAutomation {
@@ -249,7 +253,11 @@ enum ChatOpsAutomation {
                 withAttributes: attributes
             )
         }
+        #if os(macOS)
+        guard let data = image.knockPNGData else { return nil }
+        #else
         guard let data = image.pngData() else { return nil }
+        #endif
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("rhodes-t42-fixture-\(UUID().uuidString).png")
         do {

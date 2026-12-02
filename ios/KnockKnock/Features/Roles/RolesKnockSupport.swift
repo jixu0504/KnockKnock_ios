@@ -28,11 +28,7 @@ import SwiftUI
 private struct KnockScrollEdgeHiddenModifier: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content.scrollEdgeEffectHidden()
-        } else {
-            content
-        }
+        content.knockScrollEdgeEffectHidden()
     }
 }
 
@@ -46,7 +42,7 @@ extension View {
     /// ```
     func knockHideSystemChrome() -> some View {
         self
-            .toolbar(.hidden, for: .navigationBar)
+            .knockHideToolbar()
             .modifier(KnockScrollEdgeHiddenModifier())
     }
 }

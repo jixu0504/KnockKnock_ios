@@ -42,8 +42,12 @@ struct GroupChatView: View {
     /// 群聊模式切换弹窗（线上 / 线下 / 导演）
     @State private var isModePickerPresented = false
 
-    init(sessionId: String) {
+    /// Mac 分栏模式：列表常驻左侧，群聊页不再需要返回键，也不重复加页边距。
+    private let embeddedInSplit: Bool
+
+    init(sessionId: String, embeddedInSplit: Bool = false) {
         _model = StateObject(wrappedValue: GroupChatViewModel(sessionId: sessionId))
+        self.embeddedInSplit = embeddedInSplit
     }
 
     var body: some View {
@@ -61,13 +65,13 @@ struct GroupChatView: View {
             }
             .background(KnockTokens.chatPanel)
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .padding(.horizontal, KnockTokens.screenPadding)
+            .padding(.horizontal, embeddedInSplit ? 0 : KnockTokens.screenPadding)
             .padding(.bottom, 4)
         }
         .background(GlassTokens.chatBackground)
         // 计划书 2.3 / 7.1-9：隐藏系统导航栏与 TabBar
-        .toolbar(.hidden, for: .navigationBar)
-        .toolbar(.hidden, for: .tabBar)
+        .knockHideToolbar()
+        .knockHideTabBar()
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .task {
             await model.load()
@@ -649,7 +653,7 @@ struct GroupChatView: View {
     /// 参考图聊天顶栏（群聊版）：浮动圆角黑条 = 返回 + 黄色手机标识 + 群名 + 成员胶囊。
     private var header: some View {
         HStack(spacing: KnockTokens.spacingS) {
-            backButton
+            if !embeddedInSplit { backButton }
             Image("KnockPhone")
                 .resizable()
                 .scaledToFit()
@@ -690,7 +694,7 @@ struct GroupChatView: View {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .fill(KnockTokens.chatHeaderBar)
         )
-        .padding(.horizontal, KnockTokens.screenPadding)
+        .padding(.horizontal, embeddedInSplit ? 0 : KnockTokens.screenPadding)
         .padding(.top, KnockTokens.spacingXS)
     }
 
@@ -982,7 +986,7 @@ struct GroupMembersSheet: View {
             .knockScrollEdgeEffectHidden()
         }
         .background(KnockTokens.canvas)
-        .toolbar(.hidden, for: .navigationBar)
+        .knockHideToolbar()
         .presentationDetents([.large, .medium], selection: $detent)
         .presentationBackground(KnockTokens.canvas)
         // 0.4.3 R1：移出成员二次确认（敲敲自绘面板；文案写明历史发言 / 记忆保留）

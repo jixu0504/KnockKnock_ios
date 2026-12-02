@@ -18,7 +18,11 @@
 
 import SwiftUI
 import UniformTypeIdentifiers
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 // MARK: - 导出文档（fileExporter 用）
 

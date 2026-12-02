@@ -10,7 +10,11 @@
 //
 
 import Foundation
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// 时间线展示行（一条 DB 行可展开成多段；id 稳定用于 ForEach/scrollTo）
 struct GroupBubbleRow: Identifiable, Hashable {
@@ -333,6 +337,8 @@ final class GroupChatViewModel: ObservableObject {
             showFeedback("发送失败：\(reason)")
         } else {
             showFeedback("群成员已回应")
+            // 同步接入点 3：群聊发送成功后触发（空实现，零副作用）
+            SyncTrigger.shared.onLocalWrite()
         }
         GroupSelfTestLog.add(
             "group view send done ok=\(result.ok) user=\(result.userMessageId) ai=\(result.aiMessageId) " +

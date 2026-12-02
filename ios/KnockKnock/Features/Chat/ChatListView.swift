@@ -82,7 +82,7 @@ struct ChatListView: View {
             .refreshable { await reload() }
         }
         // 计划书 2.3 / 7.1-9：隐藏系统导航栏（TabBar 由 RootTabView 统一隐藏）
-        .toolbar(.hidden, for: .navigationBar)
+        .knockHideToolbar()
         .overlay {
             if isOverflowPresented {
                 overflowOverlay

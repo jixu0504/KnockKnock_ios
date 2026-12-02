@@ -20,7 +20,11 @@
 //
 
 import SwiftUI
+#if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 /// 角色列表二级筛选（纯展示过滤；不改数据层与 bridge 调用）。
 enum RoleListFilter: String, CaseIterable, Hashable, Identifiable {
@@ -280,6 +284,8 @@ struct RolesView: View {
                 roleId: target.operatorId,
                 onSaved: { item in
                     SelfTestLog.add("roles roleEdit saved id=\(item.id) name=\(item.name)")
+                    // 同步接入点 3：角色保存成功后触发（空实现，零副作用）
+                    SyncTrigger.shared.onLocalWrite()
                     Task { @MainActor in await reload() }
                 },
                 onDeleted: { id in

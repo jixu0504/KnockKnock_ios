@@ -167,7 +167,7 @@ struct MomentsView: View {
             }
             .environmentObject(environment)
         }
-        .fullScreenCover(item: $fullscreenImage) { moment in
+        .knockFullScreen(item: $fullscreenImage) { moment in
             MomentFullscreenImage(imageId: moment.imageId) { fullscreenImage = nil }
         }
         .knockConfirmDialog(

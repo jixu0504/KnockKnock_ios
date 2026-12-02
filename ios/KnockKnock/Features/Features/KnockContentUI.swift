@@ -28,27 +28,35 @@ import SwiftUI
 extension View {
     /// 隐藏系统 NavigationBar（页面改用 `KnockHeader` 自绘顶栏）。
     func knockHiddenNavigationBar() -> some View {
-        toolbar(.hidden, for: .navigationBar)
+        knockHideToolbar()
     }
 
     /// 关闭滚动边缘效果（iOS 26+）：避免系统在导航栏/安全区边缘叠加玻璃模糊。
     @ViewBuilder
     func knockScrollEdgeHidden() -> some View {
+        #if os(iOS)
         if #available(iOS 26.0, *) {
             scrollEdgeEffectHidden(true)
         } else {
             self
         }
+        #else
+        self
+        #endif
     }
 
     /// iOS 26+ 固定纯色工具条背景（兜底：自定义顶栏下不出现系统玻璃）。
     @ViewBuilder
     func knockToolbarBackgroundHidden() -> some View {
+        #if os(iOS)
         if #available(iOS 26.0, *) {
             toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         } else {
             self
         }
+        #else
+        self
+        #endif
     }
 }
 

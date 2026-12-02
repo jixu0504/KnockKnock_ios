@@ -61,7 +61,7 @@ struct NewChatView: View {
                 .knockScrollEdgeEffectHidden()
             }
         }
-        .toolbar(.hidden, for: .navigationBar)
+        .knockHideToolbar()
         .task { await reload() }
     }
 
