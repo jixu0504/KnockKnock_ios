@@ -7,9 +7,6 @@ import com.rhodes.privatechat.shared.domain.automation.NotificationCopy
 import com.rhodes.privatechat.shared.domain.automation.NotificationEvent
 import platform.Foundation.NSLock
 import platform.Foundation.NSOperationQueue
-import platform.Foundation.NSURL
-import platform.UIKit.UIApplication
-import platform.UIKit.UIApplicationOpenSettingsURLString
 import platform.UserNotifications.UNAuthorizationOptionAlert
 import platform.UserNotifications.UNAuthorizationOptionBadge
 import platform.UserNotifications.UNAuthorizationOptionProvisional
@@ -114,14 +111,9 @@ object IosNotificationScheduler {
         }
     }
 
-    /** 打开系统「设置 → 通知 → RhodesLink」（权限被拒后的引导，T13 §1.3）。 */
+    /** 打开系统「设置 → 通知 → RhodesLink」（权限被拒后的引导，T13 §1.3；URL 与打开方式按平台 actual）。 */
     fun openSettings() {
-        val url = NSURL(string = UIApplicationOpenSettingsURLString) ?: return
-        UIApplication.sharedApplication.openURL(
-            url,
-            options = emptyMap<Any?, Any>(),
-            completionHandler = null,
-        )
+        openPlatformSettings()
     }
 
     // ---------------------------------------------------------------- 调度

@@ -43,6 +43,7 @@ import com.rhodes.privatechat.shared.photogen.shouldRequestPhoto
 import com.rhodes.privatechat.shared.platformSynchronized
 import com.rhodes.privatechat.shared.security.toByteArray
 import com.rhodes.privatechat.shared.security.toNSData
+import com.rhodes.privatechat.shared.ui.util.upscaleAvatarPng
 import com.rhodes.privatechat.shared.settings.SettingsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -51,8 +52,6 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock as DateTimeClock
 import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
-import platform.CoreGraphics.CGRectMake
-import platform.CoreGraphics.CGSizeMake
 import platform.Foundation.NSBundle
 import platform.Foundation.NSData
 import platform.Foundation.NSLog
@@ -60,11 +59,6 @@ import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSUserDefaults
 import platform.Foundation.dataWithContentsOfFile
 import platform.Foundation.writeToFile
-import platform.UIKit.UIImage
-import platform.UIKit.UIImagePNGRepresentation
-import platform.UIKit.UIGraphicsBeginImageContextWithOptions
-import platform.UIKit.UIGraphicsEndImageContext
-import platform.UIKit.UIGraphicsGetImageFromCurrentImageContext
 import kotlin.native.ObjCName
 
 /**
@@ -1081,18 +1075,8 @@ internal object PhotoReferenceLoader {
             ?: bundle.pathForResource(fileName, ofType = extension)
     }
 
-    /** 等比放大到 `side×side` 并编码 PNG（CoreGraphics；不做高质量插值，仅满足尺寸下限）。 */
-    private fun upscalePng(bytes: ByteArray, side: Int): ByteArray? {
-        val data = bytes.toNSData() ?: return null
-        val image = UIImage.imageWithData(data) ?: return null
-        val size = CGSizeMake(side.toDouble(), side.toDouble())
-        UIGraphicsBeginImageContextWithOptions(size, true, 1.0)
-        image.drawInRect(CGRectMake(0.0, 0.0, side.toDouble(), side.toDouble()))
-        val scaled = UIGraphicsGetImageFromCurrentImageContext()
-        UIGraphicsEndImageContext()
-        if (scaled == null) return null
-        return UIImagePNGRepresentation(scaled)?.toByteArray()
-    }
+    /** 等比放大到 `side×side` 并编码 PNG（平台实现：iOS=UIKit，macOS=AppKit）。 */
+    private fun upscalePng(bytes: ByteArray, side: Int): ByteArray? = upscaleAvatarPng(bytes, side)
 
 }
 

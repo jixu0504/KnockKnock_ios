@@ -19,10 +19,12 @@ sqldelight {
 
 kotlin {
     // iOS-port：真机 + Apple Silicon 模拟器两个 target，导出静态 framework 供 Xcode 集成
+    // Mac-port：追加 macosArm64，与 iOS 共用 appleMain（Foundation-only 的 51 个文件）
     val iosArm64Target = iosArm64()
     val iosSimulatorTarget = iosSimulatorArm64()
-    listOf(iosArm64Target, iosSimulatorTarget).forEach { iosTarget ->
-        iosTarget.binaries.framework {
+    val macosArm64Target = macosArm64()
+    listOf(iosArm64Target, iosSimulatorTarget, macosArm64Target).forEach { appleTarget ->
+        appleTarget.binaries.framework {
             baseName = "Shared"
             isStatic = true
         }
@@ -44,7 +46,17 @@ kotlin {
         commonTest.dependencies {
             implementation(kotlin("test"))
         }
+        // appleMain：由 Kotlin 默认层级模板（apple 组）自动创建，iosMain/macosMain 均 dependsOn 它；
+        // SQLDelight native-driver 与 Ktor Darwin 引擎在 iOS/macOS 两端通用，放 appleMain 供共享代码使用。
+        appleMain.dependencies {
+            implementation(libs.sqldelight.native)
+            implementation(libs.ktor.client.darwin)
+        }
         iosMain.dependencies {
+            implementation(libs.sqldelight.native)
+            implementation(libs.ktor.client.darwin)
+        }
+        macosMain.dependencies {
             implementation(libs.sqldelight.native)
             implementation(libs.ktor.client.darwin)
         }
@@ -61,4 +73,15 @@ tasks.matching { it.name == "linkDebugTestIosSimulatorArm64" }.configureEach {
 }
 tasks.matching { it.name == "iosSimulatorArm64Test" }.configureEach {
     dependsOn(copyIosTestResources)
+}
+// macOS 测试资源：同 iOS 口径，把 commonTest resources 拷进 macos debugTest bundle 目录。
+val copyMacosTestResources = tasks.register<Copy>("copyMacosTestResources") {
+    from("src/commonTest/resources")
+    into(layout.buildDirectory.dir("bin/macosArm64/debugTest"))
+}
+tasks.matching { it.name == "linkDebugTestMacosArm64" }.configureEach {
+    finalizedBy(copyMacosTestResources)
+}
+tasks.matching { it.name == "macosArm64Test" }.configureEach {
+    dependsOn(copyMacosTestResources)
 }

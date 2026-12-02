@@ -10,6 +10,7 @@ import platform.Foundation.NSOperationQueue
 import platform.Foundation.NSURL
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
+import platform.UIKit.UIApplicationOpenSettingsURLString
 import platform.UIKit.UIViewController
 import platform.UIKit.UIWindow
 import platform.UIKit.popoverPresentationController
@@ -84,4 +85,17 @@ object IosPlatformServices {
         val anyWindow = app.windows.firstOrNull { it is UIWindow } as? UIWindow
         return anyWindow?.rootViewController
     }
+}
+
+/** iOS 系统设置页 URL（app-settings:）。 */
+actual val platformSettingsURL: String = UIApplicationOpenSettingsURLString
+
+/** iOS 打开系统设置页：UIApplication.openURL。 */
+actual fun openPlatformSettings() {
+    val url = NSURL(string = platformSettingsURL) ?: return
+    UIApplication.sharedApplication.openURL(
+        url,
+        options = emptyMap<Any?, Any>(),
+        completionHandler = null,
+    )
 }
