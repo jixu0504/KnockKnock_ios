@@ -640,6 +640,11 @@ struct ChatView: View {
                 .padding(.top, 10)
                 .padding(.bottom, 12)
             }
+            // 首次出现时直接把内容定位到末尾：否则会先渲染最旧一屏，再由
+            // scrollToBottom 动画滚到最新，观感上就是「打开会话时跳一下」。
+            // 锚点必须是常量：若依赖 model.messages.isEmpty，加载中取值翻转会反复
+            // 重建 ScrollView，连带取消加载任务，表现为「打开会话空白」。
+            .defaultScrollAnchor(.bottom)
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
             // 计划书 7.1-9 / 第五章：iOS 26+ 关闭系统滚动边缘玻璃效果
@@ -653,8 +658,10 @@ struct ChatView: View {
             // 只在「末尾新增」时滚到底（发送/首屏），前插更早消息时不打断阅读位置；
             // T59：以最后一个显示项 id/文本为准（一条消息展开多段后仍能跟随打字机滚动）。
             .onChange(of: model.displayItems.last?.id) { _, _ in
-                scrollToBottom(proxy)
-                if !didInitialScroll {
+                // 首屏落位用无动画（配合 defaultScrollAnchor，正常情况下不会产生可见位移）
+                let isFirstLayout = !didInitialScroll
+                scrollToBottom(proxy, animated: !isFirstLayout)
+                if isFirstLayout {
                     didInitialScroll = true
                     // 首屏滚动到底完成后再延迟开启分页：LazyVStack 初始布局的 onAppear
                     // 可能在滚到底后一拍才派发，立即开启会误触发一次预加载。
