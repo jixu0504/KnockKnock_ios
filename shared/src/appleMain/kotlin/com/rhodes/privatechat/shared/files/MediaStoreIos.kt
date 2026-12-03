@@ -50,6 +50,37 @@ class MediaStoreIos : MediaStore {
         return FileIo.delete(path)
     }
 
+    // ---------- media-synced（跨设备按需下载目录，独立于主 media 根） ----------
+
+    override fun writeSyncedBytes(relativePath: String, bytes: ByteArray): Boolean {
+        if (bytes.isEmpty()) return false
+        val absolute = "${MediaDirectory.syncedMediaRootPath()}/$relativePath"
+        MediaDirectory.ensureDirectory(absolute.substringBeforeLast('/'))
+        return FileIo.writeBytes(absolute, bytes)
+    }
+
+    override fun existsSynced(relativePath: String): Boolean =
+        FileIo.exists("${MediaDirectory.syncedMediaRootPath()}/$relativePath")
+
+    override fun fileUrlSynced(relativePath: String): String =
+        "file://${MediaDirectory.syncedMediaRootPath()}/$relativePath"
+
+    override fun deleteAllSynced(): Boolean =
+        FileIo.delete(MediaDirectory.syncedMediaRootPath())
+
+    override fun syncedDirectorySizeBytes(): Long {
+        val root = MediaDirectory.syncedMediaRootPath()
+        val fm = platform.Foundation.NSFileManager.defaultManager
+        if (!fm.fileExistsAtPath(root)) return 0L
+        val subpaths = fm.subpathsAtPath(root) ?: return 0L
+        var total = 0L
+        for (item in subpaths) {
+            val rel = item as? String ?: continue
+            total += (FileIo.readBytes("$root/$rel")?.size ?: 0).toLong()
+        }
+        return total
+    }
+
     companion object {
         private val MEDIA_SUBDIRS = listOf("images", "chat_images", "voice", "newspapers")
     }

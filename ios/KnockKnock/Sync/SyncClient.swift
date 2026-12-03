@@ -102,4 +102,9 @@ enum SyncClient {
 
     static func status() -> SyncStatusItem { SyncStatusItem(dto: bridge.status()) }
     static func diagnostics() -> [SyncConflictItem] { bridge.diagnostics().map(SyncConflictItem.init) }
+
+    /// 已同步（按需下载）图片目录占用字节数。
+    static func syncedMediaBytes() -> Int64 { bridge.syncedMediaBytes() }
+    /// 清理 media-synced（下次渲染会再按需拉回）。返回是否成功。
+    @discardableResult static func clearSyncedMedia() -> Bool { bridge.clearSyncedMedia() }
 }

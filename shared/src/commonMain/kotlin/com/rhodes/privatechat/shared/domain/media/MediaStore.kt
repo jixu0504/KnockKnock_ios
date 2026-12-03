@@ -46,6 +46,27 @@ interface MediaStore {
      * `File(path.removePrefix("file://")).delete()`；iOS 收窄为根内删除，越界返回 false）。
      */
     fun deleteAbsolutePath(path: String): Boolean
+
+    // ---------- 跨设备按需下载目录（Application Support/media-synced/，独立于主 media 根） ----------
+    //
+    // 需求：同步来的图片按需落到**独立目录**，删掉整个目录即可一键清理、下次渲染再拉。
+    // 只在此目录放同步下载的媒体；主 media/ 语义不变（C5：写盘仍经 MediaStore 层）。
+    // 提供安全默认实现，未接入同步的平台/测试实现无需改动（no-op）。
+
+    /** 写入 media-synced 下的相对路径（父目录幂等创建）。默认 no-op。 */
+    fun writeSyncedBytes(relativePath: String, bytes: ByteArray): Boolean = false
+
+    /** media-synced 下相对路径是否存在。默认 false。 */
+    fun existsSynced(relativePath: String): Boolean = false
+
+    /** media-synced 下相对路径 → 绝对 file:// URL。默认空串。 */
+    fun fileUrlSynced(relativePath: String): String = ""
+
+    /** 删除整个 media-synced 目录（不存在视作成功）。默认 no-op。 */
+    fun deleteAllSynced(): Boolean = false
+
+    /** media-synced 目录占用字节数（不递归统计失败时返回 0）。默认 0。 */
+    fun syncedDirectorySizeBytes(): Long = 0L
 }
 
 /**

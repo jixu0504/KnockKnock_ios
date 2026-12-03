@@ -215,6 +215,22 @@ final class AppGraphClient {
     /// 跨设备同步桥（T8）：Swift 包装在 `Sync/SyncClient.swift` 中，这里只暴露 shared 桥对象。
     var syncBridge: SyncBridge { graph.sync() }
 
+    /// 图片按需下载（T12）：本地缺图时从同步目录拉到 media-synced，成功后返回 true。
+    func ensureSyncedMedia(imageId: String) async -> Bool {
+        await withCheckedContinuation { continuation in
+            graph.sync().ensureMedia(imageId: imageId) { ok in
+                continuation.resume(returning: ok.boolValue)
+            }
+        }
+    }
+
+    /// 清理 media-synced（下次渲染会再按需拉回）。
+    @discardableResult
+    func clearSyncedMedia() -> Bool { graph.sync().clearSyncedMedia() }
+
+    /// media-synced 目录占用字节数。
+    func syncedMediaBytes() -> Int64 { graph.sync().syncedMediaBytes() }
+
     // MARK: 启动播种（幂等；Phase 3 壳在无会话时调用，正式 App 由 onboarding 取代）
 
     func bootstrap() async -> (count: Int, error: String?) {

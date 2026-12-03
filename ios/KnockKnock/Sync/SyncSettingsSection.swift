@@ -22,6 +22,7 @@ struct SyncSettingsSection: View {
     @State private var folderPath: String?
     @State private var status: SyncStatusItem?
     @State private var conflicts: [SyncConflictItem] = []
+    @State private var syncedBytes: Int64 = 0
     @State private var showDiagnostics: Bool = false
     @State private var toast: String?
 
@@ -174,6 +175,13 @@ struct SyncSettingsSection: View {
             }
             .buttonStyle(KnockSecondaryButtonStyle(fullWidth: false, height: KnockTokens.buttonHeight))
 
+            Button("清理已同步图片") {
+                SyncClient.clearSyncedMedia()
+                syncedBytes = SyncClient.syncedMediaBytes()
+                showToast("已清理本地已同步图片缓存")
+            }
+            .buttonStyle(KnockSecondaryButtonStyle(fullWidth: false, height: KnockTokens.buttonHeight))
+
             Spacer(minLength: 0)
         }
     }
@@ -232,6 +240,7 @@ struct SyncSettingsSection: View {
         if status.rejectedLines > 0 { parts.append("拒绝 \(status.rejectedLines) 行（版本更旧/无法应用）") }
         if status.cursorResets > 0 { parts.append("游标重置 \(status.cursorResets) 次") }
         if status.conflictCopies > 0 { parts.append("合并冲突副本 \(status.conflictCopies) 个") }
+        if syncedBytes > 0 { parts.append("已同步图片 \(syncedBytes / 1024) KB") }
         return parts.joined(separator: " · ")
     }
 
@@ -246,9 +255,11 @@ struct SyncSettingsSection: View {
         folderPath = SyncFolderStoreProvider.uiStore.displayPath
         status = SyncClient.status()
         conflicts = SyncClient.diagnostics()
+        syncedBytes = SyncClient.syncedMediaBytes()
         SyncTrigger.shared.onStatusChange = { item in
             status = item
             conflicts = SyncClient.diagnostics()
+            syncedBytes = SyncClient.syncedMediaBytes()
         }
     }
 

@@ -345,11 +345,32 @@ private struct KnockContextMenuModifier: ViewModifier {
                     .accessibilityHidden(true)
                 #endif
             }
+            #if os(macOS)
+            // 桌面端：右键弹同一份动作（自绘面板仍是同一个 KnockMenuCenter，
+            // 只是触发从「长按」换成「右键」——鼠标长按既不合习惯，也常被判成拖拽）。
+            // contentShape 必须先补：行内容多为透明间距，不补的话右键在留白处不命中，
+            // 表现为「右键没反应」。
+            .contentShape(Rectangle())
+            .contextMenu {
+                ForEach(actions.filter(\.isEnabled)) { action in
+                    Button(role: action.role == .destructive ? .destructive : nil) {
+                        action.action()
+                    } label: {
+                        if let icon = action.systemImage {
+                            Label(action.title, systemImage: icon)
+                        } else {
+                            Text(action.title)
+                        }
+                    }
+                }
+            }
+            #else
             // 高优先级长按：不劫持快速点击；拖动 > 22pt 时长按失败，滚动照常
             .highPriorityGesture(
                 LongPressGesture(minimumDuration: 0.35, maximumDistance: 22)
                     .onEnded { _ in presentMenu() }
             )
+            #endif
             .modifier(KnockAccessibilityMenuActions(actions: actions.filter(\.isEnabled)))
     }
 

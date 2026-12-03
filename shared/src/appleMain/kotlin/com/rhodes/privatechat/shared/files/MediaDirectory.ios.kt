@@ -56,6 +56,9 @@ object MediaDirectory {
 
     fun mediaRootPath(): String = applicationSupportDirectory() + "/$MEDIA_ROOT_NAME"
 
+    /** 跨设备按需下载的独立目录（用户要求单独存放，便于一键清理）：Application Support/media-synced。 */
+    fun syncedMediaRootPath(): String = applicationSupportDirectory() + "/media-synced"
+
     /** 创建 media 根目录 + 全部子目录；返回实际存在的目录路径列表。 */
     fun ensureMediaStructure(): List<String> {
         val fm = NSFileManager.defaultManager

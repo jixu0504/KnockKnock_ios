@@ -91,6 +91,7 @@ class SyncEngine(
             publish(SyncPhase.APPENDING, dev, enabledFlag = true, authorized = true, stats = stats)
             val clock = LamportClock(repo.lamport())
             appendDirty(dev, store, stats, clock)
+            backfillMediaOnce(dev, store)
             appendSettings(dev, store, stats, clock)
             repo.setLamport(clock.value)
 
@@ -101,6 +102,8 @@ class SyncEngine(
                 stats.note("full-rescan")
             }
             readPeers(dev, store, stats, clock)
+            // 下载本轮远端消息引用、但本地缺失的图片到 media-synced（渲染即可解析；失败留待下次/渲染重试）。
+            mediaSync.flush(store)
             repo.setLamport(clock.value)
 
             publish(SyncPhase.IDLE, dev, enabledFlag = true, authorized = true, stats = stats)
@@ -119,6 +122,20 @@ class SyncEngine(
     private fun ensureSeeded(dev: String) {
         if (repo.isSeeded(dev)) return
         repo.backfillAll()
+    }
+
+    // ---------- 图片历史上传回填（每设备一次性） ----------
+
+    /**
+     * 接通图片同步前，历史消息早已作为「干净行」推送、其图片从未上传。此处一次性扫描全库
+     * `media/` 引用并把本地图片补传到同步目录，之后由对端按需下载。每设备只做一次（flag）。
+     */
+    private fun backfillMediaOnce(dev: String, store: FolderStore) {
+        val key = MEDIA_BACKFILL_PREFIX + dev
+        if (repo.state(key) == "1") return
+        db.syncRowsQueries.allMessageContentsWithMedia().executeAsList().forEach { mediaSync.collectContent(it) }
+        mediaSync.flush(store)
+        repo.putState(key, "1")
     }
 
     // ---------- 追加自己的日志 ----------
@@ -590,6 +607,9 @@ class SyncEngine(
         /** 有跳过/拒绝时保留游标重读的最大次数；超过则放弃并推进，避免永久坏行卡死。 */
         const val MAX_BAD_RETRIES = 2
         const val BAD_RETRY_PREFIX = "badretry."
+
+        /** 图片历史上传回填是否已完成的 per-device 标记前缀。 */
+        const val MEDIA_BACKFILL_PREFIX = "media_backfill."
 
         const val TOMBSTONE_PREFIX = "!"
         val NEWLINE = '\n'.code.toByte()

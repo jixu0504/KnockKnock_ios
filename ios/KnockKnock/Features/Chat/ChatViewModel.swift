@@ -72,6 +72,8 @@ final class ChatViewModel: ObservableObject {
     @Published var fullscreenImage: ChatMessage?
     /// 图片媒体 ID → 本机 URL 缓存
     private var imageURLCache: [String: URL] = [:]
+    /// 正在按需下载的图片 mediaId（避免同一缺图反复触发）
+    private var syncedMediaInFlight: Set<String> = []
     private var feedbackTask: Task<Void, Never>?
     /// 外部数据变更通知（导入聊天记录 / 备份恢复）→ 已打开的聊天页刷新
     private var notificationCancellables: Set<AnyCancellable> = []
@@ -616,7 +618,11 @@ final class ChatViewModel: ObservableObject {
         guard !message.imageId.isEmpty else { return nil }
         if let cached = imageURLCache[message.imageId] { return cached }
         let path = bridge.imagePath(for: message.imageId)
-        guard !path.isEmpty else { return nil }
+        guard !path.isEmpty else {
+            // 跨设备图片：本地缺文件 → 异步从同步目录拉到 media-synced，拉到后刷新时间线重解析。
+            requestSyncedMediaIfNeeded(message.imageId)
+            return nil
+        }
         let url: URL
         if path.hasPrefix("http://") || path.hasPrefix("https://") {
             guard let remote = URL(string: path) else { return nil }
@@ -626,6 +632,21 @@ final class ChatViewModel: ObservableObject {
         }
         imageURLCache[message.imageId] = url
         return url
+    }
+
+    /// 缺图按需下载（只针对 `media/` 媒体 ID；表情/远程/内置头像不走这里）。
+    private func requestSyncedMediaIfNeeded(_ imageId: String) {
+        guard imageId.hasPrefix("media/"), !syncedMediaInFlight.contains(imageId) else { return }
+        syncedMediaInFlight.insert(imageId)
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let ok = await self.bridge.ensureSyncedMedia(imageId: imageId)
+            self.syncedMediaInFlight.remove(imageId)
+            guard ok else { return }
+            self.imageURLCache.removeValue(forKey: imageId)
+            // 复用既有刷新链路：拉回后重新载入时间线，图片气泡即可解析到 media-synced 文件。
+            await self.reloadAfterExternalDataChange(importInfo: ChatExternalChangeInfo(userInfo: nil))
+        }
     }
 
     /// T59：复制指定文本（显示段复制用：复制当前段而不是整条消息）。

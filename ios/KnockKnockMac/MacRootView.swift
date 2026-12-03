@@ -53,6 +53,24 @@ struct MacRootView: View {
             await environment.start()
             await model.loadIfNeeded()
             await runSettingsRouteHookIfNeeded()
+            keepWindowOnScreen()
+        }
+    }
+
+    /// 窗口位置若被恢复到屏幕外（多显示器拔插 / 历史状态残留），这里拉回主屏中央。
+    /// 否则会出现「进程在跑但看不到窗口」，用户以为 App 挂了。
+    private func keepWindowOnScreen() {
+        guard let screen = NSScreen.main else { return }
+        let visible = screen.visibleFrame
+        for window in NSApp.windows where window.isVisible || window.canBecomeKey {
+            let frame = window.frame
+            guard !visible.intersects(frame) else { continue }
+            window.setFrameOrigin(
+                CGPoint(
+                    x: visible.midX - frame.width / 2,
+                    y: visible.midY - frame.height / 2
+                )
+            )
         }
     }
 

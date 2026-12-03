@@ -75,6 +75,8 @@ class MediaRepository(
             val relative = "$dir/${id.value}"
             if (store.exists(relative)) return store.fileUrl(relative)
         }
+        // 主 media 根找不到：回退查「同步按需下载」独立目录 media-synced（跨设备图片懒加载落点）。
+        if (store.existsSynced(id.value)) return store.fileUrlSynced(id.value)
         return null
     }
 

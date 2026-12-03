@@ -31,6 +31,10 @@ SELECT * FROM chat_messages WHERE sessionId = :sessionId ORDER BY timestamp DESC
 sessionIdForMessage:
 SELECT sessionId FROM chat_messages WHERE id = :id;
 
+-- 首次接通图片同步时的一次性回填：扫出所有引用 media/ 的消息内容（仅用于上传历史图片）
+allMessageContentsWithMedia:
+SELECT content FROM chat_messages WHERE content LIKE '%media/%';
+
 -- ---------- chat_sessions ----------
 
 syncSession:

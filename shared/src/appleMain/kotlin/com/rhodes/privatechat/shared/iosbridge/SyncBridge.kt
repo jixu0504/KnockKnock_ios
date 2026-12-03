@@ -39,11 +39,12 @@ class SyncBridge internal constructor(
     defaultDeviceName: String,
 ) {
     private val allocator = MessageIdAllocator(DatabaseMessageMaxIdSource(dbWrapper.database), settings)
+    private val mediaSync = MediaSync()
     private val engine = SyncEngine(
         db = dbWrapper.database,
         settings = settings,
         allocator = allocator,
-        mediaSync = MediaSync(),
+        mediaSync = mediaSync,
         defaultDeviceName = defaultDeviceName,
     )
 
@@ -124,4 +125,27 @@ class SyncBridge internal constructor(
             mainScope.launch { onDone(snapshot) }
         }
     }
+
+    // ---------- 图片按需下载（渲染缺图时由 Swift 调用） ----------
+
+    /**
+     * 本地缺图时从同步目录拉取到独立目录 media-synced。`true` = 现在可解析（已存在或刚下载成功）。
+     * 回调在主线程；任何异常收敛为 false，不阻塞/不崩溃（渲染保留占位、可重试）。
+     */
+    fun ensureMedia(imageId: String, onDone: (Boolean) -> Unit) {
+        workScope.launch {
+            val ok = try {
+                mediaSync.ensureSynced(imageId, store)
+            } catch (t: Throwable) {
+                false
+            }
+            mainScope.launch { onDone(ok) }
+        }
+    }
+
+    /** 清理整个 media-synced 目录（下次渲染会再次按需拉回）。 */
+    fun clearSyncedMedia(): Boolean = runCatching { mediaSync.clearSynced() }.getOrDefault(false)
+
+    /** media-synced 目录占用字节数（设置页展示，可选）。 */
+    fun syncedMediaBytes(): Long = runCatching { mediaSync.syncedMediaBytes() }.getOrDefault(0L)
 }
