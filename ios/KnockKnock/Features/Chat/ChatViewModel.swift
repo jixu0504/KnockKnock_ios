@@ -80,6 +80,9 @@ final class ChatViewModel: ObservableObject {
 
     // 历史分页状态
     @Published private(set) var isLoadingHistory = false
+    /// 首屏是否已加载完成。用于区分「还没读」和「读完了确实没有消息」，
+    /// 否则打开会话的瞬间会先闪一下「还没有消息」空态再出现消息。
+    @Published private(set) var didFinishInitialLoad = false
     @Published private(set) var isLoadingMore = false
     @Published private(set) var hasMoreHistory = false
     @Published private(set) var loadedCount = 0
@@ -280,7 +283,10 @@ final class ChatViewModel: ObservableObject {
     /// 首屏历史（最新 pageSize 条）；乐观占位（负数 id）保留在末尾。
     private func loadFirstPage() async {
         isLoadingHistory = true
-        defer { isLoadingHistory = false }
+        defer {
+            isLoadingHistory = false
+            didFinishInitialLoad = true
+        }
 
         switch await bridge.loadMessagePage(sessionId: sessionId, beforeId: 0, limit: Self.pageSize) {
         case .success(let page):

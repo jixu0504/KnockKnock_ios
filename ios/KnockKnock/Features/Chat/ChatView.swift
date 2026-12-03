@@ -590,8 +590,13 @@ struct ChatView: View {
                             .padding(.vertical, 10)
                     }
 
-                    if model.messages.isEmpty && !model.isLoadingHistory {
+                    // 只有「首屏读完且确实没有消息」才显示空态：
+                    // 打开会话的头几帧还没开始加载，若用 !isLoadingHistory 判断会闪一下空态。
+                    if model.messages.isEmpty && model.didFinishInitialLoad {
                         emptyState
+                    } else if model.messages.isEmpty {
+                        // 加载中：留空（面板底色），避免空态约 1–2 帧的闪烁
+                        Color.clear.frame(height: 1)
                     } else {
                         // T59：渲染派生显示项（ai_json 一条消息按旁白/台词段展开成多条独立气泡）
                         let items = model.displayItems
