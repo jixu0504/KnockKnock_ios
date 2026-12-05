@@ -175,6 +175,14 @@ class IosAppGraph internal constructor() {
         AutomationBridge(chatRepo, settingsRepo, workScope, mainScope, plf = plfRuntime)
     }
 
+    /**
+     * KnockDev 文件收件箱（Mac 端 devicectl 推文件 + `--dev-apply` / `--dev-export-*` 启动参数）。
+     * 仅 DEBUG 构建由 Swift 调用；懒构建，未触发时零开销。见 docs/knockdev-mac-桥接契约-v1.md。
+     */
+    private val devInboxBridge: DevInboxBridge by lazy {
+        DevInboxBridge(dbWrapper.database, settingsRepo, chatRepo, plfBridge)
+    }
+
     private val photoBridge = PhotoBridge(
         chatRepo = chatRepo,
         settingsRepo = settingsRepo,
@@ -393,6 +401,12 @@ class IosAppGraph internal constructor() {
 
     /** 0.4.0 角色照片生成：状态 / 生成 / 取消 / 重试 / 事件流（私聊线上；群聊不接）。 */
     fun photo(): PhotoBridge = photoBridge
+
+    /**
+     * KnockDev 文件收件箱桥（DEBUG 启动参数专用，Release 无入口）：同步 API，Swift 后台队列调用。
+     * `applyInbox()` / `exportPlfJson()` / `exportOperatorsJson()`。
+     */
+    fun devInbox(): DevInboxBridge = devInboxBridge
 
     /** 动态广场（T50）：列表分页/发布/点赞/评论/删除/未读/图片入库。 */
     fun moments(): MomentsBridge = momentsBridge

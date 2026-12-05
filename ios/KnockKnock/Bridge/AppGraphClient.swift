@@ -225,6 +225,12 @@ final class AppGraphClient {
     /// 调用方应先在主 actor 取到本属性，再把同步方法放到后台队列执行，结果回主线程刷新 UI。
     var plfBridge: PlfBridge { graph.plf() }
 
+    /// KnockDev 文件收件箱桥（DEBUG 启动参数专用：`--dev-apply` / `--dev-export-plf` /
+    /// `--dev-export-operators`，契约 docs/knockdev-mac-桥接契约-v1.md）。
+    /// **注意**：`applyInbox()` / `exportPlfJson()` / `exportOperatorsJson()` 同步且会读 DB / 写
+    /// Documents，调用方必须先在主 actor 取到本属性，再把同步方法放到后台队列执行。
+    var devInboxBridge: DevInboxBridge { graph.devInbox() }
+
     /// 图片按需下载（T12）：本地缺图时从同步目录拉到 media-synced，成功后返回 true。
     func ensureSyncedMedia(imageId: String) async -> Bool {
         await withCheckedContinuation { continuation in

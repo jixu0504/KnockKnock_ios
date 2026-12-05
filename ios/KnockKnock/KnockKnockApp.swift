@@ -92,6 +92,11 @@ private struct RootShell: View {
             }
             .task {
                 await environment.start()
+                #if DEBUG
+                // KnockDev 文件收件箱（Mac 端 devicectl 推文件 + 启动参数触发；契约
+                // docs/knockdev-mac-桥接契约-v1.md）。Release 构建不编译本入口。
+                DevInboxLaunchHook.runIfNeeded(environment: environment)
+                #endif
                 // H5（0.6.0）启动恢复：进程被杀 / 上次生成中断留下的 turn，桥起来后立刻补答一次
                 // （最多 2 条；`scenePhase` 的 `.active` 也会触发，二者靠 reply_turns 租约互斥，不会重复作答）。
                 ReplyRecoveryTasks.runInBackground()
@@ -231,6 +236,53 @@ private struct TabRootStack<Root: View>: View {
         .knockHideTabBar()
     }
 }
+
+#if DEBUG
+// MARK: - KnockDev 文件收件箱（仅 DEBUG 编译）
+
+/// Mac 端 KnockDev.app 用 `xcrun devicectl device process launch … --dev-apply` 触发的一次性
+/// 文件收件箱入口（契约 `docs/knockdev-mac-桥接契约-v1.md`）。
+///
+/// 参数（可任意组合，按 apply → export 顺序串行执行，结果各自写 `Documents/KnockDev/out/`）：
+/// - `--dev-apply`：读 `Documents/KnockDev/inbox/{operators,plf_samples,plf_negatives}.json` 并应用，
+///   结果写 `out/dev_apply_result.json`；
+/// - `--dev-export-plf`：全部角色 summary+features → `out/plf_export.json`；
+/// - `--dev-export-operators`：DB 全量角色 → `out/operators_export.json`。
+///
+/// 线程：Kotlin 桥是**同步** API（读 DB / 写文件），必须放后台队列；`environment.bridge` 在主
+/// actor 取好后再进队列，避免阻塞启动首帧。失败不会崩溃：每个文件错误只记在结果 JSON 的
+/// `errors` 里（契约 §7）。
+private enum DevInboxLaunchHook {
+    @MainActor
+    static func runIfNeeded(environment: AppEnvironment) {
+        let args = ProcessInfo.processInfo.arguments
+        let wantsApply = args.contains("--dev-apply")
+        let wantsPlf = args.contains("--dev-export-plf")
+        let wantsOperators = args.contains("--dev-export-operators")
+        guard wantsApply || wantsPlf || wantsOperators else { return }
+
+        let bridge = environment.bridge
+        NSLog(
+            "%@",
+            "[KnockDev] launch args apply=\(wantsApply) exportPlf=\(wantsPlf) exportOperators=\(wantsOperators)"
+        )
+        DispatchQueue.global(qos: .userInitiated).async {
+            if wantsApply {
+                let json = bridge.devInboxBridge.applyInbox()
+                NSLog("%@", "[KnockDev] applyInbox result=\(json)")
+            }
+            if wantsPlf {
+                let status = bridge.devInboxBridge.exportPlfJson()
+                NSLog("%@", "[KnockDev] exportPlf result=\(status)")
+            }
+            if wantsOperators {
+                let status = bridge.devInboxBridge.exportOperatorsJson()
+                NSLog("%@", "[KnockDev] exportOperators result=\(status)")
+            }
+        }
+    }
+}
+#endif
 
 /// T53：字体大小档位 → 全局 Dynamic Type 缩放。
 /// 标准档 = 跟随系统（不加 modifier，保留用户可访问性字号）；小/大档强制对应 Dynamic Type 档位。
