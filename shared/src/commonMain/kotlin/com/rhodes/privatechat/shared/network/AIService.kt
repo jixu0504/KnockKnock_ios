@@ -172,7 +172,7 @@ class AIService(
         // Models occasionally emit HTML line-break tags between segments; they are formatting
         // noise, not user-visible content.
         val normalizedRaw = raw.replace(Regex("(?i)</?br\\s*/?>"), "\n")
-        val tagPattern = Regex("""[【\[［]\s*(状态|情绪|心情|位置|本轮简述|用户发言意图分析|私聊回合状态|当前主线|用户本轮作用|本轮承接|本轮新增推进|主线状态|未收束事项|旁白|台词|台詞)\s*(?:[：:]\s*([^】\]］]*))?[】\]］]""")
+        val tagPattern = Regex("""[【\[［]\s*(状态|情绪|心情|心跳|位置|本轮简述|用户发言意图分析|私聊回合状态|当前主线|用户本轮作用|本轮承接|本轮新增推进|主线状态|未收束事项|旁白|台词|台詞)\s*(?:[：:]\s*([^】\]］]*))?[】\]］]""")
         val segments = mutableListOf<Segment>()
         var emotion = ""
         var location = ""

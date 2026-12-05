@@ -1,0 +1,54 @@
+-- PLF（个人语言指纹）原始样本。
+--
+-- 学习对象是「角色（operator）」：ownerId 一定是 operatorId。玩家（绳匠）的私聊发言
+-- 只作为上下文事实，不进画像（任务书 §9：严格区分作者）。
+--
+-- 样本来源只有两种（2026-12-05 产品决策）：
+--   1) 设置页粘贴导入（provenance = user_import / user_confirmed）
+--   2) 内置预置样本 plf_builtin_samples.json（provenance = builtin，官方素材 confirmed=1）
+-- AI 生成但用户未确认的输出**禁止**入库：PlfSampleIngestor 强制 confirmed 参数。
+--
+-- text 原样保存：标点/emoji/换行全部保留，预处理阶段不规范化（任务书 §3.3）。
+-- contextTags 是逗号分隔、可重叠的情境标签（由本机规则分类器写入）。
+CREATE TABLE IF NOT EXISTS plf_samples (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ownerId TEXT NOT NULL,                          -- operatorId
+  text TEXT NOT NULL,                             -- 原始文本（不做规范化）
+  contextTags TEXT NOT NULL DEFAULT '',           -- CSV，可重叠，如 daily_life,food
+  provenance TEXT NOT NULL DEFAULT 'user_import', -- user_import|user_confirmed|persona_material|builtin
+  confirmed INTEGER NOT NULL DEFAULT 1,           -- 0 一律拒绝入库
+  createdAt INTEGER NOT NULL DEFAULT 0,
+  deleted INTEGER NOT NULL DEFAULT 0              -- 软删除：重建画像时跳过
+);
+
+CREATE INDEX IF NOT EXISTS plf_samples_owner ON plf_samples(ownerId, deleted);
+
+-- 画像重建/样本文本读入（只取未删除）。
+selectSamplesForOwner:
+SELECT id, ownerId, text, contextTags, provenance, confirmed, createdAt, deleted
+FROM plf_samples
+WHERE ownerId = ? AND deleted = 0
+ORDER BY id ASC;
+
+-- 去重：同一 owner 下完全相同的原始文本只保留一行。
+findSampleByText:
+SELECT id, ownerId, text, contextTags, provenance, confirmed, createdAt, deleted
+FROM plf_samples
+WHERE ownerId = ? AND text = ? AND deleted = 0
+LIMIT 1;
+
+insertSample:
+INSERT INTO plf_samples(ownerId, text, contextTags, provenance, confirmed, createdAt, deleted)
+VALUES (?, ?, ?, ?, ?, ?, 0);
+
+lastInsertedSampleId:
+SELECT last_insert_rowid();
+
+updateSampleContextTags:
+UPDATE plf_samples SET contextTags = ? WHERE id = ?;
+
+softDeleteSample:
+UPDATE plf_samples SET deleted = 1 WHERE id = ? AND ownerId = ?;
+
+countSamplesForOwner:
+SELECT COUNT(*) FROM plf_samples WHERE ownerId = ? AND deleted = 0;

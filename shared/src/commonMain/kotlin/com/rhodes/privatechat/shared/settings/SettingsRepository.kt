@@ -868,6 +868,31 @@ class SettingsRepository(private val settings: ObservableSettings) {
         get() = settings.getBoolean("proactive_permission_all", true)
         set(value) = settings.putBoolean("proactive_permission_all", value)
 
+    /** 自动内容分发对象模式：`all` = 全部有权限的代理人；`selected` = 仅指定的代理人。 */
+    var autoContentTargetMode: String
+        get() = getString("auto_content_target_mode", "all").let { if (it == "selected") "selected" else "all" }
+        set(value) = putString("auto_content_target_mode", if (value == "selected") "selected" else "all")
+
+    /** 每日固定动态的分发对象模式：`all` / `selected`。 */
+    var momentTargetMode: String
+        get() = getString("moment_target_mode", "all").let { if (it == "selected") "selected" else "all" }
+        set(value) = putString("moment_target_mode", if (value == "selected") "selected" else "all")
+
+    /** 每日固定动态的指定代理人 id 集合（CSV）；仅 `momentTargetMode == selected` 时生效。 */
+    var momentTargetOperators: Set<String>
+        get() = getString("moment_target_operators", "")
+            .split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        set(value) = putString("moment_target_operators", value.joinToString(","))
+
+    /** 指定分发的代理人 id 集合（CSV）；仅 `autoContentTargetMode == selected` 时生效。 */
+    var autoContentTargetOperators: Set<String>
+        get() = getString("auto_content_target_operators", "")
+            .split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        set(value) = putString("auto_content_target_operators", value.joinToString(","))
+
     var quietHoursEnabled: Boolean
         get() = getBoolean("quiet_hours_enabled", false)
         set(value) = putBoolean("quiet_hours_enabled", value)

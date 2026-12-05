@@ -2,6 +2,7 @@
 
 package com.rhodes.privatechat.shared.iosbridge
 
+import com.rhodes.privatechat.shared.prompt.AutoContentStyles
 import com.rhodes.privatechat.shared.data.ChatRepository
 import com.rhodes.privatechat.shared.db.DatabaseWrapper
 import com.rhodes.privatechat.shared.domain.media.MediaRepository
@@ -165,6 +166,38 @@ class MomentsBridge internal constructor(
      * 回退到「角色人设摘要 + 用户引导语」兜底文案（[OperatorMomentFallback]），保证用户操作一定有结果。
      * 回调 (新动态 id, 错误)：id > 0 表示成功。
      */
+    /** 诊断/取样：用指定文风生成一条动态文本（不落库）。 */
+    fun generateMomentSample(operatorId: String, styleKey: String, onDone: (String?) -> Unit) {
+        generateMomentSample(operatorId, styleKey, "", onDone)
+    }
+
+    /** 取样：可指定长度档位 `fragment/slice/rant`（空=按概率）。 */
+    fun generateMomentSample(operatorId: String, styleKey: String, bucketKey: String, onDone: (String?) -> Unit) {
+        workScope.launch {
+            val text = runCatching {
+                val op = chatRepo.getOperator(operatorId) ?: return@runCatching null
+                val previous = settingsRepo.getString("moment_style", "A")
+                settingsRepo.putString("moment_style", styleKey.uppercase().takeIf { it in setOf("A","B","C") } ?: "A")
+                val hook = operatorMomentHook ?: return@runCatching null
+                val bucket = when (bucketKey.lowercase()) {
+                    "fragment" -> AutoContentStyles.LengthBucket.FRAGMENT
+                    "slice" -> AutoContentStyles.LengthBucket.SLICE
+                    "rant" -> AutoContentStyles.LengthBucket.RANT
+                    else -> null
+                }
+                OperatorMomentComposer.forcedLengthBucket = bucket
+                val composed = try {
+                    hook(operatorId, "")
+                } finally {
+                    OperatorMomentComposer.forcedLengthBucket = null
+                }
+                settingsRepo.putString("moment_style", previous)
+                composed?.let { com.rhodes.privatechat.shared.prompt.AutoContentStyles.sanitizeMoment(it) }
+            }.getOrNull()
+            mainScope.launch { onDone(text) }
+        }
+    }
+
     fun publishAsOperator(operatorId: String, guide: String, imageId: String, onDone: (Long, String?) -> Unit) {
         workScope.launch {
             try {
@@ -214,7 +247,9 @@ class MomentsBridge internal constructor(
     private suspend fun generateOperatorMomentContent(operator: Operator, guide: String): Pair<String, Boolean> {
         val hook = operatorMomentHook
         if (hook != null) {
-            val generated = runCatching { hook(operator.id, guide) }
+            val generated = runCatching {
+                hook(operator.id, guide)?.let { com.rhodes.privatechat.shared.prompt.AutoContentStyles.sanitizeMoment(it) }
+            }
                 .onFailure {
                     NSLog(("[RhodesLink][Moments] operator moment generate failed: " + (it.message ?: "")).replace("%", "%%"))
                     MomentsSelfTestLog.log("operator.generate.fail", "operator=${operator.id} err=${it.message?.take(120)}")

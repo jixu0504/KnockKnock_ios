@@ -1,0 +1,500 @@
+package com.rhodes.privatechat.shared.iosbridge
+
+import com.rhodes.privatechat.shared.data.ChatRepository
+import com.rhodes.privatechat.shared.domain.automation.AutomationDiagnostics
+import com.rhodes.privatechat.shared.domain.automation.DailyContentPlanner
+import com.rhodes.privatechat.shared.domain.automation.DailyContentPlanner.DailyPlanSettings
+import com.rhodes.privatechat.shared.domain.automation.DeliveryOutcome
+import com.rhodes.privatechat.shared.domain.automation.ProactiveDeliveryService
+import com.rhodes.privatechat.shared.domain.automation.ProactiveDeliveryStore
+import com.rhodes.privatechat.shared.domain.automation.ProactiveGenerationInput
+import com.rhodes.privatechat.shared.domain.automation.ProactiveGenerationResult
+import com.rhodes.privatechat.shared.domain.automation.ProactiveMessageComposer
+import com.rhodes.privatechat.shared.domain.automation.ProactiveReplyGenerator
+import com.rhodes.privatechat.shared.domain.plf.PlfPromptRequest
+import com.rhodes.privatechat.shared.domain.plf.PlfReplyEvaluation
+import com.rhodes.privatechat.shared.domain.plf.PlfReplyEvaluator
+import com.rhodes.privatechat.shared.domain.plf.PlfRuntime
+import com.rhodes.privatechat.shared.domain.plf.PlfSurface
+import com.rhodes.privatechat.shared.prompt.PromptClock
+import com.rhodes.privatechat.shared.domain.chat.DefaultReplyCodec
+import com.rhodes.privatechat.shared.domain.chat.StreamingClient
+import com.rhodes.privatechat.shared.model.AiMessage
+import com.rhodes.privatechat.shared.model.ChatMessage
+import com.rhodes.privatechat.shared.model.ChatSession
+import com.rhodes.privatechat.shared.model.OfflineModeResponse
+import com.rhodes.privatechat.shared.model.Operator
+import com.rhodes.privatechat.shared.model.Segment
+import com.rhodes.privatechat.shared.network.ProviderConfigResolver
+import com.rhodes.privatechat.shared.network.RealProviderStreamingClient
+import com.rhodes.privatechat.shared.settings.SettingsRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.Clock
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlin.experimental.ExperimentalObjCName
+import kotlin.native.ObjCName
+
+/**
+ * H4-A1：自动内容计划 + 主动消息投递的 iOS 桥（Objective-C/Swift 可见）。
+ *
+ * 职责边界：本类是**薄接线**，全部算法在 `shared/domain/automation`（纯 Kotlin、可单测）：
+ * - [DailyContentPlanner]：确定性计划（budget 收缩 / 第二句 / 补句 / 免打扰 / 跨天）。
+ * - [ProactiveDeliveryService]：策略校验 + 生成 + 落库 + 标记。
+ * - [AutomationDiagnostics]：计划诊断快照。
+ *
+ * Swift 侧建议用法（详见交付报告的「iOS 接线 API」）：
+ * - 启动/回前台：`planIfNeeded(nowMs:)` → 摘要 JSON（首次建计划，幂等）。
+ * - BGAppRefresh / 定时器：`dueCount(nowMs:)` 判断是否有到期项，再循环 `deliverNext(nowMs:onDone:)`。
+ * - 设置页「计划诊断」：`diagnosticsJson()`。
+ * - 用户保存自动内容设置：`rebuildPlan(nowMs:)`。
+ * - 设置页总开关：`enable()` / `disable()`。
+ *
+ * 注意：`planIfNeeded` / `diagnosticsJson` 为同步返回（读 settings / 一次 DB 汇总），
+ * 请在**非主线程**（如 BGTask 队列或 `DispatchQueue.global`）调用；主线程只调 `deliverNext` 的异步回调形式。
+ */
+@OptIn(ExperimentalObjCName::class)
+@ObjCName(swiftName = "AutomationBridge")
+class AutomationBridge internal constructor(
+    private val chatRepo: ChatRepository,
+    private val settings: SettingsRepository,
+    private val workScope: CoroutineScope,
+    private val mainScope: CoroutineScope,
+    private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val generator: ProactiveReplyGenerator? = null,
+    private val timeZone: String = "Asia/Shanghai",
+    /** PLF（个人语言指纹）运行时：注入 + 反 AI 味评估 + 投递失败反馈；null = 未接线（零行为变化）。 */
+    private val plf: PlfRuntime? = null,
+) {
+    private val store: ProactiveDeliveryStore = ChatRepositoryProactiveStore(chatRepo)
+    /** 采样/诊断用：生产生成器（未注入时按 provider 配置现建一个）。 */
+    private val effectiveGenerator: ProactiveReplyGenerator by lazy {
+        generator ?: IosProactiveReplyGenerator(ProviderConfigResolver(settings), plf = plf)
+    }
+    private val deliveryService = ProactiveDeliveryService(
+        store = store,
+        settings = settings,
+        generator = generator ?: IosProactiveReplyGenerator(ProviderConfigResolver(settings), plf = plf),
+        timeZone = timeZone,
+    )
+
+    // ------------------------------------------------------------------
+    // 计划
+    // ------------------------------------------------------------------
+
+    /**
+     * 生成当天计划（幂等）。返回计划摘要 JSON；总开关关闭或无需生成时返回空串。
+     * 同步实现：Swift 请在后台队列调用。
+     */
+    /** 分发对象模式：all / selected。 */
+    fun targetMode(): String = settings.autoContentTargetMode
+
+    /** 指定分发的代理人 id（CSV）。 */
+    fun targetOperatorsCsv(): String = settings.autoContentTargetOperators.joinToString(",")
+
+    /** 保存分发对象：mode=all/selected，csv=逗号分隔角色 id。 */
+    fun saveTargetSelection(mode: String, csv: String) {
+        settings.autoContentTargetMode = mode
+        settings.autoContentTargetOperators = csv.split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+    }
+
+    /** 每日固定动态的分发对象模式：all / selected。 */
+    fun momentTargetMode(): String = settings.momentTargetMode
+
+    /** 每日固定动态的指定角色 id（CSV）。 */
+    fun momentTargetOperatorsCsv(): String = settings.momentTargetOperators.joinToString(",")
+
+    /** 保存每日固定动态的分发对象。 */
+    fun saveMomentTargetSelection(mode: String, csv: String) {
+        settings.momentTargetMode = mode
+        settings.momentTargetOperators = csv.split(',')
+            .map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+
+    /** 动态文风键（A/B/C）。 */
+    fun momentStyle(): String = settings.getString("moment_style", "B").ifBlank { "B" }
+
+    /** 主动消息文风键（A/B/C）。 */
+    fun proactiveStyle(): String = settings.getString("proactive_style", "B").ifBlank { "B" }
+
+    fun saveStyles(momentStyle: String, proactiveStyle: String) {
+        settings.putString("moment_style", momentStyle.uppercase().takeIf { it in setOf("A", "B", "C") } ?: "B")
+        settings.putString("proactive_style", proactiveStyle.uppercase().takeIf { it in setOf("A", "B", "C") } ?: "B")
+    }
+
+    /**
+     * 诊断/取样：用指定文风生成一条**主动消息**（不落库），回调文本（失败给 null）。
+     * 供设置页「文风示例」与验收使用。
+     */
+    fun generateProactiveSample(operatorId: String, styleKey: String, onDone: (String?) -> Unit) {
+        workScope.launch {
+            val text: String? = try {
+                val op = chatRepo.getOperator(operatorId)
+                if (op == null) { mainScope.launch { onDone("ERR:no_operator") }; return@launch }
+                val session = chatRepo.getSessionByOperator(operatorId)
+                val messages = session?.let { chatRepo.getMessagesSync(it.id) }.orEmpty()
+                val input = ProactiveGenerationInput(
+                    operator = op,
+                    recentMessages = messages.takeLast(ProactiveMessageComposer.MAX_RECENT_MESSAGES),
+                    shortTermSummary = session?.let { chatRepo.getShortTermMemory(it.id)?.content },
+                    longTermImpression = chatRepo.getLongTermImpression(operatorId)?.content,
+                    relationshipLabel = "",
+                    userName = settings.userName,
+                    nowLabel = PromptClock.beijingPromptTime(timestamp = Clock.System.now()),
+                    kind = ProactiveMessageComposer.KIND_PRIVATE,
+                    styleKey = styleKey,
+                )
+                when (val result = effectiveGenerator.generate(input)) {
+                    is ProactiveGenerationResult.Success -> result.preview
+                    is ProactiveGenerationResult.Fatal -> "FATAL:" + result.reason
+                    is ProactiveGenerationResult.Retryable -> "RETRY:" + result.reason
+                    else -> "ERR:unknown_result"
+                }
+            } catch (t: Throwable) {
+                "EX:" + (t.message ?: t::class.simpleName ?: "unknown")
+            }
+            mainScope.launch { onDone(text) }
+        }
+    }
+
+    fun planIfNeeded(nowMs: Long): String = runBlocking {
+        if (!settings.autoAiEnabled) return@runBlocking ""
+        val operators = chatRepo.getAllOperatorsSync()
+        val planSettings = buildPlanSettings()
+        val plan = DailyContentPlanner.planIfNeeded(nowMs, operators, settings, planSettings, timeZone)
+            ?: return@runBlocking ""
+        AutomationDiagnostics.summaryJson(plan)
+    }
+
+    /** 有到期未投条目的数量（同步；只读 settings）。 */
+    fun dueCount(nowMs: Long): Int {
+        if (!settings.autoAiEnabled) return 0
+        val cycle = DailyContentPlanner.cycleId(nowMs, timeZone)
+        val plan = DailyContentPlanner.loadPlan(settings, cycle) ?: return 0
+        return DailyContentPlanner.dueEntries(plan, nowMs).size
+    }
+
+    /** 下一个到期时刻（毫秒）；没有 pending 条目返回 0。供 Swift 计算 BGTask 触发时机。 */
+    fun nextDueAt(nowMs: Long): Long {
+        val cycle = DailyContentPlanner.cycleId(nowMs, timeZone)
+        val plan = DailyContentPlanner.loadPlan(settings, cycle) ?: return 0L
+        return plan.entries.filter { it.status == DailyContentPlanner.STATUS_PENDING }.minOfOrNull { it.at } ?: 0L
+    }
+
+    /**
+     * 投递**一条**到期项（一次一条，避免长任务被系统杀）。完成后回主线程：
+     * - null：成功投递或按策略跳过；
+     * - 非空：需要重试/失败的诊断文案。
+     */
+    fun deliverNext(nowMs: Long, onDone: (String?) -> Unit) {
+        workScope.launch {
+            val error = try {
+                deliverNextInternal(nowMs)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                "投递异常：${e.message?.take(120) ?: (e::class.simpleName ?: "未知")}"
+            }
+            mainScope.launch { onDone(error) }
+        }
+    }
+
+    private suspend fun deliverNextInternal(nowMs: Long): String? {
+        if (!settings.autoAiEnabled) return null
+        val cycle = DailyContentPlanner.cycleId(nowMs, timeZone)
+        val plan = DailyContentPlanner.loadPlan(settings, cycle) ?: return null
+        val entry = DailyContentPlanner.dueEntries(plan, nowMs).firstOrNull() ?: return null
+
+        // 先标记 running，避免同一条被并发重复投递。
+        DailyContentPlanner.markEntry(settings, cycle, entry.id, DailyContentPlanner.STATUS_RUNNING)
+        val outcome = try {
+            deliveryService.deliver(entry, cycle, nowMs)
+        } catch (e: CancellationException) {
+            DailyContentPlanner.markEntry(settings, cycle, entry.id, DailyContentPlanner.STATUS_PENDING, "任务被取消")
+            throw e
+        } catch (e: Throwable) {
+            DailyContentPlanner.markEntry(
+                settings, cycle, entry.id, DailyContentPlanner.STATUS_PENDING,
+                "投递异常：${e.message?.take(80) ?: (e::class.simpleName ?: "未知")}",
+            )
+            return "投递异常：${e.message?.take(120) ?: (e::class.simpleName ?: "未知")}"
+        }
+
+        when (outcome) {
+            is DeliveryOutcome.Delivered ->
+                DailyContentPlanner.markEntry(
+                    settings, cycle, entry.id, DailyContentPlanner.STATUS_SUCCEEDED,
+                    outcome.preview.take(60),
+                )
+            is DeliveryOutcome.Skipped ->
+                DailyContentPlanner.markEntry(
+                    settings, cycle, entry.id, DailyContentPlanner.STATUS_SKIPPED,
+                    "${outcome.code}:${outcome.reason}".take(120),
+                )
+            is DeliveryOutcome.Retryable ->
+                DailyContentPlanner.markEntry(
+                    settings, cycle, entry.id, DailyContentPlanner.STATUS_PENDING,
+                    "retryable:${outcome.reason}".take(120),
+                ).also { reportDeliveryFailure(entry, outcome.diagnostic) }
+            is DeliveryOutcome.Fatal ->
+                DailyContentPlanner.markEntry(
+                    settings, cycle, entry.id, DailyContentPlanner.STATUS_FAILED,
+                    "fatal:${outcome.reason}".take(120),
+                ).also { reportDeliveryFailure(entry, outcome.diagnostic) }
+        }
+
+        return when (outcome) {
+            is DeliveryOutcome.Delivered, is DeliveryOutcome.Skipped -> null
+            is DeliveryOutcome.Retryable -> outcome.diagnostic
+            is DeliveryOutcome.Fatal -> outcome.diagnostic
+        }
+    }
+
+    /** 用户保存自动内容设置后重建当天计划（异步；不阻塞 UI）。 */    fun rebuildPlan(nowMs: Long) {
+        workScope.launch {
+            runCatching {
+                if (!settings.autoAiEnabled) return@launch
+                val operators = chatRepo.getAllOperatorsSync()
+                val planSettings = buildPlanSettings()
+                DailyContentPlanner.rebuildTodayPlan(nowMs, operators, settings, planSettings, timeZone)
+            }
+        }
+    }
+
+    /** 计划诊断 JSON（供设置页「计划诊断」子页；同步只读 settings）。 */
+    fun diagnosticsJson(): String = AutomationDiagnostics.toJson(settings, clock(), timeZone)
+
+    // ------------------------------------------------------------------
+    // 开关
+    // ------------------------------------------------------------------
+
+    fun isEnabled(): Boolean = settings.autoAiEnabled
+
+    fun enable() {
+        settings.autoAiEnabled = true
+    }
+
+    fun disable() {
+        settings.autoAiEnabled = false
+    }
+
+    // ------------------------------------------------------------------
+    // 内部
+    // ------------------------------------------------------------------
+
+    /** PLF 反馈：主动消息投递失败 = 对上一版（本条生成）的否定；只记录，不阻断投递状态机。 */
+    private fun reportDeliveryFailure(entry: DailyContentPlanner.DailyPlanEntry, diagnostic: String) {
+        val runtime = plf ?: return
+        if (!runtime.isEnabled(PlfSurface.PROACTIVE)) return
+        runCatching { runtime.onReplyRejected(entry.operatorId, PlfSurface.PROACTIVE, diagnostic, "") }
+    }
+
+    private suspend fun buildPlanSettings(): DailyPlanSettings {        val dispatched = chatRepo.getActiveDispatches()
+            .flatMap { it.operatorIds.split(",") }
+            .map(String::trim)
+            .filter(String::isNotBlank)
+            .toSet()
+        val contextOperatorIds = chatRepo.getAllSessionsSync().map { it.operatorId }.toSet()
+        return DailyPlanSettings.fromSettings(settings, dispatched, contextOperatorIds)
+    }
+}
+
+/**
+ * [ProactiveDeliveryStore] 的 ChatRepository 适配（生产）。
+ */
+internal class ChatRepositoryProactiveStore(
+    private val repo: ChatRepository,
+) : ProactiveDeliveryStore {
+
+    override suspend fun getOperator(operatorId: String): Operator? = repo.getOperator(operatorId)
+
+    override suspend fun getSession(operatorId: String): ChatSession? = repo.getSessionByOperator(operatorId)
+
+    override suspend fun getMessages(sessionId: String): List<ChatMessage> = repo.getMessagesSync(sessionId)
+
+    override suspend fun getLastUserMessageAt(sessionId: String): Long? = repo.getLastUserMessageTime(sessionId)
+
+    override suspend fun getShortTermSummary(sessionId: String): String? =
+        repo.getShortTermMemory(sessionId)?.content
+
+    override suspend fun getLongTermImpression(operatorId: String): String? =
+        repo.getLongTermImpression(operatorId)?.content
+
+    override suspend fun getActiveDispatchOperatorIds(): Set<String> =
+        repo.getActiveDispatches()
+            .flatMap { it.operatorIds.split(",") }
+            .map(String::trim)
+            .filter(String::isNotBlank)
+            .toSet()
+
+    override suspend fun sendAiJsonMessage(
+        sessionId: String,
+        senderName: String,
+        mode: String,
+        json: String,
+        emotion: String,
+        state: String,
+        location: String,
+        timestamp: Long,
+    ): Long {
+        val messageId = repo.getNextMessageId()
+        repo.sendMessage(
+            sessionId,
+            ChatMessage(
+                id = messageId,
+                sessionId = sessionId,
+                senderName = senderName,
+                content = json,
+                type = "ai_json",
+                mode = mode,
+                emotion = emotion,
+                activity = state,
+                location = location,
+                timestamp = timestamp,
+                isMe = false,
+            ),
+        )
+        return messageId
+    }
+
+    override suspend fun incrementUnread(sessionId: String) {
+        repo.incrementUnread(sessionId)
+    }
+
+    override suspend fun claimDelivery(deliveryId: String, now: Long): Boolean =
+        repo.claimDailyDelivery(deliveryId, now)
+
+    override suspend fun completeDelivery(deliveryId: String, now: Long) {
+        repo.completeDailyDelivery(deliveryId, now)
+    }
+
+    override suspend fun releaseDelivery(deliveryId: String, now: Long) {
+        repo.releaseDailyDelivery(deliveryId, now)
+    }
+}
+
+/**
+ * [ProactiveReplyGenerator] 的生产实现：复用既有 [DefaultReplyCodec] + `OfflineModeResponse` JSON 编码，
+ * 模型调用走 [StreamingClient]（真实 provider）。
+ */
+internal class IosProactiveReplyGenerator(
+    private val resolver: ProviderConfigResolver,
+    private val client: StreamingClient = RealProviderStreamingClient(resolver),
+    private val codec: DefaultReplyCodec = DefaultReplyCodec(),
+    private val plf: PlfRuntime? = null,
+) : ProactiveReplyGenerator {
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = false
+    }
+
+    override suspend fun generate(input: ProactiveGenerationInput): ProactiveGenerationResult {
+        val config = resolver.resolve()
+        if (!config.isConfigured) return ProactiveGenerationResult.Fatal("模型未配置：${config.missingReason}")
+
+        val operatorId = input.operator.id
+        val runtime = plf?.takeIf { it.isEnabled(PlfSurface.PROACTIVE) }
+        val plfSuffix = runtime?.systemSuffix(
+            PlfPromptRequest(
+                operatorId = operatorId,
+                motive = "",
+                text = input.shortTermSummary.orEmpty(),
+                persona = input.operator.privatePrompt.ifBlank { input.operator.description },
+                surface = PlfSurface.PROACTIVE,
+                factsPresent = input.recentMessages.isNotEmpty() || !input.shortTermSummary.isNullOrBlank(),
+            ),
+        ).orEmpty()
+        val prompt = ProactiveMessageComposer.compose(
+            ProactiveMessageComposer.Input(
+                operator = input.operator,
+                recentMessages = input.recentMessages,
+                shortTermSummary = input.shortTermSummary,
+                longTermImpression = input.longTermImpression,
+                relationshipLabel = input.relationshipLabel,
+                userName = input.userName,
+                nowLabel = input.nowLabel,
+                kind = input.kind,
+                previousProactiveText = input.previousProactiveText,
+                styleKey = input.styleKey,
+            ),
+            plfSuffix = plfSuffix,
+        )
+        val baseMessages = listOf(
+            AiMessage(role = "system", content = prompt.system),
+            AiMessage(role = "user", content = prompt.user),
+        )
+
+        var lastDialogue: String? = null
+        var lastEvaluation: PlfReplyEvaluation? = null
+        var lastNormalized: OfflineModeResponse? = null
+        repeat(2) { attempt ->
+            val messages = if (attempt == 0) {
+                baseMessages
+            } else {
+                baseMessages + AiMessage(role = "user", content = PlfReplyEvaluator.retryHint(lastEvaluation!!))
+            }
+            val raw = try {
+                client.complete(messages, if (attempt == 0) "ProactivePrivate" else "ProactivePrivatePlfRetry")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                if (attempt == 0 && lastEvaluation?.hardFailed == true) {
+                    return@repeat // 硬失败重试的网络错误：交给下一轮或末尾删句兜底
+                }
+                return ProactiveGenerationResult.Retryable(e.message?.take(160) ?: (e::class.simpleName ?: "网络错误"))
+            }
+            val normalized = codec.normalize(raw)
+            val dialogue = (
+                normalized.segments.orEmpty().firstOrNull { it.type.equals("dialogue", true) && it.content.isNotBlank() }?.content
+                    ?: normalized.dialogue.takeIf { it.isNotBlank() }
+                )?.trim().orEmpty()
+            if (dialogue.isBlank()) {
+                if (attempt == 0) return@repeat
+                return ProactiveGenerationResult.Retryable("模型未返回可用的台词")
+            }
+            if (runtime == null) return buildSuccess(dialogue, normalized)
+            val evaluation = runtime.evaluateAndRecord(operatorId, PlfSurface.PROACTIVE, dialogue)
+            lastDialogue = dialogue
+            lastNormalized = normalized
+            lastEvaluation = evaluation
+            if (!evaluation.hardFailed) return buildSuccess(dialogue, normalized)
+        }
+
+        // 重生成后仍命中硬规则 → 按句删除命中片段（不替换修辞）；删到空则视为失败。
+        val dialogue = lastDialogue
+        val evaluation = lastEvaluation
+        val normalized = lastNormalized
+        if (runtime != null && dialogue != null && evaluation != null && normalized != null && evaluation.hardFailed) {
+            val cleaned = PlfReplyEvaluator.stripHardSentences(dialogue, evaluation)
+            if (cleaned.isNotBlank()) return buildSuccess(cleaned, normalized)
+        }
+        return ProactiveGenerationResult.Retryable("模型未返回可用的台词")
+    }
+
+    private fun buildSuccess(
+        dialogue: String,
+        normalized: OfflineModeResponse,
+    ): ProactiveGenerationResult {
+        val response = OfflineModeResponse(
+            emotion = normalized.emotion,
+            state = normalized.state,
+            location = normalized.location,
+            segments = listOf(Segment(type = "dialogue", content = dialogue)),
+        )
+        val content = json.encodeToString(OfflineModeResponse.serializer(), response)
+        return ProactiveGenerationResult.Success(
+            json = content,
+            preview = dialogue,
+            emotion = response.emotion,
+            state = response.state,
+            location = response.location,
+        )
+    }
+}

@@ -42,6 +42,20 @@ extension PhotoUIState {
     }
 }
 
+// MARK: - 演示/取证启动参数（仅诊断用，对用户路径零影响）
+
+/// 心跳 H3 顶栏边距取证：`--chat-title-demo <角色名>` 临时覆盖标题，
+/// 用于验证超长角色名下「标题压缩、心跳不裁切、左右边距不塌」。进程级一次性读取。
+enum ChatDemoOverrides {
+    static let forcedTitle: String? = {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: "--chat-title-demo"), index + 1 < args.count else {
+            return nil
+        }
+        return args[index + 1]
+    }()
+}
+
 @MainActor
 final class ChatViewModel: ObservableObject {
     @Published private(set) var messages: [ChatMessage] = []
@@ -58,6 +72,11 @@ final class ChatViewModel: ObservableObject {
     @Published private(set) var mode: String = "online"
     /// 模式切换请求在飞（防连点）
     @Published private(set) var isModeBusy = false
+
+    // MARK: H3 心跳读数（私聊顶栏波形）
+
+    /// 最近一次有效心跳；`nil` = 无读数或心跳显示已关闭。
+    /// 在既有刷新点（load / 发送后 / 流式结束 / 外部数据刷新）重读，与消息真相源一致。
 
     // MARK: T42 消息操作状态（长按菜单 / 引用条 / 图片查看）
 
@@ -177,9 +196,13 @@ final class ChatViewModel: ObservableObject {
         externalRefreshTask?.cancel()
         externalRefreshTask = task
         await task.value
+        // H3：外部数据变更（导入/备份恢复）后也重读心跳，确保与最新消息真相源一致。
     }
 
-    var title: String { session?.title ?? "会话" }
+    var title: String {
+        if let forced = ChatDemoOverrides.forcedTitle { return forced }
+        return session?.title ?? "会话"
+    }
 
     // MARK: - T59 显示项（一条 ai_json 消息 → 多个交错气泡）
 
@@ -255,6 +278,7 @@ final class ChatViewModel: ObservableObject {
         SelfTestLog.add("chat provider mode=\(providerStatus.mode) summary=\(providerStatus.summary)")
 
         await loadFirstPage()
+
 
         if TimelineStress.isEnabled {
             // T12 性能基线：覆盖为 2,000 条本地压力数据（独立启动参数，正常路径不触发）
@@ -1085,6 +1109,7 @@ final class ChatViewModel: ObservableObject {
         case .failure(let error):
             SelfTestLog.add("chat history refresh FAILED error=\(error.message)")
         }
+        // H3：消息落库后心跳元数据可能更新（发送后 / 流式结束都汇到这里）。
     }
 
     private static func nowTimeText() -> String {

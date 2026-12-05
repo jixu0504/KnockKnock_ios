@@ -95,6 +95,8 @@ struct ChatListView: View {
         }
         .task {
             await reload()
+            // PLF 私聊取证钩子：先建会话再进聊天（--plf-open-operator zzz008）
+            await runPlfOpenOperatorHookIfNeeded()
             // T44 未读链路自检（仅 --unread-selftest；对用户路径零影响）
             await runUnreadSelftestIfNeeded()
         }
@@ -477,6 +479,29 @@ struct ChatListView: View {
     /// 4) 返回列表（清除 activeSession）→ 直接经桥发送模拟「非当前会话收到 AI 回复」→ 未读 +1 → 角标 +1；
     /// 5) 桥 `debugIncrementUnread` 再 +1（与真实 UnreadHint 同一 DB 列，断言精确增量）。
     /// 结束时停在列表页并保留未读角标（截图证据）。
+    #if DEBUG
+    private static var plfOpenOperatorDidRun = false
+    #endif
+
+    /// 调试钩子：`--plf-open-operator zzz008` 先确保会话存在再进入（避免深链落到不存在的会话）。
+    private func runPlfOpenOperatorHookIfNeeded() async {
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        guard let idx = args.firstIndex(of: "--plf-open-operator"), idx + 1 < args.count else { return }
+        guard ChatListView.plfOpenOperatorDidRun == false else { return }
+        ChatListView.plfOpenOperatorDidRun = true
+        let operatorId = args[idx + 1]
+        try? await Task.sleep(nanoseconds: 1_200_000_000)
+        switch await environment.bridge.startChat(operatorId: operatorId) {
+        case .success(let sessionId):
+            SelfTestLog.add("[PLF-OPEN] operator=\(operatorId) session=\(sessionId)")
+            router.openChat(sessionId: sessionId)
+        case .failure(let error):
+            SelfTestLog.add("[PLF-OPEN] operator=\(operatorId) failed=\(error)")
+        }
+        #endif
+    }
+
     private func runUnreadSelftestIfNeeded() async {
         guard ProcessInfo.processInfo.arguments.contains("--unread-selftest"), !unreadSelftestDidStart else { return }
         unreadSelftestDidStart = true

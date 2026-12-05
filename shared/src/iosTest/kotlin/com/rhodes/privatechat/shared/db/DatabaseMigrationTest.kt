@@ -37,6 +37,10 @@ class DatabaseMigrationTest {
         "memory_usage",
         "moment_comments", "moment_likes", "moments", "operator_knowledge_bases", "operators",
         "relationships", "reply_turns", "shared_experience_participants", "shared_experiences", "vector_memories",
+        // 0.5.x 跨设备同步（迁移 33 建表，fresh 走 .sq create）
+        "sync_conflict", "sync_map", "sync_state",
+        // PLF 个人语言指纹（迁移 34 建表；设计文档 §2.1）
+        "plf_evidence", "plf_features", "plf_feedback", "plf_samples",
     )
 
     private fun tableNames(driver: app.cash.sqldelight.db.SqlDriver): Set<String> {
@@ -65,11 +69,11 @@ class DatabaseMigrationTest {
         val database = RhodesDatabase(driver)
         var dbSizeBytes = "?"
         try {
-            // SQLDelight 版本口径：23 个迁移文件 + 1 = 当前版本 24
-            assertEquals(33L, RhodesDatabase.Schema.version, "Schema.version 应为 33（32 迁移 + 1）")
-            assertEquals(33L, userVersion(driver), "fresh 冷开后 user_version 应为 33")
+            // SQLDelight 版本口径：34 个迁移文件 + 1 = 当前版本 35
+            assertEquals(35L, RhodesDatabase.Schema.version, "Schema.version 应为 35（34 迁移 + 1）")
+            assertEquals(35L, userVersion(driver), "fresh 冷开后 user_version 应为 35")
 
-            // fresh 冷开 = 41 张当前表（迁移不在 create 路径执行；41 = 原 28 + 词法 4 + 关系 1 + 事实 1 + 使用 1 + 实体 3 + 印象 2 + 印象历史 1）
+            // fresh 冷开 = 48 张当前表（迁移不在 create 路径执行；48 = 原 41 + 同步 3 + PLF 4）
             val tables = tableNames(driver)
             val missing = currentSchemaTables - tables
             val extra = tables - currentSchemaTables
@@ -112,12 +116,12 @@ class DatabaseMigrationTest {
         assertEquals(18L, userVersion(driver1))
         driver1.close()
 
-        // 2) 重开触发升级 18→33：迁移 18…32 依次执行
+        // 2) 重开触发升级 18→35：迁移 18…34 依次执行
         val upgradeStart = TimeSource.Monotonic.markNow()
         val driver2 = DatabaseDriverFactory().createDriver(dbPath)
         val upgradeMs = upgradeStart.elapsedNow().inWholeMilliseconds
         try {
-            assertEquals(33L, userVersion(driver2), "升级后 user_version 应为 33")
+            assertEquals(35L, userVersion(driver2), "升级后 user_version 应为 35")
             assertTrue("memory_terms" in tableNames(driver2), "迁移 24 应创建词法索引表")
             assertTrue("memory_relations" in tableNames(driver2), "迁移 25 应创建事实关系表")
             val vectorCols = mutableSetOf<String>()
@@ -134,6 +138,13 @@ class DatabaseMigrationTest {
             assertTrue("impressions" in tableNames(driver2), "迁移 30 应创建印象表")
             assertTrue("memory_impression_evidence" in tableNames(driver2), "迁移 31 应创建印象证据表")
             assertTrue("impression_history" in tableNames(driver2), "迁移 32 应创建印象历史表")
+            assertTrue("sync_state" in tableNames(driver2), "迁移 33 应创建同步状态表")
+            assertTrue("sync_map" in tableNames(driver2), "迁移 33 应创建同步映射表")
+            assertTrue("sync_conflict" in tableNames(driver2), "迁移 33 应创建同步冲突表")
+            assertTrue("plf_samples" in tableNames(driver2), "迁移 34 应创建 PLF 样本表")
+            assertTrue("plf_features" in tableNames(driver2), "迁移 34 应创建 PLF 特征表")
+            assertTrue("plf_evidence" in tableNames(driver2), "迁移 34 应创建 PLF 证据表")
+            assertTrue("plf_feedback" in tableNames(driver2), "迁移 34 应创建 PLF 反馈表")
             // 迁移 18 创建了 data_repair_runs（fresh 冷开没有的表）
             assertTrue("data_repair_runs" in tableNames(driver2), "迁移 18 应创建 data_repair_runs")
             // 迁移 20 恢复了 sourceType 列
@@ -148,7 +159,7 @@ class DatabaseMigrationTest {
         } finally {
             driver2.close()
         }
-        println("IOS-DB upgrade-18-to-33: ${upgradeMs}ms")
+        println("IOS-DB upgrade-18-to-35: ${upgradeMs}ms")
         assertTrue(upgradeMs < 10_000, "升级路径应 <10s，实测 ${upgradeMs}ms")
     }
 
@@ -171,7 +182,7 @@ class DatabaseMigrationTest {
 
         val driver2 = DatabaseDriverFactory().createDriver(dbPath)
         try {
-            assertEquals(33L, userVersion(driver2), "0.2.0 升到 0.3.2 后 user_version 应为 33")
+            assertEquals(35L, userVersion(driver2), "0.2.0 升到 0.5.x 后 user_version 应为 35")
             val session = driver2.executeQuery(
                 null,
                 "SELECT operatorName, lastMessage FROM chat_sessions WHERE id='session_keep'",

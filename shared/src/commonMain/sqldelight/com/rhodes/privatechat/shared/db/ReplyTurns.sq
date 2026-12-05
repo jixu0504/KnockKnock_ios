@@ -124,3 +124,14 @@ SELECT * FROM reply_turns WHERE surface = 'moment_comment' AND sessionId = ? ORD
 resetFailedMomentReplyTurn:
 UPDATE reply_turns SET status = 'pending', attemptCount = 0, nextAttemptAt = ?, updatedAt = ?, lastError = ''
 WHERE id = ? AND surface = 'moment_comment' AND status = 'failed';
+
+-- 0.6.0 H5 回复断点恢复扫描（**只读查询，不改任何表结构**）。
+-- 语义对齐参考实现 ManualReplyWorker：应用被杀 / 前台中断后，残留的 pending / 租约过期 running
+-- 由前台补算重新 claim 并补答；createdAt 窗口由调用方传入（敲敲侧 2h），避免复活很早以前的历史会话。
+selectRecoverableReplyTurns:
+SELECT * FROM reply_turns
+WHERE status IN ('pending', 'running')
+  AND createdAt >= :since
+  AND leaseUntil <= :now
+ORDER BY createdAt ASC
+LIMIT :limit;

@@ -4,6 +4,8 @@ package com.rhodes.privatechat.shared.domain.chat
 
 import com.rhodes.privatechat.shared.data.ChatRepository
 import com.rhodes.privatechat.shared.domain.data.MessageIdAllocator
+import com.rhodes.privatechat.shared.domain.plf.PlfFeedbackPort
+import com.rhodes.privatechat.shared.domain.plf.PlfSurface
 import com.rhodes.privatechat.shared.model.AiMessage
 import com.rhodes.privatechat.shared.model.ChatMessage
 import com.rhodes.privatechat.shared.model.ChatSession
@@ -67,6 +69,8 @@ class ChatEngine(
     private val imageForModelResolver: (uri: String) -> String? = { null },
     private val chatConfigError: () -> String? = { null },
     private val promptBuildDispatcher: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1),
+    /** PLF 反馈闭环端口（默认 [PlfFeedbackPort.NONE]：关闭时零行为变化）。 */
+    private val plfFeedback: PlfFeedbackPort = PlfFeedbackPort.NONE,
 ) {
     private val turns = TurnStateMachine(store)
 
@@ -1057,6 +1061,10 @@ class ChatEngine(
             recallMessage(sessionId, msgId)?.join()
             return@launch
         }
+        // PLF 反馈：用户撤回某分段 = 对上一版该回复的否定（记 reject；PLF 层累计降权）。
+        store.getSession(sessionId)?.operatorId?.let { opId ->
+            plfFeedback.onReplyRejected(opId, PlfSurface.PRIVATE, message.content, "")
+        }
         store.updateMessageContentAndPreview(sessionId, msgId, updated, message.timestamp)
         store.deleteDisplayEvent(msgId, segmentIndex)
     }
@@ -1069,6 +1077,8 @@ class ChatEngine(
             val session = store.getSession(sessionId) ?: return@launch
             val originalReply = store.getMessageById(msgId) ?: return@launch
             val previousReply = originalReply.content
+            // PLF 反馈：用户主动重说 = 对上一版的否定（记 reject；新文案出来前 nextReply 为空）。
+            plfFeedback.onReplyRejected(session.operatorId, PlfSurface.PRIVATE, previousReply, "")
             val mode = originalReply.mode.ifBlank { settings.getString("last_mode_${session.operatorId}", "online") }
             withState { chatAiJobs.remove(sessionId)?.cancel() }
             var mutexLocked = false

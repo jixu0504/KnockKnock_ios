@@ -112,4 +112,17 @@ class ReplyTurnRepository(private val wrapper: DatabaseWrapper) {
         withContext(DatabaseDispatcher.dispatcher) {
             db.replyTurnsQueries.selectRetryableReplyTurns(since, now, limit).executeAsList()
         }
+
+    /**
+     * 0.6.0 H5：断点恢复扫描（只读）。
+     *
+     * 比 [retryableTurnIds] 更宽：不要求 `triggerKind='manual'`、不要求 `nextAttemptAt` 已到，
+     * 只要 `status ∈ {pending, running}` ∧ `leaseUntil <= now` ∧ `createdAt >= since`。
+     * 「是不是该救」的判断（2h 窗口、时效性 turn、surface）留给
+     * [com.rhodes.privatechat.shared.domain.automation.ReplyRecoveryService]，SQL 只负责捞候选。
+     */
+    suspend fun recoverableTurns(since: Long, now: Long, limit: Long = 12L): List<ReplyTurn> =
+        withContext(DatabaseDispatcher.dispatcher) {
+            db.replyTurnsQueries.selectRecoverableReplyTurns(since, now, limit, ::map).executeAsList()
+        }
 }

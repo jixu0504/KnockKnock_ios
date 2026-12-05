@@ -7,6 +7,9 @@ import com.rhodes.privatechat.shared.db.DatabaseLocations
 import com.rhodes.privatechat.shared.db.DatabaseWrapper
 import com.rhodes.privatechat.shared.getPlatformName
 import com.rhodes.privatechat.shared.domain.memory.MemoryDiagnostics
+import com.rhodes.privatechat.shared.domain.plf.PlfRuntime
+import com.rhodes.privatechat.shared.domain.plf.PlfSqlStore
+import com.rhodes.privatechat.shared.domain.plf.SettingsRepositoryPlfSource
 import com.rhodes.privatechat.shared.domain.memory.MemoryOperationSink
 import com.rhodes.privatechat.shared.platform.IosDebugLogger
 import com.rhodes.privatechat.shared.model.Memory
@@ -55,6 +58,13 @@ class IosAppGraph internal constructor() {
 
     private val dbWrapper: DatabaseWrapper = DatabaseWrapper()
     private val settingsRepo: SettingsRepository = SettingsRepository(createPlatformSettings())
+
+    // PLF（个人语言指纹，0.6.x）：运行时（4 表面注入 + 反馈闭环）与设置页桥。
+    // 懒构建：未访问 plf() 时不触碰 plf_* 表；运行时每次读 settings，改配置后无需重建。
+    private val plfRuntime: PlfRuntime by lazy {
+        PlfRuntime(PlfSqlStore(dbWrapper.database), SettingsRepositoryPlfSource(settingsRepo))
+    }
+    private val plfBridge: PlfBridge by lazy { PlfBridge(dbWrapper.database, settingsRepo) }
 
     init {
         // 文件级恢复（冷启动换入备份）后，向量索引可能来自旧嵌入签名或与恢复的记忆不匹配：
@@ -136,6 +146,7 @@ class IosAppGraph internal constructor() {
         workScope = workScope,
         mainScope = mainScope,
         sessionProvider = sessionBridge,
+        plf = plfRuntime,
     )
     private val groupChatBridge = GroupChatBridge(
         chatRepo = chatRepo,
@@ -144,6 +155,7 @@ class IosAppGraph internal constructor() {
         workScope = workScope,
         mainScope = mainScope,
         sessionProvider = sessionBridge,
+        plf = plfRuntime,
     )
 
     init {
@@ -158,6 +170,11 @@ class IosAppGraph internal constructor() {
      * 纯增量接线（决策 D4）：只新增属性 + 一个 `ReplyStored` 后处理钩子，不改任何既有桥的
      * 构造参数与初始化顺序；群聊链路（GroupChatBridge）**不接**（决策 D3）。
      */
+    /** 0.6.0 自动内容：每日计划 / 主动消息投递 / 诊断（后台任务与设置页使用）。 */
+    private val automationBridge: AutomationBridge by lazy {
+        AutomationBridge(chatRepo, settingsRepo, workScope, mainScope, plf = plfRuntime)
+    }
+
     private val photoBridge = PhotoBridge(
         chatRepo = chatRepo,
         settingsRepo = settingsRepo,
@@ -271,7 +288,7 @@ class IosAppGraph internal constructor() {
     }
 
     /** A7 自动化接线（T56）：start/setForeground/catchUpNow/状态/通知记录。 */
-    fun a7(): A7Glue = a7Glue
+    fun a7(): A7Glue = a7Glue.also { it.attachPlfRuntime(plfRuntime) }
 
     /**
      * T56：启动参数 `--a7-glue-selftest` → 自动跑 A7 接线自检（catch-up 执行 + DB 证据 + 通知记录 +
@@ -367,6 +384,12 @@ class IosAppGraph internal constructor() {
     }
 
     fun chatEngine(): ChatEngineBridge = chatEngineBridge
+
+    /** 0.6.0 自动内容：计划生成 / 到期投递 / 诊断（C 方案：后台生成 + 通知由 Swift 层发）。 */
+    fun automation(): AutomationBridge = automationBridge
+
+    /** 0.6.x PLF 个人语言指纹（设置页：概览/样本/特征/证据/负面偏好/配置）；同步，Swift 后台队列调用。 */
+    fun plf(): PlfBridge = plfBridge
 
     /** 0.4.0 角色照片生成：状态 / 生成 / 取消 / 重试 / 事件流（私聊线上；群聊不接）。 */
     fun photo(): PhotoBridge = photoBridge

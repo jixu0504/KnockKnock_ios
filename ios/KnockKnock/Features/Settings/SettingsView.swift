@@ -24,6 +24,11 @@ import AppKit
 #endif
 
 struct SettingsView: View {
+    #if DEBUG
+    /// 启动参数直达钩子的一次性闸门（避免返回后反复跳转）。
+    private static var didRunLaunchNavigationHook = false
+    #endif
+
     @EnvironmentObject private var environment: AppEnvironment
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var router: AppRouter
@@ -112,6 +117,30 @@ struct SettingsView: View {
             //   截图脚本改用本钩子；仅模拟器自动化使用，对用户路径零影响）。
             await pushLaunchRouteIfNeeded()
         }
+        #if DEBUG
+        .task {
+            // H4-B1 截图钩子：`--automation-settings` / `--automation-diagnostics` / `--plf-settings`
+            // 直达二级页。**每个进程只执行一次**：否则每次从子页返回（settingsPath 变空）都会再次推入，
+            // 表现为「设置页频繁被跳转到个人语言指纹」——这是曾经的真实误触来源。
+            guard !SettingsView.didRunLaunchNavigationHook else { return }
+            let args = ProcessInfo.processInfo.arguments
+            let wantsSettings = args.contains("--automation-settings")
+            let wantsDiagnostics = args.contains("--automation-diagnostics")
+            let wantsPlf = args.contains("--plf-settings")
+            guard wantsSettings || wantsDiagnostics || wantsPlf else { return }
+            SettingsView.didRunLaunchNavigationHook = true
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard router.settingsPath.isEmpty else { return }
+            if wantsPlf {
+                router.settingsPath.append(Route.settingsPlf)
+            } else {
+                router.settingsPath.append(
+                    wantsDiagnostics ? Route.settingsAutoContentDiagnostics : Route.settingsAutoContent
+                )
+            }
+            SelfTestLog.add("settings automation/plf hook diagnostics=\(wantsDiagnostics) plf=\(wantsPlf)")
+        }
+        #endif
     }
 
     /// `--settings-route` 支持的分段（与 AppRouter 深链名对齐）。
@@ -408,6 +437,20 @@ struct SettingsView: View {
                         systemImage: "slider.horizontal.3"
                     ) {
                         router.settingsPath.append(Route.settingsChatPerformance)
+                    }
+                    KnockListRow(
+                        title: "自动内容",
+                        subtitle: "每日固定动态与主动私聊 · 计划诊断",
+                        systemImage: "wand.and.stars"
+                    ) {
+                        router.settingsPath.append(Route.settingsAutoContent)
+                    }
+                    KnockListRow(
+                        title: "个人语言指纹",
+                        subtitle: "角色专属说话风格 · 样本/证据/偏好",
+                        systemImage: "waveform.path.ecg.rectangle"
+                    ) {
+                        router.settingsPath.append(Route.settingsPlf)
                     }
                     KnockListRow(
                         title: "提示词编辑器",

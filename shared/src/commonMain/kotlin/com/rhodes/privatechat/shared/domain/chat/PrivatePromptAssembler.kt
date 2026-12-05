@@ -1,5 +1,8 @@
 package com.rhodes.privatechat.shared.domain.chat
 
+import com.rhodes.privatechat.shared.domain.plf.PlfPromptPort
+import com.rhodes.privatechat.shared.domain.plf.PlfPromptRequest
+import com.rhodes.privatechat.shared.domain.plf.PlfSurface
 import com.rhodes.privatechat.shared.model.AiMessage
 import com.rhodes.privatechat.shared.model.ChatMessage
 import com.rhodes.privatechat.shared.model.ChatSession
@@ -64,6 +67,8 @@ class PrivatePromptAssembler(
     private val providers: PrivateContextProviders = PrivateContextProviders(),
     private val userProfileProvider: () -> UserProfileView = { UserProfileView() },
     private val config: ChatEngineConfig = ChatEngineConfig(),
+    /** PLF 个人语言指纹注入端口（默认 [PlfPromptPort.NONE]：关闭时 system 逐字节零变化）。 */
+    private val plf: PlfPromptPort = PlfPromptPort.NONE,
 ) : PromptAssembler {
 
     override suspend fun build(request: PromptBuildRequest): List<AiMessage> {
@@ -239,7 +244,24 @@ class PrivatePromptAssembler(
             "【用户自定义表达补充】\n$customTagProtocol\n\n【应用固定输出协议，必须优先遵守】\n$requiredTagProtocol"
         } else defaultTagProtocol
         val narrationProtocol = PromptModuleDefaults.narrationProtocol(mode)
-        val systemContent = listOf(foundation, protocol, tagProtocol, narrationProtocol)
+        // PLF（运行时追加，不进模板）：仅当端口返回非空块时拼接，关闭时等于原 system 逐字节不变。
+        val plfMotive = when (mode) {
+            "online" -> "线上私聊"
+            "offline" -> "面对面私聊"
+            "director" -> "剧情推进"
+            else -> "私聊"
+        }
+        val plfSuffix = plf.systemSuffix(
+            PlfPromptRequest(
+                operatorId = session.operatorId,
+                motive = plfMotive,
+                text = request.userContent,
+                persona = operator?.privatePrompt?.ifBlank { operator.description } ?: "",
+                surface = PlfSurface.PRIVATE,
+                factsPresent = sessionMessages.isNotEmpty(),
+            ),
+        )
+        val systemContent = (listOf(foundation, protocol, tagProtocol, narrationProtocol) + listOf(plfSuffix))
             .filter { it.isNotBlank() }
             .joinToString("\n\n")
 

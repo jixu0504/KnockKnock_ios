@@ -1,6 +1,7 @@
 package com.rhodes.privatechat.shared.iosbridge
 
 import com.rhodes.privatechat.shared.data.ChatRepository
+import com.rhodes.privatechat.shared.domain.plf.PlfRuntime
 import com.rhodes.privatechat.shared.db.DatabaseWrapper
 import com.rhodes.privatechat.shared.domain.automation.ContextMaintenanceEvent
 import com.rhodes.privatechat.shared.domain.automation.ContextMaintenanceKeys
@@ -132,6 +133,14 @@ class A7Glue internal constructor(
         clock = clock,
         contextProviders = buildContextProviders(),
     )
+    /**
+     * PLF 接线（可选）：注入动态文案生成器的语言指纹运行时；未调用 = null = 零行为变化。
+     * 由 IosAppGraph 在构造后调用（避免改 A7Glue 既有构造签名）。
+     */
+    internal fun attachPlfRuntime(runtime: PlfRuntime?) {
+        operatorMomentComposer.plf = runtime
+    }
+
     /** 038-B：用户评论/回复后的角色续回调度（oracle commentOnMoment 目标选择 + turn 生成/arm）。 */
     internal val commentReplyScheduler = MomentCommentReplyScheduler(
         settings = settings,
@@ -359,6 +368,7 @@ class A7Glue internal constructor(
     /** catch-up + 结算：等执行体跑完（activeExecutions==0 且计数稳定）后返回执行数。 */
     internal suspend fun catchUpAndSettle(reason: String): Int {
         val before = platformSynchronized(stateLock) { executedCount }
+        val startedAt = clock()
         runCatchUp(reason)
         val deadline = clock() + config.catchUpSettleTimeoutMs
         var lastCount = platformSynchronized(stateLock) { executedCount }
@@ -376,7 +386,7 @@ class A7Glue internal constructor(
         val executed = platformSynchronized(stateLock) { executedCount } - before
         platformSynchronized(stateLock) { lastCatchUpExecuted = executed }
         if (executed > 0) {
-            emitCatchUpNotification(executed)
+            emitDeliveredMessageNotifications(startedAt)
         }
         A7GlueLog.log("catchup.settle", "reason=$reason executed=$executed")
         return executed
@@ -539,17 +549,70 @@ class A7Glue internal constructor(
         }
     }
 
-    private fun emitCatchUpNotification(executed: Int) {
-        val now = clock()
-        val event = NotificationEvent(
-            id = "delayed-task-catch-up-$now",
-            category = com.rhodes.privatechat.shared.domain.automation.NotificationCategory.DELAYED_TASK_CATCH_UP,
-            title = "补算完成",
-            body = "打开 RhodesLink 后已补上 $executed 项延后的定时任务。",
-            createdAt = now,
-            payload = mapOf("kind" to "delayed-task-catch-up", "executed" to executed.toString()),
-        )
-        notificationRouter.onEvent(event, "catchup")
+    /**
+     * 补算结束后按「真的落到会话里的新私聊消息」发通知（口径：`「角色名」发来了一条消息`）。
+     * 只取 catch-up 期间新产生的 ai_json/text 消息；同会话合并、最多 3 条，避免刷屏。
+     */
+    private suspend fun emitDeliveredMessageNotifications(sinceMs: Long) {
+        val events = runCatching {
+            val sessions = chatRepo.sessions.getAllSessionsSync()
+            val grouped = LinkedHashMap<String, Pair<String, String>>() // sessionId -> (name, preview)
+            for (session in sessions) {
+                val newest = chatRepo.getMessagesSync(session.id)
+                    .asSequence()
+                    .filter { it.timestamp >= sinceMs && !it.isMe && (it.type == "ai_json" || it.type == "text") }
+                    .sortedByDescending { it.timestamp }
+                    .firstOrNull() ?: continue
+                val preview = NotificationCopy.directMessageBody(visiblePreview(newest.content))
+                if (preview.isBlank()) continue
+                grouped[session.id] = (session.operatorName.ifBlank { "对方" }) to preview
+            }
+            grouped.entries.take(3)
+        }.getOrDefault(emptyList())
+
+        if (events.isEmpty()) {
+            // 没有可读新消息（例如只补算了动态回复）：给中性提示，不再出现「补算完成」。
+            notificationRouter.onEvent(
+                NotificationEvent(
+                    id = "a7-catchup-$sinceMs",
+                    category = com.rhodes.privatechat.shared.domain.automation.NotificationCategory.DELAYED_TASK_CATCH_UP,
+                    title = "有新消息了",
+                    body = "打开敲敲查看新内容。",
+                    createdAt = sinceMs,
+                    payload = mapOf("kind" to "catchup"),
+                ),
+                "catchup",
+            )
+            return
+        }
+        events.forEach { (sessionId, pair) ->
+            val (name, preview) = pair
+            notificationRouter.onEvent(
+                NotificationEvent(
+                    id = "a7-dm-$sessionId-$sinceMs",
+                    category = com.rhodes.privatechat.shared.domain.automation.NotificationCategory.MOMENT_REPLY_COMPLETED,
+                    title = NotificationCopy.directMessageTitle(name),
+                    body = preview,
+                    createdAt = sinceMs,
+                    payload = mapOf("kind" to "direct-message", "sessionId" to sessionId),
+                ),
+                "catchup",
+            )
+        }
+    }
+
+    /** ai_json → 可读台词；非 JSON 原文。 */
+    private fun visiblePreview(content: String): String {
+        val trimmed = content.trim()
+        if (!trimmed.startsWith("{")) return trimmed
+        return runCatching {
+            val codec = com.rhodes.privatechat.shared.domain.chat.DefaultReplyCodec()
+            val decoded = codec.normalize(trimmed)
+            decoded.segments.orEmpty()
+                .firstOrNull { it.type.equals("dialogue", true) && it.content.isNotBlank() }
+                ?.content
+                ?: decoded.dialogue
+        }.getOrDefault(trimmed)
     }
 
     // ------------------------------------------------------------------
@@ -789,6 +852,8 @@ class A7Glue internal constructor(
         }
         val started = clock()
         val content = operatorMomentComposer.compose(operator, guide)
+            ?.let { com.rhodes.privatechat.shared.prompt.AutoContentStyles.sanitizeMoment(it) }
+            ?.takeIf { it.isNotBlank() }
         A7GlueLog.log(
             "moment.operator.compose",
             "operator=${operator.id}/${operator.name} chars=${content?.length ?: 0} " +

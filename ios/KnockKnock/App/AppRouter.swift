@@ -89,6 +89,12 @@ enum Route: Hashable {
     case settingsNotifications
     /// T53 调试日志（shared IosDebugLogger 文件日志：级别/关键词筛选、导出、清空）
     case settingsDebugLogs
+    /// H4-B1 自动内容（0.6.0）：总开关 / 每日固定动态 / 主动私聊 / 免打扰 → 计划重排
+    case settingsAutoContent
+    /// H4-B1 计划诊断（0.6.0）：今日计划条目 / 状态 / 原因 / 已投上限 / 通知权限
+    case settingsAutoContentDiagnostics
+    /// PLF-C 个人语言指纹（0.6.x）：总开关 / 场景开关 / 画像概览 / 样本 / 特征证据 / 负面偏好 / 高级参数
+    case settingsPlf
     /// 其余路由占位（Phase 3 逐步替换为正式页面）
     case placeholder(title: String, detail: String)
 
@@ -113,6 +119,9 @@ enum Route: Hashable {
         case .settingsPromptEditor: return "settingsPromptEditor"
         case .settingsNotifications: return "settingsNotifications"
         case .settingsDebugLogs: return "settingsDebugLogs"
+        case .settingsAutoContent: return "settingsAutoContent"
+        case .settingsAutoContentDiagnostics: return "settingsAutoContentDiagnostics"
+        case .settingsPlf: return "settingsPlf"
         case .placeholder(let title, _): return "placeholder(\(title))"
         }
     }
@@ -146,6 +155,12 @@ final class AppRouter: ObservableObject {
     /// `--tab chat|contacts|features|settings` 启动参数用于验证四 Tab（截图脚本使用）
     private static func initialTab() -> AppTab {
         let args = ProcessInfo.processInfo.arguments
+        // H4-B1：自动内容截图钩子需要先落到设置 Tab 才会挂载 SettingsView。
+        // PLF-C：个人语言指纹同理（--plf-settings）。
+        if args.contains("--automation-settings") || args.contains("--automation-diagnostics")
+            || args.contains("--plf-settings") {
+            return .settings
+        }
         if let index = args.firstIndex(of: "--tab"), index + 1 < args.count {
             let raw = args[index + 1].lowercased()
             // 兼容旧参数值 roles / memory
@@ -321,6 +336,14 @@ final class AppRouter: ObservableObject {
                 settingsPath.append(Route.settingsNotifications)
             case "debug-logs", "debuglogs", "logs", "log":
                 settingsPath.append(Route.settingsDebugLogs)
+            // H4-B1：自动内容 / 计划诊断
+            case "auto-content", "autocontent", "automation", "auto":
+                settingsPath.append(Route.settingsAutoContent)
+            case "automation-diagnostics", "auto-content-diagnostics", "automation-diagnostics-page":
+                settingsPath.append(Route.settingsAutoContentDiagnostics)
+            // PLF-C：个人语言指纹
+            case "plf", "language-fingerprint", "personal-language-fingerprint":
+                settingsPath.append(Route.settingsPlf)
             case .some(let section):
                 settingsPath.append(Route.placeholder(
                     title: "设置 / \(section)",

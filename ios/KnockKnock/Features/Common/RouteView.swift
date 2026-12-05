@@ -69,6 +69,18 @@ struct RouteView: View {
             // T53：调试日志（shared IosDebugLogger 文件日志列表 / 筛选 / 导出 / 清空）
             DebugLogsView()
 
+        case .settingsAutoContent:
+            // H4-B1：自动内容（总开关 / 每日固定动态 / 主动私聊 / 免打扰；保存后重排今日计划）
+            AutoContentSettingsView()
+
+        case .settingsAutoContentDiagnostics:
+            // H4-B1：计划诊断（今日计划条目 / 状态 / 原因 / 已投上限 / 通知权限）
+            AutoContentDiagnosticsView()
+
+        case .settingsPlf:
+            // PLF-C：个人语言指纹（总开关/场景开关 · 画像概览 · 样本 · 特征证据 · 负面偏好 · 高级参数）
+            PlfSettingsView()
+
         case .settingsProviders:
             ProviderSettingsView()
 

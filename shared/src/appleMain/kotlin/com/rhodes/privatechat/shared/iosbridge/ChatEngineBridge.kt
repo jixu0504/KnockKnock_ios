@@ -17,6 +17,8 @@ import com.rhodes.privatechat.shared.domain.chat.VisibleReplyContract
 import com.rhodes.privatechat.shared.domain.data.DatabaseMessageMaxIdSource
 import com.rhodes.privatechat.shared.domain.data.MessageIdAllocator
 import com.rhodes.privatechat.shared.domain.media.MediaRepository
+import com.rhodes.privatechat.shared.domain.plf.PlfFeedbackPort
+import com.rhodes.privatechat.shared.domain.plf.PlfRuntime
 import com.rhodes.privatechat.shared.domain.media.MediaSource
 import com.rhodes.privatechat.shared.files.FileIo
 import com.rhodes.privatechat.shared.files.MediaDirectory
@@ -63,11 +65,13 @@ import platform.Foundation.NSLog
 @ObjCName(swiftName = "ChatEngineBridge")
 class ChatEngineBridge internal constructor(
     private val chatRepo: ChatRepository,
-    dbWrapper: DatabaseWrapper,
+    private val dbWrapper: DatabaseWrapper,
     private val settingsRepo: SettingsRepository,
     private val workScope: CoroutineScope,
     private val mainScope: CoroutineScope,
     private val sessionProvider: SessionListBridge,
+    /** PLF（个人语言指纹）运行时：提示词注入 + 反馈闭环；null = 未接线（零行为变化）。 */
+    private val plf: PlfRuntime? = null,
 ) {
     private val lock = Any()
     private val codec = DefaultReplyCodec()
@@ -77,7 +81,7 @@ class ChatEngineBridge internal constructor(
      * 回退并记录，聊天本身不受影响。
      */
     private val promptWiring: PrivatePromptWiring? = runCatching {
-        PrivatePromptWiring(chatRepo, dbWrapper, settingsRepo)
+        PrivatePromptWiring(chatRepo, dbWrapper, settingsRepo, plfPrompt = plf ?: com.rhodes.privatechat.shared.domain.plf.PlfPromptPort.NONE)
     }.onFailure { wiringLog("构造失败，回退 DemoPromptAssembler：${it.message}") }.getOrNull()
 
     /** 真实供应商配置解析（SettingsRepository + Keychain）；每次发送重新解析。 */
@@ -105,6 +109,7 @@ class ChatEngineBridge internal constructor(
         visionConfigured = { visionIsConfigured() },
         visionAnalyze = { imageForModel -> analyzeVision(imageForModel) },
         imageForModelResolver = { uri -> imageForModelDataUrl(uri) },
+        plfFeedback = plf ?: PlfFeedbackPort.NONE,
     )
 
     private var activeJob: Job? = null
@@ -122,6 +127,17 @@ class ChatEngineBridge internal constructor(
     private var capturedUserIds: Set<Long> = emptySet()
     private var capturedError: String = ""
 
+    // -----------------------------------------------------------------------
+    // H1/H2 心跳读数（供 iOS 心跳波形 UI 读取）
+    // -----------------------------------------------------------------------
+
+    /**
+     * 读取某私聊会话最近一次有效心跳（从已落库的 `ai_json` 推导，与消息真相源一致）。
+     *
+     * - [HeartbeatReadingDto.level] = 0 表示"无读数 / 已过期（>30min）"，UI 应显示灰态；
+     * - 非 0 时携带 updatedAt / messageId / carriedForward / isFresh 供 UI 展示与判定。
+     * - 只读、同步（走 SQLDelight executeAsList，与其它同步桥一致），不触发网络。
+     */
     /**
      * 回复落库后的维护触发（A7 记忆维护接线）。由 AppGraph 注入，桥本身不依赖 A7Glue，
      * 避免「聊天桥 → A7 → 群聊桥」的循环引用。回调实现必须自行切协程且不得抛异常。
@@ -930,6 +946,23 @@ class ChatEngineBridge internal constructor(
     }
 
     // ==================================================================
+    // 0.6.0 H5 内部：回复断点恢复依赖出口
+    // ==================================================================
+
+    /**
+     * 供 `RecoveryBridge` 取**同一份**仓储/引擎/协程域（`internal`：不导出到 ObjC/Swift）。
+     *
+     * 刻意不新建 ChatRepository/ChatEngine：恢复必须与前台发送共用消息 id 分配器、
+     * 会话互斥（`aiMutex`）与提示词/记忆装配，否则会出现「恢复与手动发送双写 / 提示词不一致」。
+     */
+    internal fun recoveryDeps(): RecoveryDeps = RecoveryDeps(
+        chatRepo = chatRepo,
+        engine = engine,
+        workScope = workScope,
+        mainScope = mainScope,
+    )
+
+    // ==================================================================
     // T42 内部：消息操作公共封装
     // ==================================================================
 
@@ -1272,3 +1305,10 @@ class EmojiDto(
     val label: String,
     val description: String,
 )
+
+/**
+ * H1 心跳读数 DTO（Swift 心跳波形 UI 只读）。
+ *
+ * 纪律同其它桥 DTO：只用简单类型、普通 class（便于 ObjC 导出），不改名不改序。
+ * [level] = 0 表示"无读数 / 已过期"；有效时 1..5。
+ */

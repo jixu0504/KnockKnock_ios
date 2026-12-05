@@ -173,14 +173,14 @@ object IosNotificationScheduler {
         scheduleEvent(event, fireAfterSeconds, onResult)
     }
 
-    /** 系统延后补算完成（DELAYED_TASK_CATCH_UP）的演示调度。 */
+    /** 私聊新消息的演示调度（口径：`「角色名」发来了一条消息`）。 */
     fun scheduleCatchUpDemo(fireAfterSeconds: Double, onResult: (NotificationScheduleResult) -> Unit) {
         val now = Clock.System.now().toEpochMilliseconds()
         val event = NotificationEvent(
             id = "catch-up-demo-$now",
             category = NotificationCategory.DELAYED_TASK_CATCH_UP,
-            title = "补算完成",
-            body = "打开 RhodesLink 后已补上延后的定时任务。",
+            title = NotificationCopy.directMessageTitle("「11号」"),
+            body = "刚收队，路过面馆，你吃了吗。",
             createdAt = now,
             payload = mapOf("kind" to "delayed-task-catch-up"),
         )

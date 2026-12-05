@@ -5,6 +5,9 @@ import com.rhodes.privatechat.shared.domain.chat.ChatStore
 import com.rhodes.privatechat.shared.domain.chat.SystemChatClock
 import com.rhodes.privatechat.shared.domain.chat.ChatClock
 import com.rhodes.privatechat.shared.domain.chat.withChatStageTimeout
+import com.rhodes.privatechat.shared.domain.plf.PlfPromptPort
+import com.rhodes.privatechat.shared.domain.plf.PlfPromptRequest
+import com.rhodes.privatechat.shared.domain.plf.PlfSurface
 import com.rhodes.privatechat.shared.model.AiMessage
 import com.rhodes.privatechat.shared.model.ChatMessage
 import com.rhodes.privatechat.shared.model.ChatSession
@@ -175,6 +178,8 @@ class DefaultGroupPromptAssembler(
     private val clock: ChatClock = SystemChatClock(),
     private val keysPort: GroupPromptKeysPort = GroupPromptKeysPort.DEFAULT,
     private val onStage: (stage: String, outcome: String) -> Unit = { _, _ -> },
+    /** PLF 个人语言指纹注入端口（默认 [PlfPromptPort.NONE]：关闭时 system 逐字节零变化）。 */
+    private val plf: PlfPromptPort = PlfPromptPort.NONE,
 ) : GroupPromptAssembler {
 
     /** 0.4.3 R4：临时群聊成员私聊背景采集（只读；非 tmpgroup_ 会话恒为空）。 */
@@ -530,6 +535,23 @@ class DefaultGroupPromptAssembler(
             if (isTempGroup) TempGroupDirectorFrame.PRESENCE_BLOCK else "",
             groupProtocol,
             narrationProtocol,
+            // PLF（运行时追加，不进模板）：仅当端口返回非空块时拼接；关闭时等于原 system 逐字节不变。
+            plf.systemSuffix(
+                PlfPromptRequest(
+                    operatorId = activeMembers.firstOrNull()?.id.orEmpty(),
+                    motive = when (mode) {
+                        "online" -> "群聊线上"
+                        "director" -> "导演群聊"
+                        else -> "群聊面对面"
+                    },
+                    text = requestText,
+                    persona = activeMembers.firstOrNull()
+                        ?.let { it.groupPrompt.ifBlank { it.privatePrompt.ifBlank { it.description } } }
+                        .orEmpty(),
+                    surface = PlfSurface.GROUP,
+                    factsPresent = groupPlotSummary.isNotBlank() || groupSummary.isNotBlank(),
+                ),
+            ),
         )
             .filter { it.isNotBlank() }.joinToString("\n\n")
         // 临时群：把模板/行为模块/旁白协议里「导演不在场」类硬约束替换为条件表述（既有 group_ 不动一字）。

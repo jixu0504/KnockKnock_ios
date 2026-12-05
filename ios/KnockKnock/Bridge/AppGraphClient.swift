@@ -215,6 +215,16 @@ final class AppGraphClient {
     /// 跨设备同步桥（T8）：Swift 包装在 `Sync/SyncClient.swift` 中，这里只暴露 shared 桥对象。
     var syncBridge: SyncBridge { graph.sync() }
 
+    /// H4-B1 自动内容桥（0.6.0）：计划生成 / 到期投递 / 诊断 / 重排。
+    /// **注意**：`planIfNeeded` / `diagnosticsJson` / `dueCount` / `nextDueAt` 为同步且会读 DB/settings，
+    /// 调用方应先在主 actor 取到本属性，再把同步方法放到后台队列执行（见 `AutomationBackgroundTasks`）。
+    var automationBridge: AutomationBridge { graph.automation() }
+
+    /// PLF 个人语言指纹桥（0.6.x 设置页 / 回归）。
+    /// **注意**：PlfBridge 的方法全部同步且会读 DB / settings（提取统计是纯本机 CPU），
+    /// 调用方应先在主 actor 取到本属性，再把同步方法放到后台队列执行，结果回主线程刷新 UI。
+    var plfBridge: PlfBridge { graph.plf() }
+
     /// 图片按需下载（T12）：本地缺图时从同步目录拉到 media-synced，成功后返回 true。
     func ensureSyncedMedia(imageId: String) async -> Bool {
         await withCheckedContinuation { continuation in
@@ -381,6 +391,18 @@ final class AppGraphClient {
 
     func putIntSetting(key: String, value: Int) {
         graph.settings().putInt(key: key, value: Int32(value))
+    }
+
+    /// 通用 Boolean 设置读（H4-B1）。`SettingsBridge.getBoolean` 缺省固定 false，
+    /// 无法区分「从未写入」与显式关闭（如 `auto_ai_enabled` / `daily_auto_moment_enabled` 默认 true），
+    /// 故未落盘时由 Swift 侧按 shared 默认值返回；写入仍走 SettingsBridge（备份 / Android 同键）。
+    func getBoolSetting(key: String, default defaultValue: Bool) -> Bool {
+        guard UserDefaults.standard.object(forKey: key) != nil else { return defaultValue }
+        return graph.settings().getBoolean(key: key)
+    }
+
+    func putBoolSetting(key: String, value: Bool) {
+        graph.settings().putBoolean(key: key, value: value)
     }
 
     // MARK: 记忆隐私（settings 键，与 MemoryBridge.setPrivacyFlag 同源）

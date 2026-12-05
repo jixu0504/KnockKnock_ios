@@ -14,6 +14,12 @@ import com.rhodes.privatechat.shared.model.Operator
 import com.rhodes.privatechat.shared.model.ReplyTurnStatus
 import com.rhodes.privatechat.shared.platformSynchronized
 import com.rhodes.privatechat.shared.domain.chat.StreamingClient
+import com.rhodes.privatechat.shared.domain.plf.PlfPromptRequest
+import com.rhodes.privatechat.shared.domain.plf.PlfReplyEvaluation
+import com.rhodes.privatechat.shared.domain.plf.PlfReplyEvaluator
+import com.rhodes.privatechat.shared.domain.plf.PlfRuntime
+import com.rhodes.privatechat.shared.domain.plf.PlfSurface
+import com.rhodes.privatechat.shared.prompt.AutoContentStyles
 import com.rhodes.privatechat.shared.prompt.PromptClock
 import com.rhodes.privatechat.shared.prompt.PromptPlaceholderRegistry
 import com.rhodes.privatechat.shared.prompt.PromptRender
@@ -105,6 +111,8 @@ internal class OperatorMomentComposer(
     private val ai: StreamingClient,
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
     private val contextProviders: MomentCommentContextProviders = MomentCommentContextProviders(),
+    /** PLF（个人语言指纹）运行时：注入 + 反 AI 味评估；null = 未接线（零行为变化）。 */
+    internal var plf: PlfRuntime? = null,
 ) {
     /**
      * 生成一条角色动态正文；返回 null = 生成失败（由调用方兜底）。
@@ -112,23 +120,40 @@ internal class OperatorMomentComposer(
      */
     suspend fun compose(operator: Operator, guide: String): String? {
         val messages = buildMessages(operator, guide)
+        val runtime = plf?.takeIf { it.isEnabled(PlfSurface.MOMENT) }
+        var lastContent: String? = null
+        var lastEvaluation: PlfReplyEvaluation? = null
         repeat(CONTENT_ATTEMPTS) { attempt ->
-            val attemptMessages = if (attempt == 0) {
-                messages
-            } else {
-                messages + AiMessage("user", CONTENT_RETRY_HINT)
+            val attemptMessages = when {
+                attempt == 0 -> messages
+                // 上一版违反硬规则（无依据数字/虚构关系）→ 带「删除这些细节」提示重生成一次。
+                lastEvaluation?.hardFailed == true -> messages + AiMessage("user", PlfReplyEvaluator.retryHint(lastEvaluation!!))
+                else -> messages + AiMessage("user", CONTENT_RETRY_HINT)
             }
             try {
                 val raw = withTimeout(PROMPT_TIMEOUT_MS) {
                     ai.complete(attemptMessages, if (attempt == 0) "OperatorMoment" else "OperatorMomentContentRetry")
                 }
                 val content = PlainCommentContentNormalizer.normalize(raw)?.trim().orEmpty()
-                if (content.isNotBlank()) return content
+                if (content.isNotBlank()) {
+                    if (runtime == null) return content
+                    val evaluation = runtime.evaluateAndRecord(operator.id, PlfSurface.MOMENT, content)
+                    lastContent = content
+                    lastEvaluation = evaluation
+                    if (!evaluation.hardFailed) return content
+                }
             } catch (cancelled: CancellationException) {
                 if (cancelled !is TimeoutCancellationException) throw cancelled
             } catch (_: Exception) {
                 if (attempt == 0) delay(CONTENT_RETRY_DELAY_MS)
             }
+        }
+        // 重生成后仍命中硬规则 → 按句删除命中片段（不替换修辞）；删到空则回退失败。
+        val content = lastContent
+        val evaluation = lastEvaluation
+        if (runtime != null && content != null && evaluation != null && evaluation.hardFailed) {
+            val cleaned = PlfReplyEvaluator.stripHardSentences(content, evaluation)
+            if (cleaned.isNotBlank()) return cleaned
         }
         return null
     }
@@ -158,6 +183,16 @@ internal class OperatorMomentComposer(
         val sourceAwareRules = runCatching { contextProviders.sourceAwareRules() }.getOrDefault("")
         val userName = settings.userName.ifBlank { "绳匠" }
 
+        // 0.6.1 生活流：按 30/50/20 概率选长度档位（确定性 seed=角色+日期+小时）
+        val lengthSeed = "${operator.id}|$date|${dateTime.hour}:${dateTime.minute}|${AutoContentStyles.momentStyleKey(settings)}"
+        val lengthBucket = forcedLengthBucket ?: AutoContentStyles.lengthBucket(lengthSeed)
+        val motive = AutoContentStyles.inferMotive(
+            triggerKind = MOMENT_TRIGGER_TYPE_MANUAL,
+            hasImage = false,
+            guide = userHint,
+            hour = dateTime.hour,
+        )
+
         val replacements = mapOf(
             "OPERATOR_NAME" to operator.name,
             "OPERATOR_PERSONA" to operator.privatePrompt.ifBlank { operator.description },
@@ -182,8 +217,8 @@ internal class OperatorMomentComposer(
             "USER_BIO" to settings.userSignature,
             "USER_CONTEXT_RELEVANT" to "true",
             "USER_RELATION" to operator.userRelation.ifBlank { "未知" },
-            "MOMENT_MIN_CHARS" to settings.momentMinChars.toString(),
-            "MOMENT_MAX_CHARS" to settings.momentMaxChars.toString(),
+            "MOMENT_MIN_CHARS" to lengthBucket.min.toString(),
+            "MOMENT_MAX_CHARS" to lengthBucket.max.toString(),
         )
         // 复用既有 moment 模板（含用户自定义模板，oracle getPromptTemplate("moment") 同口径）。
         val template = runCatching {
@@ -195,25 +230,60 @@ internal class OperatorMomentComposer(
             dynamicKeys = PromptPlaceholderRegistry.runtimeKeys("moment"),
         )
         val naturalRuntimeContext = PromptRender.buildNaturalRuntimeContext("moment", replacements)
+        // PLF（运行时追加，不进模板）：仅当开关开且检索到非空块时拼到 system 尾部。
+        val plfSuffix = plf?.takeIf { it.isEnabled(PlfSurface.MOMENT) }?.systemSuffix(
+            PlfPromptRequest(
+                operatorId = operator.id,
+                motive = motive,
+                text = "$userHint $guide".trim(),
+                persona = operator.privatePrompt.ifBlank { operator.description },
+                surface = PlfSurface.MOMENT,
+                factsPresent = memoryPair.first.isNotBlank() || recentPosts != "无",
+            ),
+        ).orEmpty()
         val messages = mutableListOf<AiMessage>()
         messages += AiMessage("system", layers.system + MomentCommentPromptAssembler.DATA_BOUNDARY)
         if (naturalRuntimeContext.isNotBlank()) messages += AiMessage("user", naturalRuntimeContext)
         if (layers.runtimeContext.isNotBlank()) messages += AiMessage("user", layers.runtimeContext)
-        messages += AiMessage("user", buildTaskInstruction(operator.name, userName, userHint))
+        messages += AiMessage("user", buildTaskInstruction(operator.name, userName, userHint, lengthBucket, operator.privatePrompt.ifBlank { operator.description }, motive, plfSuffix))
         return messages
     }
 
-    private fun buildTaskInstruction(operatorName: String, userName: String, guide: String): String = buildString {
+    private fun buildTaskInstruction(
+        operatorName: String,
+        userName: String,
+        guide: String,
+        bucket: AutoContentStyles.LengthBucket,
+        persona: String,
+        motive: String,
+        plfSuffix: String = "",
+    ): String = buildString {
         append("【本轮任务】\n")
         append("用户${userName}指定由你（${operatorName}）发布一条新动态。\n")
         append("请严格按模板要求，以${operatorName}第一人称写一条公开发布的动态，不是评论、不是私聊回复、不是任务报告。\n")
         append("用户给出的方向（只作为选材参考，不要照抄，不要写成对用户说话）：$guide\n")
-        append("只输出动态正文，不要加引号、前缀、解释或 Markdown 标记。")
+        append(AutoContentStyles.momentBlock(AutoContentStyles.momentStyleKey(settings)))
+        append("\n")
+        append(AutoContentStyles.personaVoice(operatorName, persona))
+        append("\n")
+        append(AutoContentStyles.MOMENT_RULES)
+        append("\n")
+        // PLF（运行时追加，不进模板）：仅当检索到非空块时追加在 MOMENT_RULES 之后；关闭时逐字节不变。
+        if (plfSuffix.isNotBlank()) {
+            append("\n")
+            append(plfSuffix)
+            append("\n")
+        }
+        append("\n【本次表达动机（本机推断）】$motive\n")
+        append(AutoContentStyles.lengthInstruction(bucket))
+        append("\n只输出动态正文，不要加引号、前缀、解释或 Markdown 标记。")
     }
 
     private fun pad2(value: Int): String = value.toString().padStart(2, '0')
 
     companion object {
+        /** 取样/验收：强制长度档位（null=按概率）。只应在取样/自检里临时设置。 */
+        internal var forcedLengthBucket: AutoContentStyles.LengthBucket? = null
         private const val CONTENT_ATTEMPTS = 2
         private const val PROMPT_TIMEOUT_MS = 45_000L
         private const val CONTENT_RETRY_DELAY_MS = 500L

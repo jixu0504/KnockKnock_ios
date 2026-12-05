@@ -1,0 +1,251 @@
+package com.rhodes.privatechat.shared.domain.automation
+
+import com.rhodes.privatechat.shared.model.ChatMessage
+import com.rhodes.privatechat.shared.model.ChatSession
+import com.rhodes.privatechat.shared.model.Operator
+import com.rhodes.privatechat.shared.prompt.PromptTestSettings
+import com.rhodes.privatechat.shared.settings.SettingsRepository
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** 投递策略校验（cross_day / min_gap / quiet_after_user / 额度）+ 落库 + 失败分类。 */
+class ProactiveDeliveryServiceTest {
+
+    private val now = 1_765_000_000_000L
+    private val minute = 60_000L
+    private val hour = 60 * minute
+    private val cycle = DailyContentPlanner.cycleId(now)
+
+    private fun newSettings(): SettingsRepository = SettingsRepository(PromptTestSettings()).apply {
+        autoAiEnabled = true
+        idleProactiveChatEnabled = true
+        dailyProactiveMax = 8
+        proactivePerOperatorDailyMax = 2
+        proactiveMinGapMinutes = 45
+        proactiveQuietAfterUserMinutes = 15
+        quietHoursEnabled = false
+    }
+
+    private fun privateEntry(kind: String = DailyContentPlanner.KIND_PRIVATE): DailyContentPlanner.DailyPlanEntry =
+        DailyContentPlanner.DailyPlanEntry(
+            id = "private:op1:0",
+            operatorId = "op1",
+            operatorName = "阿米娅",
+            kind = kind,
+            at = now - 1_000L,
+        )
+
+    private fun service(
+        store: FakeStore,
+        settings: SettingsRepository,
+        result: ProactiveGenerationResult = ProactiveGenerationResult.Success(
+            json = """{"segments":[{"type":"dialogue","content":"刚路过便利店，给你带了咖啡"}]}""",
+            preview = "刚路过便利店，给你带了咖啡",
+            emotion = "轻松",
+            state = "散步",
+            location = "便利店",
+        ),
+    ): ProactiveDeliveryService = ProactiveDeliveryService(store, settings, FakeGenerator(result))
+
+    @Test
+    fun successfulDeliveryPersistsMessageAndCounters() {
+        val store = FakeStore()
+        store.session = store.session!!.copy(mode = "offline") // 主动消息落库固定 online
+        val settings = newSettings()
+        val outcome = runDeliver(service(store, settings), privateEntry())
+
+        assertTrue(outcome is DeliveryOutcome.Delivered, "应投递成功，实际 $outcome")
+        assertEquals(1, store.sent.size)
+        val sent = store.sent.first()
+        assertEquals("ai_json", sent.type)
+        assertEquals(false, sent.isMe)
+        assertEquals("online", sent.mode)
+        assertEquals("轻松", sent.emotion)
+        assertTrue(sent.json.contains("dialogue"))
+        assertEquals(1, store.unread)
+        assertTrue(store.completed.contains("$cycle:private:op1:0"))
+        assertEquals(1, DailyContentPlanner.sentToday(settings, cycle))
+        assertEquals(1, DailyContentPlanner.perOperatorSentToday(settings, cycle, "op1"))
+    }
+
+    @Test
+    fun crossDayEntryIsSkipped() {
+        val store = FakeStore()
+        val settings = newSettings()
+        val outcome = runDeliver(service(store, settings), privateEntry(), cycle = "2000-01-01")
+        assertTrue(outcome is DeliveryOutcome.Skipped && outcome.code == "cross_day", "实际 $outcome")
+        assertTrue(store.sent.isEmpty())
+    }
+
+    @Test
+    fun minGapIsRespected() {
+        val store = FakeStore()
+        store.messages = mutableListOf(aiMessage(id = 2, text = "晚安", at = now - 10 * minute))
+        val outcome = runDeliver(service(store, newSettings()), privateEntry())
+        assertTrue(outcome is DeliveryOutcome.Skipped && outcome.code == "min_gap", "实际 $outcome")
+        assertTrue(store.sent.isEmpty())
+    }
+
+    @Test
+    fun quietAfterUserIsRespected() {
+        val store = FakeStore()
+        store.messages = mutableListOf(aiMessage(id = 2, text = "晚安", at = now - 3 * hour))
+        store.lastUserAt = now - 5 * minute
+        val outcome = runDeliver(service(store, newSettings()), privateEntry())
+        assertTrue(outcome is DeliveryOutcome.Skipped && outcome.code == "quiet_after_user", "实际 $outcome")
+    }
+
+    @Test
+    fun dailyQuotaIsEnforced() {
+        val settings = newSettings()
+        settings.dailyProactiveMax = 8
+        settings.putInt(DailyContentPlanner.sentCountKey(cycle), 8)
+        val outcome = runDeliver(service(FakeStore(), settings), privateEntry())
+        assertTrue(outcome is DeliveryOutcome.Skipped && outcome.code == "daily_quota", "实际 $outcome")
+    }
+
+    @Test
+    fun perOperatorQuotaIsEnforced() {
+        val settings = newSettings()
+        settings.putInt(DailyContentPlanner.perOperatorSentKey(cycle, "op1"), 2)
+        val outcome = runDeliver(service(FakeStore(), settings), privateEntry())
+        assertTrue(outcome is DeliveryOutcome.Skipped && outcome.code == "per_operator_quota", "实际 $outcome")
+    }
+
+    @Test
+    fun followUpCancelledWhenUserReplied() {
+        val store = FakeStore()
+        store.messages = mutableListOf(
+            aiMessage(id = 2, text = "我在楼下便利店", at = now - 5 * minute),
+            ChatMessage(
+                id = 3, sessionId = "s1", senderName = "绳匠", content = "好，我马上下来",
+                type = "text", timestamp = now - 2 * minute, isMe = true,
+            ),
+        )
+        val outcome = runDeliver(service(store, newSettings()), privateEntry(DailyContentPlanner.KIND_FOLLOW_UP))
+        assertTrue(outcome is DeliveryOutcome.Skipped && outcome.code == "user_replied", "实际 $outcome")
+        assertTrue(store.sent.isEmpty())
+    }
+
+    @Test
+    fun retryableGeneratorKeepsPendingAndReleasesDelivery() {
+        val store = FakeStore()
+        val outcome = runDeliver(
+            service(store, newSettings(), ProactiveGenerationResult.Retryable("网络超时")),
+            privateEntry(),
+        )
+        assertTrue(outcome is DeliveryOutcome.Retryable, "实际 $outcome")
+        assertTrue(store.sent.isEmpty())
+        assertTrue(store.released.contains("$cycle:private:op1:0"), "可重试失败应释放 delivery 以便重投")
+        assertEquals(0, DailyContentPlanner.sentToday(newSettings(), cycle))
+    }
+
+    @Test
+    fun fatalGeneratorMarksDeliveryCompletedWithoutMessage() {
+        val store = FakeStore()
+        val outcome = runDeliver(
+            service(store, newSettings(), ProactiveGenerationResult.Fatal("模型未配置")),
+            privateEntry(),
+        )
+        assertTrue(outcome is DeliveryOutcome.Fatal, "实际 $outcome")
+        assertTrue(store.sent.isEmpty())
+        assertTrue(store.completed.contains("$cycle:private:op1:0"))
+    }
+
+    // ---- helpers ----
+
+    private fun runDeliver(
+        service: ProactiveDeliveryService,
+        entry: DailyContentPlanner.DailyPlanEntry,
+        cycle: String = this.cycle,
+    ): DeliveryOutcome = kotlinx.coroutines.runBlocking { service.deliver(entry, cycle, now) }
+
+    private fun aiMessage(id: Long, text: String, at: Long): ChatMessage = ChatMessage(
+        id = id,
+        sessionId = "s1",
+        senderName = "阿米娅",
+        content = """{"segments":[{"type":"dialogue","content":"$text"}]}""",
+        type = "ai_json",
+        timestamp = at,
+        isMe = false,
+    )
+
+    private class FakeGenerator(private val result: ProactiveGenerationResult) : ProactiveReplyGenerator {
+        var calls = 0
+        override suspend fun generate(input: ProactiveGenerationInput): ProactiveGenerationResult {
+            calls++
+            return result
+        }
+    }
+
+    private class SentRecord(
+        val json: String,
+        val type: String,
+        val isMe: Boolean,
+        val mode: String,
+        val emotion: String,
+        val state: String,
+        val location: String,
+    )
+
+    private class FakeStore : ProactiveDeliveryStore {
+        var operator: Operator? = Operator(
+            id = "op1", name = "阿米娅", title = "近卫", privatePrompt = "温和", intimacy = 40,
+        )
+        var session: ChatSession? = ChatSession(
+            id = "s1", operatorId = "op1", operatorName = "阿米娅", mode = "online",
+        )
+        var messages: MutableList<ChatMessage> = mutableListOf()
+        var lastUserAt: Long? = null
+        var shortTerm: String? = "用户喜欢咖啡"
+        var impression: String? = null
+        var dispatched: Set<String> = emptySet()
+        val sent = mutableListOf<SentRecord>()
+        var unread = 0
+        val claimed = mutableSetOf<String>()
+        val completed = mutableSetOf<String>()
+        val released = mutableSetOf<String>()
+        private var nextId = 100L
+
+        override suspend fun getOperator(operatorId: String): Operator? = operator
+        override suspend fun getSession(operatorId: String): ChatSession? = session
+        override suspend fun getMessages(sessionId: String): List<ChatMessage> = messages.toList()
+        override suspend fun getLastUserMessageAt(sessionId: String): Long? = lastUserAt
+        override suspend fun getShortTermSummary(sessionId: String): String? = shortTerm
+        override suspend fun getLongTermImpression(operatorId: String): String? = impression
+        override suspend fun getActiveDispatchOperatorIds(): Set<String> = dispatched
+
+        override suspend fun sendAiJsonMessage(
+            sessionId: String,
+            senderName: String,
+            mode: String,
+            json: String,
+            emotion: String,
+            state: String,
+            location: String,
+            timestamp: Long,
+        ): Long {
+            sent += SentRecord(json, "ai_json", false, mode, emotion, state, location)
+            return nextId++
+        }
+
+        override suspend fun incrementUnread(sessionId: String) {
+            unread++
+        }
+
+        override suspend fun claimDelivery(deliveryId: String, now: Long): Boolean {
+            if (deliveryId in claimed) return false
+            claimed += deliveryId
+            return true
+        }
+
+        override suspend fun completeDelivery(deliveryId: String, now: Long) {
+            completed += deliveryId
+        }
+
+        override suspend fun releaseDelivery(deliveryId: String, now: Long) {
+            released += deliveryId
+        }
+    }
+}

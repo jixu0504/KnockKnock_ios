@@ -52,6 +52,19 @@ object NotificationCopy {
     /** 通知幂等键前缀（宿主用作 UNNotificationRequest identifier 前缀）。 */
     const val MOMENT_REPLY_ID_PREFIX = "moment-reply-done-"
 
+    /** 私聊新消息通知标题：「{角色名} 发来了一条消息」（用户要求的统一口径）。 */
+    const val DIRECT_MESSAGE_TITLE_TEMPLATE = "「{0}」发来了一条消息"
+
+    fun directMessageTitle(senderName: String): String =
+        DIRECT_MESSAGE_TITLE_TEMPLATE.replace("{0}", senderName.trim().ifBlank { "对方" })
+
+    fun directMessageBody(preview: String): String {
+        val flat = preview.replace(Regex("\\s+"), " ")
+            .replace(Regex("([，。！？；：、,.!?;:])\\s+"), "$1")
+            .trim()
+        return flat.take(BODY_MAX_CHARS)
+    }
+
     fun momentReplyTitle(commenterName: String): String =
         MOMENT_REPLY_TITLE_TEMPLATE.replace("{0}", commenterName.trim().ifBlank { "有人" })
 

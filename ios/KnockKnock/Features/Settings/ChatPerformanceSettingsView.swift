@@ -210,6 +210,9 @@ struct ChatPerformanceSettingsView: View {
                         footnote: "键 deepseek_thinking_enabled（默认关闭）",
                         isOn: $deepseekThinking
                     )
+
+                    KnockDivider()
+
                 }
             }
         }

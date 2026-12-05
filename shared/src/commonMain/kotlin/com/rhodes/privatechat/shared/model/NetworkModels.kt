@@ -109,7 +109,8 @@ data class OfflineModeResponse(
     val narration: String = "",
     val dialogue: String = "",
     val affection_mod: Int = 0,
-    val segments: List<Segment>? = null
+    val segments: List<Segment>? = null,
+    // H1 心跳：应用内部元数据。默认 null 且编码器 encodeDefaults=false，null 不会写进既有 ai_json。
 )
 
 @Serializable

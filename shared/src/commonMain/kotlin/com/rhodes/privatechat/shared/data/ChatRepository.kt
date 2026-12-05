@@ -351,6 +351,9 @@ class ChatRepository(private val wrapper: DatabaseWrapper, settings: SettingsRep
     /** Turns that still need a reply but lost their worker (crash / process death). */
     suspend fun retryableReplyTurnIds(since: Long, now: Long, limit: Long = 50L): List<String> =
         replyTurns.retryableTurnIds(since, now, limit)
+    /** 0.6.0 H5：断点恢复候选（pending / 租约过期 running；筛选逻辑在 ReplyRecoveryService）。 */
+    suspend fun recoverableReplyTurns(since: Long, now: Long, limit: Long = 12L): List<ReplyTurn> =
+        replyTurns.recoverableTurns(since, now, limit)
 
     /**
      * Invalidates only the recalled-memory vector partitions. Knowledge-base vectors live in the same

@@ -8,6 +8,7 @@ import com.rhodes.privatechat.shared.domain.chat.PrivatePromptAssembler
 import com.rhodes.privatechat.shared.domain.chat.PromptBuildRequest
 import com.rhodes.privatechat.shared.domain.chat.RepositoryChatStore
 import com.rhodes.privatechat.shared.domain.chat.UserProfileView
+import com.rhodes.privatechat.shared.domain.plf.PlfPromptPort
 import com.rhodes.privatechat.shared.domain.knowledge.KnowledgeBaseService
 import com.rhodes.privatechat.shared.domain.memory.MemoryV2Pipeline
 import com.rhodes.privatechat.shared.knowledge.KnowledgeBaseContextBuilder
@@ -54,6 +55,8 @@ internal class PrivatePromptWiring(
     private val repo: ChatRepository,
     dbWrapper: DatabaseWrapper,
     private val settings: SettingsRepository,
+    /** PLF 注入端口（默认 NONE：关闭时零行为变化）。 */
+    private val plfPrompt: PlfPromptPort = PlfPromptPort.NONE,
 ) {
     private val providerResolver = com.rhodes.privatechat.shared.network.ProviderConfigResolver(settings)
     private val codec = DefaultReplyCodec()
@@ -90,6 +93,7 @@ internal class PrivatePromptWiring(
         codec = codec,
         providers = buildProviders(),
         userProfileProvider = { userProfile() },
+        plf = plfPrompt,
     )
 
     /** 当前接线状态（供自检/日志显示，不含任何密钥/隐私内容）。 */

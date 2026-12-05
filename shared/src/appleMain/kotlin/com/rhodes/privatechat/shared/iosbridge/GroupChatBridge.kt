@@ -16,6 +16,8 @@ import com.rhodes.privatechat.shared.domain.chat.group.SettingsGroupPromptSource
 import com.rhodes.privatechat.shared.domain.chat.group.TempGroupIds
 import com.rhodes.privatechat.shared.domain.data.DatabaseMessageMaxIdSource
 import com.rhodes.privatechat.shared.domain.data.MessageIdAllocator
+import com.rhodes.privatechat.shared.domain.plf.PlfPromptPort
+import com.rhodes.privatechat.shared.domain.plf.PlfRuntime
 import com.rhodes.privatechat.shared.model.AiMessage
 import com.rhodes.privatechat.shared.model.ChatMessage
 import com.rhodes.privatechat.shared.model.ChatSession
@@ -91,6 +93,8 @@ class GroupChatBridge internal constructor(
     private val workScope: CoroutineScope,
     private val mainScope: CoroutineScope,
     private val sessionProvider: SessionListBridge,
+    /** PLF（个人语言指纹）运行时：提示词注入（surface=GROUP）；null = 未接线（零行为变化）。 */
+    private val plf: PlfRuntime? = null,
 ) {
     private val lock = Any()
 
@@ -121,6 +125,7 @@ class GroupChatBridge internal constructor(
             promptSource = SettingsGroupPromptSource(settingsRepo),
             settings = settingsRepo,
             config = config,
+            plf = plf ?: PlfPromptPort.NONE,
         ),
         aiClient = aiRouter,
         config = config,

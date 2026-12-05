@@ -1,0 +1,53 @@
+-- PLF 证据索引：每条画像特征都能回溯到「哪条样本、原文哪一段」。
+--
+-- 与 memory_impression_evidence 同风格：不建外键（SQLite 外键默认关闭），
+-- 特征/样本被删除时由 PlfStore 的清库/重建步骤清理，不靠级联。
+-- excerpt ≤ 40 字（命中片段，保留原始标点，不规范化）；contextTag 是该条证据所属情境。
+CREATE TABLE IF NOT EXISTS plf_evidence (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  featureId INTEGER NOT NULL,
+  sampleId INTEGER NOT NULL,
+  excerpt TEXT NOT NULL DEFAULT '',
+  contextTag TEXT NOT NULL DEFAULT '',
+  observedAt INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS plf_evidence_feature ON plf_evidence(featureId);
+
+insertEvidence:
+INSERT INTO plf_evidence(featureId, sampleId, excerpt, contextTag, observedAt)
+VALUES (?, ?, ?, ?, ?);
+
+listEvidenceForFeature:
+SELECT id, featureId, sampleId, excerpt, contextTag, observedAt
+FROM plf_evidence
+WHERE featureId = ?
+ORDER BY id ASC;
+
+-- 可追溯校验 / 设置页「展开看证据」：join 出 featureKey 与样本原文片段。
+selectPlfEvidenceTrail:
+SELECT e.id, e.featureId, f.featureKey, e.sampleId, e.excerpt, e.contextTag, e.observedAt
+FROM plf_evidence e
+JOIN plf_features f ON f.id = e.featureId
+WHERE f.ownerId = ?
+ORDER BY f.featureKey ASC, e.id ASC;
+
+countEvidenceForFeature:
+SELECT COUNT(*) FROM plf_evidence WHERE featureId = ?;
+
+deleteEvidenceForFeature:
+DELETE FROM plf_evidence WHERE featureId = ?;
+
+deleteAllEvidenceForOwner:
+DELETE FROM plf_evidence
+WHERE featureId IN (SELECT id FROM plf_features WHERE ownerId = ?);
+
+deleteEvidenceForSample:
+DELETE FROM plf_evidence WHERE sampleId = ?;
+
+-- 重建：保留人工裁决特征的证据，其余特征证据全部重算。
+deleteEvidenceForOwnerExceptFeatureKeys:
+DELETE FROM plf_evidence
+WHERE featureId IN (
+  SELECT id FROM plf_features WHERE ownerId = ? AND featureKey NOT IN ?
+);

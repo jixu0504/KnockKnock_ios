@@ -1,0 +1,32 @@
+-- PLF 用户反馈：正向/负向/修改 diff（任务书 §5 增量学习）。
+--
+-- 本阶段（Phase 3–4）只落库与读回，不参与置信度计算；Phase 6 反馈闭环由后续任务接线。
+-- kind = accept|reject|edit|explicit_negative
+-- payload 存差异摘要 JSON（如 {"matchedDetectors":["forced_punchline"]}）。
+CREATE TABLE IF NOT EXISTS plf_feedback (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ownerId TEXT NOT NULL,
+  featureKey TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL,
+  surface TEXT NOT NULL DEFAULT '',                -- private|group|moment|proactive
+  beforeText TEXT NOT NULL DEFAULT '',
+  afterText TEXT NOT NULL DEFAULT '',
+  payload TEXT NOT NULL DEFAULT '{}',
+  createdAt INTEGER NOT NULL DEFAULT 0
+);
+
+insertFeedback:
+INSERT INTO plf_feedback(ownerId, featureKey, kind, surface, beforeText, afterText, payload, createdAt)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+
+lastInsertedFeedbackId:
+SELECT last_insert_rowid();
+
+listFeedbackForOwner:
+SELECT id, ownerId, featureKey, kind, surface, beforeText, afterText, payload, createdAt
+FROM plf_feedback
+WHERE ownerId = ?
+ORDER BY id DESC;
+
+countFeedbackByKind:
+SELECT COUNT(*) FROM plf_feedback WHERE ownerId = ? AND kind = ?;

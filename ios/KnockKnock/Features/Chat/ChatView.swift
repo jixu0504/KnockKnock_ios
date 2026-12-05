@@ -25,6 +25,8 @@ import PhotosUI
 struct ChatView: View {
     /// 端到端照片调试钩子的一次性闸门（防止每次进入聊天页重复自动发送）。
     static var photoE2EDidRun = false
+    /// PLF 私聊取证钩子的一次性闸门。
+    private static var plfChatE2EDidRun = false
     /// 看图/保存截图钩子的一次性闸门。
     static var imagePreviewDidRun = false
     /// 确认弹窗截图钩子的一次性闸门。
@@ -48,6 +50,7 @@ struct ChatView: View {
     @State private var pendingDeleteMessage: ChatMessage?
     /// T55：聊天模式选择弹窗（线上 / 线下 / 导演）
     @State private var isModePickerPresented = false
+    /// H3：心跳状态卡（点顶栏心跳指示器展开）
     /// Mac 分栏模式：列表常驻左侧，聊天页不再需要返回键，也不重复加页边距。
     private let embeddedInSplit: Bool
     /// Mac 分栏模式下由右栏容器自绘顶栏，聊天页不再画自己的顶栏。
@@ -156,6 +159,50 @@ struct ChatView: View {
                     if waited > 3, model.photoState == .idle { break }
                 }
                 SelfTestLog.add("photo e2e done state=\(model.photoState) waited=\(waited)s")
+            }
+            // 清理钩子：`--purge-message-ids 1,2,3` 在指定会话里删除消息（仅调试/清理测试残留）
+            if let idx = ProcessInfo.processInfo.arguments.firstIndex(of: "--purge-message-ids"),
+               idx + 1 < ProcessInfo.processInfo.arguments.count {
+                let ids = ProcessInfo.processInfo.arguments[idx + 1]
+                    .split(separator: ",").compactMap { Int64($0.trimmingCharacters(in: .whitespaces)) }
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                for id in ids {
+                    let msg = ChatMessage(
+                        id: id, side: .incoming, text: "", isStreaming: false,
+                        narration: "", timeText: "", imageId: "", isRecalled: false,
+                        type: "text", mode: ""
+                    )
+                    model.deleteLocal(msg)
+                    SelfTestLog.add("[PURGE] delete id=\(id) session=\(model.sessionIdForAutomation)")
+                    try? await Task.sleep(nanoseconds: 400_000_000)
+                }
+            }
+            // PLF 私聊取证钩子：`--plf-chat-e2e` 自动发一条消息并记录回复（只跑一次）
+            if ChatView.plfChatE2EDidRun == false,
+               ProcessInfo.processInfo.arguments.contains("--plf-chat-e2e") {
+                // 安全闸门：只允许在「显式期望的会话」里发测试消息，避免落到别的会话（例如用户正在聊的角色）。
+                if let idx = ProcessInfo.processInfo.arguments.firstIndex(of: "--plf-chat-expect"),
+                   idx + 1 < ProcessInfo.processInfo.arguments.count {
+                    let expect = ProcessInfo.processInfo.arguments[idx + 1]
+                    guard model.sessionIdForAutomation == expect else {
+                        SelfTestLog.add("[PLF-CHAT] skip: current=\(model.sessionIdForAutomation) expect=\(expect)")
+                        return
+                    }
+                }
+                ChatView.plfChatE2EDidRun = true
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                SelfTestLog.add("[PLF-CHAT] send start session=\(model.sessionIdForAutomation)")
+                model.draft = "在吗"
+                model.send()
+                var waited = 0
+                var last = ""
+                while waited < 50 {
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    waited += 1
+                    last = model.messages.last(where: { $0.side != .outgoing })?.text ?? ""
+                    if !last.isEmpty, !model.isStreaming { break }
+                }
+                SelfTestLog.add("[PLF-CHAT] done session=\(model.sessionIdForAutomation) waited=\(waited)s reply=\(last.prefix(200))")
             }
             // 新需求取证钩子：--chat-avatar-profile 自动触发「点头像进角色简介」同一路径
             if ProcessInfo.processInfo.arguments.contains("--chat-avatar-profile") {
@@ -313,9 +360,18 @@ struct ChatView: View {
                 .scaledToFit()
                 .frame(width: 34, height: 34)
                 .accessibilityHidden(true)
-            KnockText(model.title, role: .pageTitle, lineLimit: 1, minimumScaleFactor: 0.7)
+            // H3：心跳紧贴标题右侧、与标题垂直居中；标题过长时优先压缩标题，
+            // 指示器固定 44×22 不换行/不被裁切。
+            HStack(spacing: KnockTokens.spacingXS) {
+                KnockText(model.title, role: .pageTitle, lineLimit: 1, minimumScaleFactor: 0.7)
+                    .layoutPriority(0)
+            }
+            .frame(minWidth: 0)
             Spacer(minLength: KnockTokens.spacingS)
+            // 边距平衡：右侧只有 modeChip，补 spacingS 右侧内边距，
+            // 与左侧 back 30 + spacingS + icon 34 + spacingS 的视觉重量对齐。
             modeChip
+                .padding(.trailing, KnockTokens.spacingS)
         }
         .padding(.horizontal, KnockTokens.spacingM)
         .frame(height: 50)
@@ -454,6 +510,8 @@ struct ChatView: View {
         .accessibilityLabel(isCurrent ? "\(item.label)，当前模式" : item.label)
         .accessibilityAddTraits(isCurrent ? [.isSelected] : [])
     }
+
+    // MARK: - 心跳状态卡（H3）
 
     // MARK: - 底部组合（错误条 + 引用条 + 输入栏）
 
@@ -899,7 +957,25 @@ struct ChatView: View {
                 }
             )
         }
-        if message.id > 0 {
+        // 删除（本地）：H5（0.6.0）「中断生成的消息可删除」。
+        // 旧条件只有 `id > 0`（= 已落库行），导致两类残留永远删不掉：
+        //   1) 生成中断/失败后残留的气泡（负数临时 id、isStreaming=false，文案「（已停止生成）」/「发送失败：…」）；
+        //   2) 半截/未完成的 ai_json 与 send_failed / 图片识别失败行（长按菜单此前只在「重试」里出现）。
+        // 新条件：只要**不在流式生成中**，落库行（send_failed / 识别失败 / ai_json 残段）与
+        // 负数 id 的 AI 占位都可删。删除行为不变：
+        //   - id > 0 → shared `deleteMessageLocal` 删行（顺带清 reply_turns，见 MessageRepository.deleteMessage）；
+        //   - id <= 0 → shared 视作「已不存在」直接成功，`ChatViewModel` 的 `.remove(id)` 把该占位从时间线摘掉。
+        // 仍在流式生成的那条不给删除（有独立的「停止生成」入口），避免与引擎回写竞争。
+        let isResidualAI = message.type == "ai_json" && !message.isStreaming
+        let isDetachedAIPlaceholder = message.id <= 0 && message.side == .incoming && !message.isStreaming
+        let deletable = !message.isStreaming && (
+            message.id > 0
+                || message.isSendFailed
+                || message.isFailedImage
+                || isResidualAI
+                || isDetachedAIPlaceholder
+        )
+        if deletable {
             actions.append(
                 KnockMenuAction("删除（本地）", systemImage: "trash", role: .destructive) {
                     pendingDeleteMessage = message

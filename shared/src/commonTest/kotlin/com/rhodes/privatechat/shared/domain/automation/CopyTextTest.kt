@@ -107,4 +107,12 @@ class CopyTextTest {
         assertTrue(!all.contains("准点"), "设置/通知文案不得出现「准点」")
         assertTrue(A7CopyGuard.unnegatedForbiddenHits(all).isEmpty())
     }
+
+    @Test
+    fun directMessageNotificationUsesSenderTitle() {
+        assertEquals("「银灰」发来了一条消息", NotificationCopy.directMessageTitle("银灰"))
+        assertEquals("「对方」发来了一条消息", NotificationCopy.directMessageTitle("  "))
+        assertEquals("刚收队，路过面馆，你吃了吗。", NotificationCopy.directMessageBody(" 刚收队，\n路过面馆，你吃了吗。 "))
+        assertTrue(!NotificationCopy.directMessageBody("x".repeat(200)).contains("\n"))
+    }
 }

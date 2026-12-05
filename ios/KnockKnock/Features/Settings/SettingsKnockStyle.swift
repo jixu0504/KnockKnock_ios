@@ -215,6 +215,10 @@ struct SettingsKnockSlider: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
+    /// 手势轴向锁定：nil=未判定；horizontal=调值；vertical=交给 ScrollView（不调值）。
+    /// 这是为了避免「上下滚动页面时误触滑杆」——旧实现用 minimumDistance: 0 且触点即赋值。
+    @State private var dragAxis: Axis?
+
     private let trackHeight: CGFloat = 8
     private let thumbSize: CGFloat = 22
 
@@ -260,12 +264,25 @@ struct SettingsKnockSlider: View {
             .frame(height: 32)
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
+            // 用 simultaneousGesture：竖直滑动仍交给外层 ScrollView（可正常滚动），
+            // 只有判定为「水平手势」时才拖动滑杆 → 彻底避免滚动误触。
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 8)
                     .onChanged { gesture in
-                        let x = min(max(gesture.location.x - thumbSize / 2, 0), travel)
+                        let t = gesture.translation
+                        if dragAxis == nil {
+                            // 起始位移不足以判断时先不动
+                            guard abs(t.width) >= 8 || abs(t.height) >= 8 else { return }
+                            dragAxis = abs(t.width) > abs(t.height) * 1.4 ? .horizontal : .vertical
+                        }
+                        guard dragAxis == .horizontal else { return }
+                        // 以「按下位置 + 水平位移」计算，滑杆不会瞬间跳到触点
+                        let x = min(max(gesture.startLocation.x - thumbSize / 2 + t.width, 0), travel)
                         let raw = travel > 0 ? Double(x / travel) : 0
                         setValue(range.lowerBound + raw * (range.upperBound - range.lowerBound))
+                    }
+                    .onEnded { _ in
+                        dragAxis = nil
                     }
             )
         }

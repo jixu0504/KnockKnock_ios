@@ -26,6 +26,9 @@ struct KnockKnockApp: App {
     init() {
         // T56：BGAppRefresh 兜底通道注册（模拟器 submit 被平台拒绝 → A7 glue 自动降级前台补算）。
         A7BackgroundRefresh.register()
+        // H4-B1：自动内容后台调度注册（plan=BGAppRefresh / deliver=BGProcessing；
+        // 模拟器同样 submit 失败 → 降级为回前台补投）。
+        AutomationBackgroundTasks.register()
     }
 
     var body: some Scene {
@@ -71,17 +74,27 @@ private struct RootShell: View {
                 case .active:
                     environment.bridge.setA7Foreground(true)
                     A7BackgroundRefresh.schedule()
+                    // H5（0.6.0）前台兜底：先补答「上次没回完」的回复（最多 2 条，Task.detached 不阻塞 UI），
+                    // 再跑自动内容补算/补投。`foregroundCatchUp` 刻意不再重复恢复（recoverFirst: false）。
+                    ReplyRecoveryTasks.runInBackground()
+                    // H4-B1 前台兜底：后台补算当日计划 + 最多补投 2 条（Task.detached，不阻塞 UI）。
+                    AutomationBackgroundTasks.foregroundCatchUp()
                     // 同步接入点 2：回前台（同一节流窗口内与 onAppLaunch 合并）
                     SyncTrigger.shared.onWindowFocus()
                 case .background:
                     environment.bridge.setA7Foreground(false)
                     A7BackgroundRefresh.schedule()
+                    // H4-B1：进入后台时排下一次 plan 刷新；实际投递由 plan→deliver 链或前台补投完成。
+                    AutomationBackgroundTasks.schedulePlan()
                 default:
                     break
                 }
             }
             .task {
                 await environment.start()
+                // H5（0.6.0）启动恢复：进程被杀 / 上次生成中断留下的 turn，桥起来后立刻补答一次
+                // （最多 2 条；`scenePhase` 的 `.active` 也会触发，二者靠 reply_turns 租约互斥，不会重复作答）。
+                ReplyRecoveryTasks.runInBackground()
                 // 同步接入点 1：App 启动（空实现；同步开发只改 SyncTrigger 内部）
                 SyncTrigger.shared.onAppLaunch()
                 // 自动化验证钩子：`--open-url rhodes://…` 走与 onOpenURL 完全相同的
