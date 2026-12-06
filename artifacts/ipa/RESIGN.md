@@ -1,3 +1,8 @@
+## 当前最新（2026-12-06）：`knock-v0.6.0-build22-20261206.ipa`
+- 软链：`knock-latest.ipa` → 本文件；续签脚本默认读取它
+- SHA256：7dfd9a86fd5f9458af819ff44ed0bfb7ef8ac786ce3e43cc836c759b682945d4
+- 续签方式：双击 `tools/knock-renew/续签.command`（仅重新签名，不重编译）
+
 # iOS 重签说明（免费个人团队，7 天有效期）
 
 ## 当前保留：`knock-v0.6.0-build22-20261205.ipa`

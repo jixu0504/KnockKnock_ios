@@ -1,5 +1,5 @@
 #!/bin/bash
-# 敲敲 iOS 一键续签（重新签名 + 重装；可选导出新 IPA）
+# 敲敲 iOS 一键续签（0.6.1+）：默认用「最新 IPA」重新签名并安装，不再重编译。
 # 免费个人团队描述文件 7 天到期后，双击「续签.command」即可。
 set -u
 set -o pipefail
@@ -7,92 +7,85 @@ set -o pipefail
 BUNDLE="com.xsbcjx.knockknock"
 TEAM="7PPJKDAPJZ"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
-IOS="$REPO/ios"
 ART="$REPO/artifacts/ipa"
-DD="/tmp/knock-renew-dd"
-export EXPORT_IPA=0
+MODE="ipa"          # ipa | source
+SAVE_IPA=0
+for a in "$@"; do case "$a" in
+  --from-source) MODE="source" ;;
+  --save-ipa|--update-latest) SAVE_IPA=1 ;;
+  --check|-n) MODE="check" ;;
+esac; done
 
 say(){ printf "\n\033[1m%s\033[0m\n" "$*"; }
 err(){ printf "\033[31m%s\033[0m\n" "$*"; }
 ok(){ printf "\033[32m%s\033[0m\n" "$*"; }
 die(){ err "$*"; echo; echo "（按回车关闭窗口）"; read -r _ 2>/dev/null || true; exit 1; }
+need(){ command -v "$1" >/dev/null 2>&1 || die "找不到 $1（请安装 Xcode 命令行工具）"; }
 
-for a in "$@"; do case "$a" in
-  --export-ipa) EXPORT_IPA=1 ;;
-  --check|-n) EXPORT_IPA=0 ;;
-esac; done
+say "1/5 检查工具链"
+need xcrun; need xcodebuild; need unzip
+XCRUN="$(command -v xcrun)"; XCB="$(command -v xcodebuild)"
+OK_DEV=1
 
-say "1/6 检查本机工具链"
-XCODEBIN="$(command -v xcodebuild || true)"
-[ -z "$XCODEBIN" ] && die "找不到 Xcode 命令行工具 xcodebuild"
-XCRUN="$(command -v xcrun || true)"
-[ -z "$XCRUN" ] && die "找不到 xcrun"
-JDK="$(ls -d "$HOME"/jdks/jdk-21*/Contents/Home 2>/dev/null | head -1)"
-if [ -z "$JDK" ]; then JDK="$(ls -d /Users/jackchen/Downloads/*workplace/*toolchain/jdk*/Contents/Home 2>/dev/null | head -1)"; fi
-[ -z "$JDK" ] && die "找不到 JDK 21（$HOME/jdks/jdk-21…）"
-GRADLE="$(ls -d "$HOME"/gradle-8*/bin/gradle 2>/dev/null | head -1)"
-if [ -z "$GRADLE" ]; then GRADLE="$(ls -d "$HOME"/gradle-8*/bin/gradle 2>/dev/null | head -1)"; fi
-[ -z "$GRADLE" ] && die "找不到 gradle（$HOME/gradle-8.*/bin/gradle）"
-ok "JDK=$JDK"
-ok "GRADLE=$GRADLE"
-
-say "2/6 查找可用 iPhone"
+say "2/5 查找可用 iPhone"
 DEVS="$("$XCRUN" devicectl list devices 2>/dev/null || true)"
 UDID="$(printf '%s\n' "$DEVS" | grep -i iphone | grep -i available | grep -oE '[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}' | head -1)"
 [ -z "$UDID" ] && UDID="$(printf '%s\n' "$DEVS" | grep -i iphone | grep -oE '[0-9A-Fa-f]{8}-[0-9A-Fa-f]{16}' | head -1)"
-[ -z "$UDID" ] && die "未找到已连接的 iPhone（请插线/解锁，或在 Xcode 设备窗里确认可见）"
+[ -z "$UDID" ] && die "未找到已连接的 iPhone（请解锁亮屏、插线或同网）"
 ok "设备=$UDID"
 
-say "3/6 检查是否需要重编 Kotlin 框架"
-FW="$REPO/shared/build/bin/iosArm64/releaseFramework/Shared.framework/Shared"
-NEED=0
-if [ ! -f "$FW" ]; then NEED=1; else
-  if find "$REPO/shared/src" -type f -newer "$FW" -print -quit 2>/dev/null | grep -q .; then NEED=1; fi
-fi
-if [ "$NEED" = 1 ]; then
-  export JAVA_HOME="$JDK"
-  export HTTPS_PROXY=http://127.0.0.1:7897 HTTP_PROXY=http://127.0.0.1:7897 ALL_PROXY=http://127.0.0.1:7897
-  "$GRADLE" --no-daemon --console=plain -p "$REPO" :shared:linkReleaseFrameworkIosArm64 || die "Kotlin 框架重编失败"
-  ok "框架已更新"
+if [ "$MODE" = "source" ]; then
+  say "3/5 从源码重新构建（--from-source）"
+  JDK="$(ls -d "$HOME"/jdks/jdk-21*/Contents/Home 2>/dev/null | head -1)"
+  GRADLE="$(ls -d "$HOME"/gradle-8*/bin/gradle 2>/dev/null | head -1)"
+  [ -z "$JDK" ] && die "找不到 JDK 21（~/jdks/jdk-21…）"
+  [ -z "$GRADLE" ] && die "找不到 gradle（~/gradle-8.*/bin/gradle）"
+  FW="$REPO/shared/build/bin/iosArm64/releaseFramework/Shared.framework/Shared" 2>/dev/null || true
+  if [ ! -f "$REPO/shared/build/bin/iosArm64/releaseFramework/Shared.framework/Shared" ] || \
+     find "$REPO/shared/src" -type f -newer "$REPO/shared/build/bin/iosArm64/releaseFramework/Shared.framework/Shared" -print -quit 2>/dev/null | grep -q .; then
+    export JAVA_HOME="$JDK" HTTPS_PROXY=http://127.0.0.1:7897 HTTP_PROXY=http://127.0.0.1:7897
+    "$GRADLE" --no-daemon --console=plain -p "$REPO" :shared:linkReleaseFrameworkIosArm64 || die "Kotlin 框架重编失败"
+  fi
+  APP="$REPO/ios/build-renew/KnockKnock.app"
+  rm -rf "$REPO/ios/build-renew"
+  ( cd "$REPO/ios" && "$XCB" build -project KnockKnock.xcodeproj -scheme KnockKnock -configuration Debug \
+      -destination 'generic/platform=iOS' -derivedDataPath "$REPO/ios/build-renew" \
+      -allowProvisioningUpdates -allowProvisioningDeviceRegistration DEVELOPMENT_TEAM="$TEAM" >/tmp/knock-renew-build.log 2>&1 ) || die "构建失败（/tmp/knock-renew-build.log）"
+  APP="$REPO/ios/build-renew/Build/Products/Debug-iphoneos/KnockKnock.app"
+  [ -d "$APP" ] || die "构建产物不存在：$APP"
+  INSTALL_APP="$APP"
 else
-  ok "框架仍是最新（跳过重编，省时）"
-fi
+  say "3/5 选取最新 IPA"
+  IPA="$ART/knock-latest.ipa"
+  [ -f "$IPA" ] || IPA="$(ls -t "$ART"/*.ipa 2>/dev/null | head -1)"
+  [ -n "${IPA:-}" ] && [ -f "$IPA" ] || die "artifacts/ipa 下没有 IPA（先用 --from-source 生成一次）"
+  ok "使用：$(basename "$IPA")"
+  if [ "$MODE" = "check" ]; then ok "check 模式结束"; echo; exit 0; fi
 
-say "4/6 重新签名并构建（会刷新 7 天描述文件）"
-rm -rf "$DD"
-cd "$IOS" || die "进不到 ios 目录"
-"$XCODEBIN" build -project KnockKnock.xcodeproj -scheme KnockKnock -configuration Debug \
-  -destination 'generic/platform=iOS' -derivedDataPath "$DD" \
-  -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
-  DEVELOPMENT_TEAM="$TEAM" 2>&1 | tail -25 | tee /tmp/knock-renew-build.log
-[ ${PIPESTATUS[0]} -eq 0 ] || die "构建失败（日志：/tmp/knock-renew-build.log）"
-APP="$DD/Build/Products/Debug-iphoneos/KnockKnock.app"
-[ -d "$APP" ] || die "构建产物不存在：$APP"
-ok "构建完成：$APP"
-
-say "5/6 安装到 iPhone（续签完成）"
-"$XCRUN" devicectl device install app --device "$UDID" "$APP" || die "安装失败"
-ok "已安装"
-
-say "6/6 读取新描述文件有效期"
-PROF="$APP/embedded.mobileprovision"
-EXP=""
-if [ -f "$PROF" ]; then
-  "$XCRUN" security cms -D -i "$PROF" > /tmp/knock-renew-prof.plist 2>/dev/null || true
-  EXP="$(/usr/libexec/PlistBuddy -c 'Print :ExpirationDate' /tmp/knock-renew-prof.plist 2>/dev/null || true)"
-  UUIDV="$(/usr/libexec/PlistBuddy -c 'Print :UUID' /tmp/knock-renew-prof.plist 2>/dev/null || true)"
-fi
-[ -n "$EXP" ] && ok "新描述文件有效期：$EXP" || echo "（未能读取有效期，但安装成功即已续签）"
-
-if [ "$EXPORT_IPA" = 1 ]; then
-  say "附：导出新 IPA"
-  ARCH="/tmp/knock-renew.xarchive"
-  rm -rf "$ARCH" /tmp/knock-renew-ipa
-  "$XCODEBIN" archive -project KnockKnock.xcodeproj -scheme KnockKnock -configuration Release \
-    -destination 'generic/platform=iOS' -archivePath "$ARCH" \
-    -allowProvisioningUpdates -allowProvisioningDeviceRegistration DEVELOPMENT_TEAM="$TEAM" 2>&1 | tail -5 || true
-  if [ -d "$ARCH" ]; then
-    cat > /tmp/knock-export.plist <<PL
+  say "4/5 重新签名（不重编译，仅刷新描述文件）"
+  WORK="/tmp/knock-renew-work"; rm -rf "$WORK"; mkdir -p "$WORK/archive/Products/Applications" "$WORK/export"
+  unzip -q "$IPA" -d "$WORK/payload" || die "解压 IPA 失败"
+  cp -R "$WORK/payload/Payload/KnockKnock.app" "$WORK/archive/Products/Applications/" || die "复制 .app 失败"
+  APPINFO="$WORK/archive/Products/Applications/KnockKnock.app/Info.plist"
+  V="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APPINFO" 2>/dev/null || echo unknown)"
+  B="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APPINFO" 2>/dev/null || echo 0)"
+  cat > "$WORK/archive/Info.plist" <<PL
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>ArchiveVersion</key><integer>2</integer>
+<key>CreationDate</key><date>$(date -u '+%Y-%m-%dT%H:%M:%SZ')</date>
+<key>Name</key><string>KnockKnock</string>
+<key>SchemeName</key><string>KnockKnock</string>
+<key>ApplicationProperties</key><dict>
+<key>ApplicationPath</key><string>Applications/KnockKnock.app</string>
+<key>CFBundleIdentifier</key><string>$BUNDLE</string>
+<key>CFBundleShortVersionString</key><string>$V</string>
+<key>CFBundleVersion</key><string>$B</string>
+<key>Team</key><string>$TEAM</string>
+</dict></dict></plist>
+PL
+  cat > "$WORK/export.plist" <<PL
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -102,18 +95,28 @@ if [ "$EXPORT_IPA" = 1 ]; then
 <key>stripSwiftSymbols</key><true/>
 </dict></plist>
 PL
-    mkdir -p "$ART"
-    "$XCODEBIN" -exportArchive -archivePath "$ARCH" -exportOptionsPlist /tmp/knock-export.plist \
-      -exportPath /tmp/knock-renew-ipa -allowProvisioningUpdates 2>&1 | tail -5 || true
-    IPA_SRC="/tmp/knock-renew-ipa/KnockKnock.ipa"
-    if [ -f "$IPA_SRC" ]; then
-      V="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist" 2>/dev/null || echo 0.6.0)"
-      B="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist" 2>/dev/null || echo 0)"
-      DST="$ART/knock-v${V}-build${B}-$(date +%Y%m%d-%H%M)-resigned.ipa"
-      cp "$IPA_SRC" "$DST"
-      ok "已导出：$DST"
-    fi
+  "$XCB" -exportArchive -archivePath "$WORK/archive" -exportOptionsPlist "$WORK/export.plist" \
+    -exportPath "$WORK/export" -allowProvisioningUpdates >"$WORK/export.log" 2>&1 || die "重新签名失败（$WORK/export.log）"
+  NEWIPA="$WORK/export/KnockKnock.ipa"
+  [ -f "$NEWIPA" ] || die "未生成新 IPA（$WORK/export.log）"
+  unzip -q "$NEWIPA" -d "$WORK/newpayload"
+  INSTALL_APP="$WORK/newpayload/Payload/KnockKnock.app"
+  [ -d "$INSTALL_APP" ] || die "续签后的 .app 不存在"
+  if [ "$SAVE_IPA" = 1 ]; then
+    OUT="$ART/knock-v${V}-build${B}-$(date +%Y%m%d-%H%M)-resigned.ipa"
+    cp "$NEWIPA" "$OUT"; ok "已保存：$OUT"
   fi
+fi
+
+say "5/5 安装到 iPhone"
+"$XCRUN" devicectl device install app --device "$UDID" "$INSTALL_APP" || die "安装失败"
+ok "已安装"
+
+PROF="$INSTALL_APP/embedded.mobileprovision"
+if [ -f "$PROF" ]; then
+  "$XCRUN" security cms -D -i "$PROF" > /tmp/knock-renew-prof.plist 2>/dev/null || true
+  EXP="$(/usr/libexec/PlistBuddy -c 'Print :ExpirationDate' /tmp/knock-renew-prof.plist 2>/dev/null || true)"
+  [ -n "${EXP:-}" ] && ok "新描述文件有效期：$EXP" || echo "（未能读取有效期，但安装成功即已续签）"
 fi
 
 echo
