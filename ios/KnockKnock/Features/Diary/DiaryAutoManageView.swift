@@ -32,6 +32,8 @@ struct DiaryAutoManageView: View {
     @State private var isTicking = false
     @State private var automationResult = ""
     @State private var searchText = ""
+    /// 代理人列表默认收起（人数多，避免把「快捷操作」挤出首屏）。
+    @State private var agentsExpanded = false
 
     var body: some View {
         ZStack {
@@ -67,7 +69,9 @@ struct DiaryAutoManageView: View {
 
                         agentsGroup
 
-                        agentsContent
+                        if agentsExpanded {
+                            agentsContent
+                        }
                     }
                     .padding(.horizontal, KnockTokens.screenPadding)
                     .padding(.top, KnockTokens.spacingM)
@@ -201,8 +205,33 @@ struct DiaryAutoManageView: View {
 
     private var agentsGroup: some View {
         VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
-            groupHeader("代理人", systemImage: "person.2.fill")
-            KnockSearchBar(placeholder: "搜索代理人", text: $searchText)
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) { agentsExpanded.toggle() }
+            } label: {
+                HStack(spacing: KnockTokens.spacingS) {
+                    KnockGroupTitle(title: "代理人", systemImage: "person.2.fill")
+                    Spacer(minLength: KnockTokens.spacingS)
+                    if let status {
+                        KnockText(
+                            "\(status.entries.count) 位 · 已开启 \(status.enabledCount)",
+                            role: .caption,
+                            color: KnockTokens.textSecondary,
+                            lineLimit: 1
+                        )
+                    }
+                    Image(systemName: agentsExpanded ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(KnockTokens.textTertiary)
+                }
+                .padding(.horizontal, KnockTokens.spacingXS)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(agentsExpanded ? "收起代理人列表" : "展开代理人列表")
+
+            if agentsExpanded {
+                KnockSearchBar(placeholder: "搜索代理人", text: $searchText)
+            }
         }
     }
 
