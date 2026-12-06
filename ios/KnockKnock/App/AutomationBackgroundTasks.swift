@@ -336,6 +336,11 @@ enum AutomationBackgroundTasks {
     /// 投递成功 → 发一条本地通知（title=角色名，body=内容摘要，userInfo.sessionId）。
     /// 通知未授权时**只补投不通知**（shared 已落库，打开 App 即见未读）。
     private static func notifyDelivered(_ entry: AutomationDiagnosticsSnapshot.Entry) async {
+        // 每日固定动态是公开动态，不是私聊消息：不发私聊通知（避免「通知内容与聊天对不上」）。
+        if entry.kind == "moment" {
+            NSLog("[KnockKnock][Auto] moment published id=%@ op=%@ reason=%@", entry.id, entry.operatorId, entry.reason)
+            return
+        }
         let status = await PlatformNotifier.authorizationStatus()
         switch status {
         case .authorized, .provisional, .ephemeral:

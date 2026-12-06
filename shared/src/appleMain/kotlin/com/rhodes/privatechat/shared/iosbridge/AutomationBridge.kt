@@ -10,6 +10,7 @@ import com.rhodes.privatechat.shared.domain.automation.ProactiveDeliveryStore
 import com.rhodes.privatechat.shared.domain.automation.ProactiveGenerationInput
 import com.rhodes.privatechat.shared.domain.automation.ProactiveGenerationResult
 import com.rhodes.privatechat.shared.domain.automation.ProactiveMessageComposer
+import com.rhodes.privatechat.shared.domain.automation.ProactiveMomentPublisher
 import com.rhodes.privatechat.shared.domain.automation.ProactiveReplyGenerator
 import com.rhodes.privatechat.shared.domain.plf.PlfPromptRequest
 import com.rhodes.privatechat.shared.domain.plf.PlfReplyEvaluation
@@ -68,6 +69,8 @@ class AutomationBridge internal constructor(
     private val timeZone: String = "Asia/Shanghai",
     /** PLF（个人语言指纹）运行时：注入 + 反 AI 味评估 + 投递失败反馈；null = 未接线（零行为变化）。 */
     private val plf: PlfRuntime? = null,
+    /** 每日固定动态发布端口（生成并写入「动态广场」）；null = 未接线。 */
+    private val momentPublisher: ProactiveMomentPublisher? = null,
 ) {
     private val store: ProactiveDeliveryStore = ChatRepositoryProactiveStore(chatRepo)
     /** 采样/诊断用：生产生成器（未注入时按 provider 配置现建一个）。 */
@@ -79,6 +82,7 @@ class AutomationBridge internal constructor(
         settings = settings,
         generator = generator ?: IosProactiveReplyGenerator(ProviderConfigResolver(settings), plf = plf),
         timeZone = timeZone,
+        momentPublisher = momentPublisher,
     )
 
     // ------------------------------------------------------------------

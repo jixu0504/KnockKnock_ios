@@ -126,7 +126,7 @@ object DailyContentPlanner {
                 dispatchedOperatorIds: Set<String>,
                 contextOperatorIds: Set<String>?,
             ): DailyPlanSettings = DailyPlanSettings(
-                dailyMomentTarget = settings.dailyMomentTarget,
+                dailyMomentTarget = if (settings.dailyAutoMomentEnabled) settings.dailyMomentTarget else 0,
                 idleProactiveChatEnabled = settings.idleProactiveChatEnabled,
                 dailyProactiveChance = settings.dailyProactiveChance,
                 dailyProactiveMax = settings.dailyProactiveMax,

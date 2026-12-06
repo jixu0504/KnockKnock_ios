@@ -125,11 +125,17 @@ class ProactiveDeliveryService(
     private val settings: SettingsRepository,
     private val generator: ProactiveReplyGenerator,
     private val timeZone: String = "Asia/Shanghai",
+    /** 每日固定动态发布端口；null = 未接线（动态条目会记为失败，便于诊断页暴露）。 */
+    private val momentPublisher: ProactiveMomentPublisher? = null,
 ) {
 
     suspend fun deliver(entry: DailyContentPlanner.DailyPlanEntry, cycle: String, nowMs: Long): DeliveryOutcome {
         // 1) 总开关
         if (!settings.autoAiEnabled) return DeliveryOutcome.Skipped("disabled", "自动内容总开关关闭")
+        // 1b) 每日固定动态走独立分支（不依赖私聊会话/主动私聊开关/额度/免打扰）
+        if (entry.kind == DailyContentPlanner.KIND_MOMENT) {
+            return deliverMoment(entry, cycle, nowMs)
+        }
         if (!settings.idleProactiveChatEnabled) return DeliveryOutcome.Skipped("disabled", "主动私聊开关关闭")
         // 2) 跨天丢弃
         if (cycle != DailyContentPlanner.cycleId(nowMs, timeZone)) {
@@ -239,7 +245,7 @@ class ProactiveDeliveryService(
                 store.incrementUnread(session.id)
                 store.completeDelivery(deliveryId, nowMs)
                 DailyContentPlanner.recordSent(settings, cycle, op.id)
-                DeliveryOutcome.Delivered(messageId, generated.preview)
+                DeliveryOutcome.Delivered(messageId, ProactiveMessageComposer.visibleText(generated.json).take(120))
             }
             is ProactiveGenerationResult.Retryable -> {
                 store.releaseDelivery(deliveryId, nowMs)
@@ -249,6 +255,52 @@ class ProactiveDeliveryService(
                 store.completeDelivery(deliveryId, nowMs)
                 DeliveryOutcome.Fatal(generated.reason)
             }
+        }
+    }
+
+    /**
+     * 每日固定动态：校验开关/权限/跨天 → 去重 → 生成并发布 → 标记完成。
+     * 不写会话、不加未读、不发通知；动态在「动态广场」里出现。
+     */
+    private suspend fun deliverMoment(
+        entry: DailyContentPlanner.DailyPlanEntry,
+        cycle: String,
+        nowMs: Long,
+    ): DeliveryOutcome {
+        if (!settings.dailyAutoMomentEnabled) {
+            return DeliveryOutcome.Skipped("moment_disabled", "每日固定动态开关关闭")
+        }
+        if (cycle != DailyContentPlanner.cycleId(nowMs, timeZone)) {
+            return DeliveryOutcome.Skipped("cross_day", "已跨天，丢弃")
+        }
+        if (entry.status != DailyContentPlanner.STATUS_PENDING) {
+            return DeliveryOutcome.Skipped("already", "计划条目已处理（${entry.status}）")
+        }
+        val op = store.getOperator(entry.operatorId)
+            ?: return DeliveryOutcome.Skipped("no_operator", "角色不存在")
+        if (!settings.getOperatorDynPermission(op.id)) {
+            return DeliveryOutcome.Skipped("permission", "该角色未开启动态权限")
+        }
+        val publisher = momentPublisher
+            ?: return DeliveryOutcome.Fatal("动态发布未接线")
+        val deliveryId = "$cycle:${entry.id}"
+        if (!store.claimDelivery(deliveryId, nowMs)) {
+            return DeliveryOutcome.Skipped("duplicate", "该条已投递过")
+        }
+        return try {
+            val momentId = publisher.publish(op.id, nowMs)
+            if (momentId <= 0L) {
+                store.releaseDelivery(deliveryId, nowMs)
+                DeliveryOutcome.Retryable("动态发布失败（未返回 id）")
+            } else {
+                store.completeDelivery(deliveryId, nowMs)
+                DeliveryOutcome.Delivered(momentId, "已发布动态")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            store.releaseDelivery(deliveryId, nowMs)
+            DeliveryOutcome.Retryable("动态生成失败：${e.message?.take(140) ?: (e::class.simpleName ?: "未知")}")
         }
     }
 

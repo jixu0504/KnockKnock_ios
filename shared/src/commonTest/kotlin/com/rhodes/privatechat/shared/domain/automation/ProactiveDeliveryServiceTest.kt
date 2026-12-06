@@ -248,4 +248,41 @@ class ProactiveDeliveryServiceTest {
             released += deliveryId
         }
     }
+
+    @Test
+    fun momentEntryPublishesMomentWithoutPrivateMessage() {
+        // 动态不需要私聊会话：连 session 都没有时也必须能发布。
+        val store = FakeStore().apply { session = null }
+        val settings = newSettings().apply {
+            dailyAutoMomentEnabled = true
+            idleProactiveChatEnabled = false // 主动私聊关闭也不影响每日固定动态
+        }
+        var publishedOperator: String? = null
+        val service = ProactiveDeliveryService(
+            store, settings, FakeGenerator(
+                ProactiveGenerationResult.Success("{}", "不应被调用"),
+            ),
+            momentPublisher = { operatorId, _ -> publishedOperator = operatorId; 777L },
+        )
+        val outcome = kotlinx.coroutines.runBlocking { service.deliver(privateEntry(kind = DailyContentPlanner.KIND_MOMENT), cycle, now) }
+        assertTrue(outcome is DeliveryOutcome.Delivered, "实际=$outcome")
+        assertEquals("op1", publishedOperator)
+        assertTrue(store.sent.isEmpty(), "动态不应写成私聊消息")
+        assertEquals(0, store.unread)
+        assertTrue(store.completed.isNotEmpty())
+    }
+
+    @Test
+    fun momentEntrySkippedWhenDailyMomentDisabled() {
+        val store = FakeStore()
+        val settings = newSettings().apply { dailyAutoMomentEnabled = false }
+        var called = false
+        val service = ProactiveDeliveryService(
+            store, settings, FakeGenerator(ProactiveGenerationResult.Success("{}", "x")),
+            momentPublisher = { _, _ -> called = true; 1L },
+        )
+        val outcome = kotlinx.coroutines.runBlocking { service.deliver(privateEntry(kind = DailyContentPlanner.KIND_MOMENT), cycle, now) }
+        assertTrue(outcome is DeliveryOutcome.Skipped, "实际=$outcome")
+        assertEquals(false, called)
+    }
 }

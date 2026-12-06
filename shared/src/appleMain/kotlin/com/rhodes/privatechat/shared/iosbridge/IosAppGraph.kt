@@ -172,7 +172,17 @@ class IosAppGraph internal constructor() {
      */
     /** 0.6.0 自动内容：每日计划 / 主动消息投递 / 诊断（后台任务与设置页使用）。 */
     private val automationBridge: AutomationBridge by lazy {
-        AutomationBridge(chatRepo, settingsRepo, workScope, mainScope, plf = plfRuntime)
+        AutomationBridge(
+            chatRepo,
+            settingsRepo,
+            workScope,
+            mainScope,
+            plf = plfRuntime,
+            momentPublisher = com.rhodes.privatechat.shared.domain.automation.ProactiveMomentPublisher { operatorId, _ ->
+                // 复用「指定角色发动态」链路：moment 模板 + PLF 注入 + 长度档位 + 反 AI 味评估 + 落库。
+                moments().publishAsOperatorSync(operatorId, "", "")
+            },
+        )
     }
 
     private val photoBridge = PhotoBridge(
