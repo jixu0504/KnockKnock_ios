@@ -33,6 +33,16 @@ final class AppEnvironment: ObservableObject {
         guard !didStart else { return }
         didStart = true
 
+        // 版本升级新增预设角色：每次启动做一次轻量播种（幂等，仅补缺失项）。
+        let presets = await bridge.ensurePresets()
+        if presets.error == nil {
+            seedMessage = "预设角色已就绪（\(presets.count) 位）"
+            SelfTestLog.add("ensurePresets operators=\(presets.count)")
+            NotificationCenter.default.post(name: .chatDataDidChangeExternally, object: nil)
+        } else {
+            SelfTestLog.add("ensurePresets failed=\(presets.error ?? "-")")
+        }
+
         let sessions = await bridge.loadSessions()
         switch sessions {
         case .success(let items):

@@ -575,6 +575,35 @@ class IosAppGraph internal constructor() {
     fun databasePath(): String = dbPath
 
     /**
+     * 轻量播种：只补齐缺失的预设角色与预设群（不建会话、不写演示记忆）。
+     * 每次启动调用，保证版本升级新增的角色（如挽昼/卡芙卡/知更鸟）能进入已有安装。
+     */
+    fun ensurePresets(onDone: (Int, String?) -> Unit) {
+        workScope.launch {
+            try {
+                chatRepo.operators.ensurePresetOperators()
+                chatRepo.initPresetGroups()
+                // 一次性纠正：2026-12-06 早先把三位「挽昼」误合并成单个「挽昼」(zzz066)。
+                // 只有该行从未产生会话时才替换，避免影响任何已有聊天记录。
+                runCatching {
+                    val legacy = chatRepo.operators.getOperator("zzz066")
+                    if (legacy != null && legacy.name == "挽昼") {
+                        val used = chatRepo.sessions.getAllSessionsSync().any { it.operatorId == "zzz066" }
+                        if (!used) {
+                            chatRepo.operators.deleteOperator("zzz066")
+                            chatRepo.operators.ensurePresetOperators()
+                        }
+                    }
+                }
+                val count = chatRepo.operators.getAllOperatorsSync().size
+                mainScope.launch { onDone(count, null) }
+            } catch (t: Throwable) {
+                mainScope.launch { onDone(0, t.message ?: "播种失败") }
+            }
+        }
+    }
+
+    /**
      * 首次启动播种演示数据（幂等）：预设角色 → 若无会话则为第一位角色建会话 →
      * 若无长期印象则写一条真实 L3 记忆。回调 (会话数, 错误)。
      */

@@ -252,6 +252,16 @@ final class AppGraphClient {
         }
     }
 
+    /// 轻量播种：补齐缺失的预设角色/预设群（版本升级新增角色时用；不建会话、不写记忆）。
+    func ensurePresets() async -> (count: Int, error: String?) {
+        await withCheckedContinuation { continuation in
+            graph.ensurePresets { count, error in
+                assertMainQueue()
+                continuation.resume(returning: (Int(count.intValue), error))
+            }
+        }
+    }
+
     // MARK: 会话列表（真实 DB，SessionListBridge）
 
     func loadSessions() async -> Result<[SessionItem], BridgeError> {
