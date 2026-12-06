@@ -19,12 +19,12 @@ struct PlfView: View {
       "version": 1,
       "bundles": [
         {
-          "operatorId": "zzz011",
+          "operatorId": "zzz043",
           "source": "official_dialog",
           "scene": "daily",
           "texts": [
-            "（把这里换成真实台词，一行一条）",
-            "（保留原始标点与空格）"
+            "示例台词一",
+            "示例台词二"
           ]
         }
       ]

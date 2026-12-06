@@ -15,22 +15,6 @@ final class KnockDevService {
     func remoteInbox(_ name: String) -> String { "\(inboxPath)/\(name)" }
     func remoteOut(_ name: String) -> String { "\(outPath)/\(name)" }
 
-
-    /// 把 devicectl 的原始错误翻译成人话（锁屏/未安装/连接中断是最常见的三类）。
-    func friendlyHint(_ summary: String) -> String {
-        let lowered = summary.lowercased()
-        if lowered.contains("locked") || summary.contains("解锁") {
-            return "iPhone 已锁屏或休眠：请唤醒并解锁手机后重试（建议把「设置 → 显示与亮度 → 自动锁定」调长，或插电保持亮屏）。"
-        }
-        if lowered.contains("not found") || lowered.contains("no such") || lowered.contains("未找到") {
-            return "未找到敲敲 App：请先在手机上安装 Debug 构建（含 DevInboxBridge 的 0.6.0+）。"
-        }
-        if lowered.contains("connection") && lowered.contains("lost") {
-            return "与设备的连接中断：请重新插拔数据线，或在 Xcode「设备」里重新配对。"
-        }
-        return summary
-    }
-
     // MARK: 临时目录
 
     private func makeTempFile(name: String, data: Data) throws -> URL {
@@ -72,19 +56,19 @@ final class KnockDevService {
     // MARK: 通用：触发 --dev-apply 并拉结果
 
     func applyChanges(device: DeviceInfo, log: LogStore) async -> DevApplyResult? {
-        log.command("devicectl device process launch --terminate-existing --device \(device.deviceArgument) \(devicectl.bundleID) --dev-apply")
-        let launchedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+        log.command("devicectl device process launch --device \(device.deviceArgument) \(devicectl.bundleID) -- --dev-apply")
+        _ = await devicectl.terminate(device: device)
         let launchResult = await devicectl.launch(device: device, arguments: ["--dev-apply"])
         if !launchResult.isSuccess {
-            log.error("启动 --dev-apply 失败：\(friendlyHint(launchResult.summary))")
+            log.error("启动 --dev-apply 失败：\(launchResult.summary)")
             return nil
         }
         log.info("已触发 --dev-apply，等待 iOS 处理并回写结果…")
-        return await pullApplyResult(device: device, log: log, minAppliedAtMs: launchedAtMs)
+        return await pullApplyResult(device: device, log: log)
     }
 
     /// 轮询拉取 out/dev_apply_result.json（最多约 20s）。
-    func pullApplyResult(device: DeviceInfo, log: LogStore, maxAttempts: Int = 20, minAppliedAtMs: Int64 = 0) async -> DevApplyResult? {
+    func pullApplyResult(device: DeviceInfo, log: LogStore, maxAttempts: Int = 20) async -> DevApplyResult? {
         let name = "dev_apply_result.json"
         // 先给 App 一点时间写文件
         try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -99,8 +83,7 @@ final class KnockDevService {
             if r.isSuccess,
                let data = try? Data(contentsOf: local),
                !data.isEmpty,
-               let result = try? DevApplyResult.parse(data),
-               (result.appliedAt ?? 0) >= minAppliedAtMs {
+               let result = try? DevApplyResult.parse(data) {
                 try? FileManager.default.removeItem(at: local)
                 log.success("已拉取 out/\(name)（第 \(attempt) 次尝试）")
                 for line in result.summaryLines {
@@ -138,11 +121,11 @@ final class KnockDevService {
 
     /// 导出角色全量：launch --dev-export-operators → 拉 out/operators_export.json。
     func exportOperators(device: DeviceInfo, log: LogStore) async -> Data? {
-        log.command("devicectl device process launch --device \(device.deviceArgument) \(devicectl.bundleID) --dev-export-operators")
-        let launchedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+        log.command("devicectl device process launch --device \(device.deviceArgument) \(devicectl.bundleID) -- --dev-export-operators")
+        _ = await devicectl.terminate(device: device)
         let launchResult = await devicectl.launch(device: device, arguments: ["--dev-export-operators"])
         if !launchResult.isSuccess {
-            log.error("启动 --dev-export-operators 失败：\(friendlyHint(launchResult.summary))")
+            log.error("启动 --dev-export-operators 失败：\(launchResult.summary)")
             return nil
         }
         log.info("已触发导出，等待 out/operators_export.json…")
@@ -173,11 +156,11 @@ final class KnockDevService {
 
     /// 导出画像：launch --dev-export-plf → 拉 out/plf_export.json（原样返回）。
     func exportPlf(device: DeviceInfo, log: LogStore) async -> Data? {
-        log.command("devicectl device process launch --device \(device.deviceArgument) \(devicectl.bundleID) --dev-export-plf")
-        let launchedAtMs = Int64(Date().timeIntervalSince1970 * 1000)
+        log.command("devicectl device process launch --device \(device.deviceArgument) \(devicectl.bundleID) -- --dev-export-plf")
+        _ = await devicectl.terminate(device: device)
         let launchResult = await devicectl.launch(device: device, arguments: ["--dev-export-plf"])
         if !launchResult.isSuccess {
-            log.error("启动 --dev-export-plf 失败：\(friendlyHint(launchResult.summary))")
+            log.error("启动 --dev-export-plf 失败：\(launchResult.summary)")
             return nil
         }
         log.info("已触发导出，等待 out/plf_export.json…")
@@ -230,6 +213,7 @@ final class KnockDevService {
     func launchWithArguments(_ arguments: [String], device: DeviceInfo, log: LogStore) async -> Bool {
         let argText = arguments.isEmpty ? "（无参数）" : arguments.joined(separator: " ")
         log.command("devicectl device process launch --device \(device.deviceArgument) \(devicectl.bundleID) -- \(argText)")
+        _ = await devicectl.terminate(device: device)
         let r = await devicectl.launch(device: device, arguments: arguments)
         if r.isSuccess {
             log.success("已启动：\(argText)")

@@ -94,7 +94,6 @@ struct ContentView: View {
             if !devices.hasLoaded {
                 await devices.refresh()
             }
-            await runKnockDevSelfTest(devices: devices)
         }
     }
 }
@@ -223,5 +222,4 @@ struct DetailHeader: View {
         .padding(.vertical, 10)
         .background(Color(nsColor: .windowBackgroundColor))
     }
-
 }
