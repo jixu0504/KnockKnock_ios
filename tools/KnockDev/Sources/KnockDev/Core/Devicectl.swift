@@ -114,6 +114,8 @@ final class DevicectlService {
     /// 使用 `--` 分隔，避免 `--dev-apply` 被 devicectl 自身解析。
     func launch(device: DeviceInfo, arguments: [String], console: Bool = false) async -> CommandResult {
         var args = ["device", "process", "launch", "--device", device.deviceArgument]
+        // 关键：先结束已在运行的实例，否则新启动参数送不进进程（devicectl 的 terminate 需要 --pid，不按 bundle 终止）。
+        if !console { args.append("--terminate-existing") }
         if console { args.append("--console") }
         args.append(bundleID)
         if !arguments.isEmpty {
@@ -121,11 +123,6 @@ final class DevicectlService {
             args.append(contentsOf: arguments)
         }
         return await run(args, timeout: console ? 25 : 60)
-    }
-
-    /// 结束目标 App（`--dev-apply` 等启动参数只在冷启动生效；不先结束则新参数到不了进程）。
-    func terminate(device: DeviceInfo) async -> CommandResult {
-        await run(["device", "process", "terminate", "--device", device.deviceArgument, bundleID], timeout: 25)
     }
 
     // MARK: 截图
