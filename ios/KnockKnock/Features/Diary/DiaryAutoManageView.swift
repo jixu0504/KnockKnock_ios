@@ -9,9 +9,11 @@
 //  - `--diary-auto-selftest`：自动打开本页并跑 UI 链路自检（列表/开关/生成后），写
 //    Documents/diary-auto-selftest.log，页面顶部展示结论。
 //
-//  敲敲视觉（P3）：隐藏系统导航栏 → `KnockHeader`（返回 + 刷新胶囊）；
-//  搜索 = 胶囊搜索条；开关 = 黄色 tint 的系统 Toggle（选中态语义）；
-//  干员行 = 胶囊卡片（头像 + 名称 + 今日角标 + 开关 + 立即生成）；主操作「补齐今日」= 黄胶囊。
+//  敲敲视觉（P3 重排版）：
+//  - 隐藏系统导航栏 → `KnockHeader`（返回 + 刷新胶囊）；
+//  - 按设置页结构：`KnockGroupTitle` 分组标题 + 面板（自动生成 / 快捷操作 / 代理人）；
+//  - 搜索 = 胶囊搜索条；开关 = 黄色 tint 的系统 Toggle（选中态语义）；
+//  - 干员行 = 胶囊卡片（头像 + 名称 + 今日角标 + 开关 + 立即生成）；主操作「补齐今日」= 黄胶囊。
 //
 
 import SwiftUI
@@ -47,10 +49,10 @@ struct DiaryAutoManageView: View {
                 })
 
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: KnockTokens.spacingM) {
-                        searchBar
-                        headerPanel
-                        shortcutPanel
+                    LazyVStack(alignment: .leading, spacing: KnockTokens.spacingXL) {
+                        autoGroup
+                        shortcutGroup
+
                         if DiaryAutoAutomation.isEnabled {
                             automationPanel
                         }
@@ -62,19 +64,14 @@ struct DiaryAutoManageView: View {
                         if !banner.isEmpty {
                             bannerPanel(banner)
                         }
-                        if isLoading && status == nil {
-                            KnockLoadingPanel("正在读取代理人日记生成状态…")
-                        } else if let status, status.entries.isEmpty {
-                            emptyPanel
-                        } else if let status {
-                            ForEach(filteredEntries(status)) { entry in
-                                operatorRow(entry)
-                            }
-                        }
+
+                        agentsGroup
+
+                        agentsContent
                     }
                     .padding(.horizontal, KnockTokens.screenPadding)
-                    .padding(.top, KnockTokens.spacingS)
-                    .padding(.bottom, KnockTokens.spacingXL)
+                    .padding(.top, KnockTokens.spacingM)
+                    .padding(.bottom, KnockTokens.spacingXXL)
                 }
                 .scrollIndicators(.hidden)
                 .knockScrollEdgeHidden()
@@ -88,101 +85,145 @@ struct DiaryAutoManageView: View {
         }
     }
 
-    private var searchBar: some View {
-        KnockSearchBar(placeholder: "搜索代理人", text: $searchText)
+    // MARK: 分组标题辅助（对齐设置页结构）
+
+    private func groupHeader(_ title: String, systemImage: String) -> some View {
+        KnockGroupTitle(title: title, systemImage: systemImage)
+            .padding(.horizontal, KnockTokens.spacingXS)
     }
 
-    // MARK: 头部 / 快捷操作
+    // MARK: 自动生成
 
-    private var headerPanel: some View {
-        KnockPanel {
-            VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
-                HStack(spacing: KnockTokens.spacingM) {
-                    KnockRowGlyph(systemImage: "sparkles.rectangle.stack.fill")
-                    VStack(alignment: .leading, spacing: KnockTokens.spacingXXS) {
-                        KnockText("代理人日记自动生成", role: .rowTitle, lineLimit: 1)
-                        KnockText(subtitleText, role: .caption, color: KnockTokens.textSecondary, lineSpacing: 2)
+    private var autoGroup: some View {
+        VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
+            groupHeader("自动生成", systemImage: "sparkles.rectangle.stack")
+
+            KnockPanel {
+                VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
+                    HStack(spacing: KnockTokens.spacingM) {
+                        VStack(alignment: .leading, spacing: KnockTokens.spacingXXS) {
+                            KnockText("自动写日记", role: .rowTitle, lineLimit: 1)
+                            KnockText(masterDetail, role: .caption, color: KnockTokens.textSecondary, lineLimit: 2)
+                        }
+                        Spacer(minLength: KnockTokens.spacingS)
+                        Toggle("", isOn: Binding(
+                            get: { status?.masterEnabled ?? false },
+                            set: { newValue in Task { await setMaster(newValue) } }
+                        ))
+                        .labelsHidden()
+                        .tint(KnockTokens.electric)
+                        .accessibilityLabel("日记自动生成总开关")
                     }
-                    Spacer(minLength: KnockTokens.spacingS)
-                }
 
-                KnockDivider()
+                    KnockDivider()
 
-                HStack(spacing: KnockTokens.spacingM) {
-                    VStack(alignment: .leading, spacing: KnockTokens.spacingXXS) {
-                        KnockText("总开关", role: .rowTitle, lineLimit: 1)
-                        KnockText("关闭后所有代理人都不会自动写日记", role: .caption, color: KnockTokens.textSecondary, lineLimit: 2)
+                    HStack(spacing: KnockTokens.spacingS) {
+                        KnockCountPill(title: "已开启", value: "\(status?.enabledCount ?? 0)/\(status?.totalCount ?? 0)")
+                        KnockCountPill(title: "今日已写", value: "\(status?.todayGeneratedCount ?? 0)")
+                        KnockCountPill(title: "每轮上限", value: "\(status?.dailyLimit ?? 3) 位")
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: KnockTokens.spacingS)
-                    Toggle("", isOn: Binding(
-                        get: { status?.masterEnabled ?? false },
-                        set: { newValue in Task { await setMaster(newValue) } }
-                    ))
-                    .labelsHidden()
-                    .tint(KnockTokens.electric)
-                    .accessibilityLabel("日记自动生成总开关")
-                }
 
-                if status?.demoMode == true {
-                    HStack(alignment: .top, spacing: KnockTokens.spacingS) {
-                        Image(systemName: "info.circle.fill")
-                            .font(.system(size: 11, weight: .heavy))
-                            .foregroundStyle(KnockTokens.textSecondary)
-                            .accessibilityHidden(true)
-                        KnockText(
-                            "当前未配置模型供应商：生成内容为本地演示内容，配置后自动使用真实模型。",
-                            role: .caption,
-                            color: KnockTokens.textSecondary,
-                            lineSpacing: 2
-                        )
+                    if status?.demoMode == true {
+                        HStack(alignment: .top, spacing: KnockTokens.spacingS) {
+                            Image(systemName: "info.circle.fill")
+                                .font(.system(size: 11, weight: .heavy))
+                                .foregroundStyle(KnockTokens.textSecondary)
+                                .accessibilityHidden(true)
+                            KnockText(
+                                "未配置模型供应商，当前生成的是本地演示内容；配置后自动使用真实模型。",
+                                role: .caption,
+                                color: KnockTokens.textSecondary,
+                                lineSpacing: 2
+                            )
+                        }
                     }
                 }
             }
         }
     }
 
-    private var subtitleText: String {
-        guard let status else { return "读取中…" }
-        return "已开启 \(status.enabledCount)/\(status.totalCount) 位 · 今日已生成 \(status.todayGeneratedCount) 位 · 每轮最多补齐 \(status.dailyLimit) 位"
+    private var masterDetail: String {
+        if status == nil { return "读取中…" }
+        return status?.masterEnabled == true
+            ? "已为 \(status?.enabledCount ?? 0) 位代理人开启，每日自动补写"
+            : "已关闭，所有代理人都不会自动写日记"
     }
 
-    private var shortcutPanel: some View {
-        KnockPanel {
-            VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
-                HStack(spacing: KnockTokens.spacingS) {
-                    Button {
-                        Task { await setAll(true) }
-                    } label: {
-                        Label("全部开启", systemImage: "checkmark.circle")
-                            .knockFont(.captionStrong)
-                    }
-                    .buttonStyle(KnockSecondaryButtonStyle())
+    // MARK: 快捷操作
 
-                    Button {
-                        Task { await setAll(false) }
-                    } label: {
-                        Label("全部关闭", systemImage: "xmark.circle")
-                            .knockFont(.captionStrong)
-                    }
-                    .buttonStyle(KnockSecondaryButtonStyle())
-                }
+    private var shortcutGroup: some View {
+        VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
+            groupHeader("快捷操作", systemImage: "bolt.fill")
 
-                Button {
-                    Task { await tickNow() }
-                } label: {
+            KnockPanel {
+                VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
                     HStack(spacing: KnockTokens.spacingS) {
-                        if isTicking {
-                            ProgressView().controlSize(.small).tint(KnockTokens.onElectric)
-                        } else {
-                            Image(systemName: "wand.and.stars")
-                                .font(.system(size: 13, weight: .heavy))
+                        Button {
+                            Task { await setAll(true) }
+                        } label: {
+                            Label("全部开启", systemImage: "checkmark.circle")
+                                .knockFont(.captionStrong)
                         }
-                        Text(isTicking ? "正在补齐今日日记…" : "补齐今日日记（本轮最多 \(status?.dailyLimit ?? 3) 位）")
+                        .buttonStyle(KnockSecondaryButtonStyle())
+
+                        Button {
+                            Task { await setAll(false) }
+                        } label: {
+                            Label("全部关闭", systemImage: "xmark.circle")
+                                .knockFont(.captionStrong)
+                        }
+                        .buttonStyle(KnockSecondaryButtonStyle())
                     }
+
+                    Button {
+                        Task { await tickNow() }
+                    } label: {
+                        HStack(spacing: KnockTokens.spacingS) {
+                            if isTicking {
+                                ProgressView().controlSize(.small).tint(KnockTokens.onElectric)
+                            } else {
+                                Image(systemName: "wand.and.stars")
+                                    .font(.system(size: 13, weight: .heavy))
+                            }
+                            Text(isTicking ? "正在补齐今日日记…" : "补齐今日日记")
+                        }
+                    }
+                    .buttonStyle(KnockPrimaryButtonStyle())
+                    .disabled(isTicking || status == nil)
+                    .opacity(isTicking || status == nil ? 0.35 : 1)
                 }
-                .buttonStyle(KnockPrimaryButtonStyle())
-                .disabled(isTicking || status == nil)
-                .opacity(isTicking || status == nil ? 0.35 : 1)
+            }
+        }
+    }
+
+    // MARK: 代理人列表
+
+    private var agentsGroup: some View {
+        VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
+            groupHeader("代理人", systemImage: "person.2.fill")
+            KnockSearchBar(placeholder: "搜索代理人", text: $searchText)
+        }
+    }
+
+    @ViewBuilder
+    private var agentsContent: some View {
+        if isLoading && status == nil {
+            VStack(spacing: KnockTokens.spacingS) {
+                ForEach(0..<4, id: \.self) { _ in DiaryCardSkeleton() }
+            }
+        } else if let status, status.entries.isEmpty {
+            emptyPanel
+        } else if let status {
+            let filtered = filteredEntries(status)
+            if filtered.isEmpty {
+                KnockText("没有匹配的代理人", role: .caption, color: KnockTokens.textTertiary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, KnockTokens.spacingL)
+            } else {
+                ForEach(filtered) { entry in
+                    operatorRow(entry)
+                }
             }
         }
     }
@@ -221,8 +262,6 @@ struct DiaryAutoManageView: View {
             message: "代理人列表为空，先到「联系人」页添加代理人后再开启日记自动生成。"
         )
     }
-
-    // MARK: 干员行
 
     private func filteredEntries(_ status: DiaryAutoStatusItem) -> [DiaryOperatorAutoItem] {
         let keyword = searchText.trimmingCharacters(in: .whitespacesAndNewlines)

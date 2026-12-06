@@ -119,6 +119,8 @@ struct MomentsView: View {
             await reload()
             // 打开广场即清「新动态」角标（对齐 Android FeaturesScreen → markMomentsSeen）
             await environment.bridge.markMomentsSeen()
+            // 动态入口角标 = 新动态 + 未读评论；用户已进入广场阅读，评论角标也应一并清除（否则红点永不消失）。
+            await environment.bridge.markMomentCommentsRead()
             badgeText = ""
             // 截图/演示钩子（仅启动参数）：发表器 / 评论区。
             let args = ProcessInfo.processInfo.arguments

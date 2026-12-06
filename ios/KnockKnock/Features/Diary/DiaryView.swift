@@ -1,16 +1,18 @@
 //
 //  DiaryView.swift
 //  干员日记列表（T51，与 Android 原版 DiaryScreen 对齐的最小完整面）：
-//  - 列表：角色头像 / 标题（干员名 · 日期）/ 摘要 / 时间 / 未读点；按时间倒序（真实 diaries 表）
+//  - 列表：头像 / 干员名 / 相对时间 / 摘要两行 / 未读红点；按时间倒序（真实 diaries 表）
 //  - 未读筛选（全部 / 未读）+ 未读干员数；下拉刷新；空态 / 加载态 / 错误态
 //  - 点击进入 DiaryDetailView：全文阅读、自动标记已读（settings diary_read_at_* = 最新 createdAt）、
 //    返回列表后未读点消失
 //  - 数据全部来自 shared `DiaryBridge` 真实 SQLite + settings，无 mock
 //  - `--diary-selftest`：自动跑桥层自检 + UI 链路自检并写 Documents/diary-selftest.log（截图证据）
 //
-//  敲敲视觉（P3）：隐藏系统导航栏 → `KnockHeader`（返回 + 管理/刷新胶囊）；
-//  筛选 = 黄选中胶囊分段栏；日记行 = 胶囊行（头像 + 标题 + 摘要 + 未读红角标）；
-//  空态 = E M P T Y 宽字距 pill。
+//  敲敲视觉（P3 重排版）：
+//  - 隐藏系统导航栏 → `KnockHeader`（返回 + 管理 / 刷新胶囊）；
+//  - 页头 = 大标题 + 未读 chip + 全部/未读 分段筛选（合并为一块，不再层层堆叠面板）；
+//  - 列表按「今天 / 昨天 / 更早」轻量分组；卡片统一（头像 + 干员名 + 相对时间 + 两行摘要 + 未读红点）；
+//  - 加载骨架 / 空态（E M P T Y pill）/ 底部「加载更多」，均沿用敲敲令牌。
 //
 
 import SwiftUI
@@ -37,6 +39,9 @@ struct DiaryView: View {
     @State private var loadedOnce = false
     @State private var fixtureLine = ""
     @State private var automationResult = ""
+    /// 列表分页（纯前端渐进展示，不改变桥层一次性返回的数据）。
+    @State private var displayLimit = 30
+    private let pageSize = 30
     /// T61：日记生成管理页入口（进入后可逐个干员开关自动生成/立即生成）。
     @State private var showAutoManage = false
 
@@ -45,7 +50,7 @@ struct DiaryView: View {
             AmbientBackground(parallax: 0, showsStandee: false)
 
             VStack(spacing: 0) {
-                KnockHeader(title: "代理人日记", showsBack: true, onBack: { dismiss() }, trailing: {
+                KnockHeader(title: "干员日记", showsBack: true, onBack: { dismiss() }, trailing: {
                     KnockCapsuleIconButton(
                         systemImage: "slider.horizontal.3",
                         variant: .neutral,
@@ -64,7 +69,7 @@ struct DiaryView: View {
 
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: KnockTokens.spacingM) {
-                        headerPanel
+                        listHeader
 
                         if DiaryAutomation.isEnabled {
                             automationPanel
@@ -76,34 +81,11 @@ struct DiaryView: View {
                             }
                         }
 
-                        if isLoading && entries.isEmpty {
-                            KnockLoadingPanel("正在读取日记…")
-                        } else if entries.isEmpty && !isLoading {
-                            emptyPanel
-                        } else {
-                            ForEach(entries) { entry in
-                                Button {
-                                    selectedEntry = entry
-                                } label: {
-                                    diaryRow(entry)
-                                }
-                                .buttonStyle(.plain)
-                            }
-
-                            if filter == .unread && !isLoading {
-                                KnockText(
-                                    "未读日记已全部读完",
-                                    role: .caption,
-                                    color: KnockTokens.textTertiary
-                                )
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, KnockTokens.spacingS)
-                            }
-                        }
+                        diaryContent
                     }
                     .padding(.horizontal, KnockTokens.screenPadding)
-                    .padding(.top, KnockTokens.spacingS)
-                    .padding(.bottom, KnockTokens.spacingXL)
+                    .padding(.top, KnockTokens.spacingM)
+                    .padding(.bottom, KnockTokens.spacingXXL)
                 }
                 .scrollIndicators(.hidden)
                 .knockScrollEdgeHidden()
@@ -126,13 +108,15 @@ struct DiaryView: View {
             if !shown { Task { await reload(initial: false) } }
         }
         .onChange(of: filter) { _, _ in
+            displayLimit = pageSize
             Task { await reload(initial: false) }
         }
         .task {
             await reload(initial: true)
             // 截图/演示钩子（仅启动参数，对用户路径零影响）：
-            // `--knock-diary-detail` 打开第一篇日记；`--knock-diary-auto` 打开日记生成管理。
-            applyScreenshotHooksIfNeeded()
+            // `--diary-demo` 预置夹具并停留在列表；`--knock-diary-detail` 打开第一篇日记；
+            // `--knock-diary-auto` 打开日记生成管理。
+            await applyScreenshotHooksIfNeeded()
             if DiaryAutoAutomation.isEnabled {
                 // `--diary-auto-selftest`：自动进入管理页跑 UI 链路自检（对用户路径零影响）。
                 showAutoManage = true
@@ -147,39 +131,91 @@ struct DiaryView: View {
         }
     }
 
-    // MARK: 头部 / 状态卡
+    // MARK: 页头（大标题 + 未读 chip + 筛选）
 
-    private var headerPanel: some View {
-        KnockPanel {
-            VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
-                HStack(spacing: KnockTokens.spacingM) {
-                    KnockRowGlyph(systemImage: "book.closed.fill")
-                    VStack(alignment: .leading, spacing: KnockTokens.spacingXXS) {
-                        KnockText("代理人们的内心独白", role: .rowTitle, lineLimit: 1)
-                        KnockText(
-                            "共 \(totalCount) 篇 · 未读代理人 \(unreadCount) 位",
-                            role: .caption,
-                            color: KnockTokens.textSecondary,
-                            lineLimit: 1
-                        )
-                    }
-                    Spacer(minLength: KnockTokens.spacingS)
-                    if unreadCount > 0 {
-                        KnockBadge(text: "\(unreadCount) 未读", variant: .danger)
-                    }
+    private var listHeader: some View {
+        VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
+            HStack(alignment: .center, spacing: KnockTokens.spacingM) {
+                VStack(alignment: .leading, spacing: KnockTokens.spacingXXS) {
+                    KnockText("代理人的内心独白", role: .display, lineLimit: 1, minimumScaleFactor: 0.65)
+                    KnockText(summaryText, role: .caption, color: KnockTokens.textSecondary, lineLimit: 1)
                 }
-
-                KnockSegmentedBar(
-                    items: DiaryFilter.allCases.map {
-                        KnockSegmentItem(value: $0, title: $0.rawValue)
-                    },
-                    selection: $filter,
-                    height: KnockTokens.segmentedSmallHeight,
-                    showsIcons: false
-                )
+                Spacer(minLength: KnockTokens.spacingS)
+                DiaryUnreadChip(count: unreadCount)
             }
+
+            KnockSegmentedBar(
+                items: DiaryFilter.allCases.map {
+                    KnockSegmentItem(value: $0, title: $0.rawValue)
+                },
+                selection: $filter,
+                height: KnockTokens.segmentedSmallHeight,
+                showsIcons: false
+            )
+        }
+        .padding(.bottom, KnockTokens.spacingXS)
+    }
+
+    private var summaryText: String {
+        if totalCount == 0 { return "还没有写下日记" }
+        return "共 \(totalCount) 篇日记"
+    }
+
+    // MARK: 内容（骨架 / 空态 / 分组列表 / 加载更多）
+
+    @ViewBuilder
+    private var diaryContent: some View {
+        if isLoading && entries.isEmpty {
+            VStack(spacing: KnockTokens.spacingM) {
+                ForEach(0..<3, id: \.self) { _ in DiaryCardSkeleton() }
+            }
+        } else if entries.isEmpty && !isLoading {
+            emptyPanel
+        } else {
+            let sections = DiaryDaySection.sections(from: displayedEntries)
+            ForEach(sections) { section in
+                DiarySectionHeader(title: section.bucket.title, count: section.entries.count)
+                ForEach(section.entries) { entry in
+                    Button {
+                        selectedEntry = entry
+                    } label: {
+                        DiaryCard(entry: entry)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            loadMoreFooter
         }
     }
+
+    private var displayedEntries: [DiaryEntryItem] {
+        Array(entries.prefix(displayLimit))
+    }
+
+    @ViewBuilder
+    private var loadMoreFooter: some View {
+        if entries.count > displayLimit {
+            Button {
+                displayLimit = min(displayLimit + pageSize, entries.count)
+            } label: {
+                HStack(spacing: KnockTokens.spacingS) {
+                    Image(systemName: "arrow.down.circle")
+                        .font(.system(size: 14, weight: .heavy))
+                    KnockText("加载更多（还有 \(entries.count - displayLimit) 篇）", role: .captionStrong, lineLimit: 1)
+                }
+                .frame(maxWidth: .infinity, minHeight: KnockTokens.buttonHeight)
+            }
+            .buttonStyle(KnockSecondaryButtonStyle(fullWidth: true, height: KnockTokens.buttonHeight))
+            .padding(.top, KnockTokens.spacingS)
+        } else if entries.count > pageSize {
+            KnockText("已经到底了", role: .caption, color: KnockTokens.textTertiary)
+                .frame(maxWidth: .infinity)
+                .padding(.top, KnockTokens.spacingS)
+        }
+    }
+
+    // MARK: 状态卡
 
     private var automationPanel: some View {
         KnockPanel(padding: KnockTokens.spacingM) {
@@ -204,37 +240,22 @@ struct DiaryView: View {
         KnockEmptyState(
             title: filter == .unread ? "没有未读日记" : "还没有代理人日记",
             message: filter == .unread
-                ? "所有代理人日记都已读完。切换到「全部」可以回看历史独白。"
-                : "代理人们还没有写下日记。日记由私聊/动态/关系事件后自动生成，或经备份恢复导入。"
+                ? "未读日记都看完了，去「全部」翻翻以前的独白吧。"
+                : "代理人们还没有写日记；日记会在私聊、动态或关系事件后自动生成。"
         )
-    }
-
-    // MARK: 列表行
-
-    private func diaryRow(_ entry: DiaryEntryItem) -> some View {
-        KnockListRow(
-            title: entry.title,
-            subtitle: "第 \(entry.version) 篇 · \(entry.summary)",
-            height: 96
-        ) {
-            KnockRowAvatar(avatarId: entry.avatarId, name: entry.operatorName, size: 46)
-        } trailing: {
-            VStack(alignment: .trailing, spacing: KnockTokens.spacingXS) {
-                KnockText(entry.timeText, role: .caption, color: KnockTokens.textTertiary, lineLimit: 1)
-                if entry.isUnread {
-                    KnockBadge(text: "未读", variant: .danger)
-                }
-                KnockChevron()
-            }
-        }
-        .accessibilityLabel("\(entry.operatorName) 日记：\(entry.title)，\(entry.isUnread ? "未读" : "已读")")
     }
 
     // MARK: 数据加载
 
-    /// 截图钩子：`--knock-diary-detail` / `--knock-diary-auto`（仅模拟器自动化使用）。
-    private func applyScreenshotHooksIfNeeded() {
+    /// 截图钩子（仅启动参数，对用户路径零影响）：
+    /// `--diary-demo` 预置截图夹具并停留在列表；`--knock-diary-detail` 打开第一篇；
+    /// `--knock-diary-auto` 打开生成管理。
+    private func applyScreenshotHooksIfNeeded() async {
         let args = ProcessInfo.processInfo.arguments
+        if args.contains("--diary-demo") {
+            fixtureLine = await environment.bridge.ensureDiaryFixture()
+            await reload(initial: false)
+        }
         if args.contains("--knock-diary-auto") {
             showAutoManage = true
         } else if args.contains("--knock-diary-detail"), let first = entries.first {
