@@ -161,6 +161,17 @@ enum AutomationBackgroundTasks {
 
     // MARK: 前台兜底（回 active）
 
+    /// 前台 tick：App 一直停留前台时，BGTask 不会触发；每 60s 检查并投递至多 1 条到期项。
+    static func foregroundTick() {
+        Task.detached(priority: .utility) {
+            guard !foregroundTickRunning else { return }
+            foregroundTickRunning = true
+            defer { foregroundTickRunning = false }
+            await run(planFirst: false, limit: 1, timeBudget: 20, recoverFirst: false, isExpired: { false })
+        }
+    }
+    private nonisolated(unsafe) static var foregroundTickRunning = false
+
     /// 回前台后台补算 + 最多补投 2 条；`Task.detached` 保证不阻塞 UI。
     ///
     /// H5（0.6.0）：回复断点恢复**不在这里**跑 —— 前台补算由 `KnockKnockApp` 的 `.active`

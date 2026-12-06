@@ -91,6 +91,15 @@ private struct RootShell: View {
                 }
             }
             .task {
+                // 前台常驻 tick：App 一直开着时每 60s 兜底投递 1 条到期自动内容（动态/私聊）。
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 60_000_000_000)
+                    if scenePhase == .active {
+                        AutomationBackgroundTasks.foregroundTick()
+                    }
+                }
+            }
+            .task {
                 await environment.start()
                 // H5（0.6.0）启动恢复：进程被杀 / 上次生成中断留下的 turn，桥起来后立刻补答一次
                 // （最多 2 条；`scenePhase` 的 `.active` 也会触发，二者靠 reply_turns 租约互斥，不会重复作答）。
