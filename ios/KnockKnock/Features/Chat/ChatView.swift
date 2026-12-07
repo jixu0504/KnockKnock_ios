@@ -191,18 +191,34 @@ struct ChatView: View {
                 }
                 ChatView.plfChatE2EDidRun = true
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
-                SelfTestLog.add("[PLF-CHAT] send start session=\(model.sessionIdForAutomation)")
-                model.draft = "在吗"
-                model.send()
-                var waited = 0
-                var last = ""
-                while waited < 50 {
-                    try? await Task.sleep(nanoseconds: 1_000_000_000)
-                    waited += 1
-                    last = model.messages.last(where: { $0.side != .outgoing })?.text ?? ""
-                    if !last.isEmpty, !model.isStreaming { break }
+                let args = ProcessInfo.processInfo.arguments
+                func argValue(_ flag: String) -> String? {
+                    guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
+                    return args[i + 1]
                 }
-                SelfTestLog.add("[PLF-CHAT] done session=\(model.sessionIdForAutomation) waited=\(waited)s reply=\(last.prefix(200))")
+                var texts: [String] = [argValue("--plf-chat-text") ?? "在吗"]
+                if let t2 = argValue("--plf-chat-text2") { texts.append(t2) }
+                if let t3 = argValue("--plf-chat-text3") { texts.append(t3) }
+                for (index, text) in texts.enumerated() {
+                    SelfTestLog.add("[LANG-CHAT] turn\(index + 1) send=\(text)")
+                    var baseline = model.messages.last(where: { $0.side != .outgoing })?.id ?? 0
+                    model.draft = text
+                    model.send()
+                    var waited = 0
+                    var last = ""
+                    while waited < 60 {
+                        try? await Task.sleep(nanoseconds: 1_000_000_000)
+                        waited += 1
+                        if let msg = model.messages.last(where: { $0.side != .outgoing }), msg.id != baseline, !msg.text.isEmpty, !model.isStreaming {
+                            last = msg.text
+                            baseline = msg.id
+                            break
+                        }
+                    }
+                    SelfTestLog.add("[LANG-CHAT] turn\(index + 1) waited=\(waited)s reply=\(last.prefix(300))")
+                    try? await Task.sleep(nanoseconds: 800_000_000)
+                }
+                SelfTestLog.add("[LANG-CHAT] done session=\(model.sessionIdForAutomation)")
             }
             // 新需求取证钩子：--chat-avatar-profile 自动触发「点头像进角色简介」同一路径
             if ProcessInfo.processInfo.arguments.contains("--chat-avatar-profile") {
