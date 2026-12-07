@@ -535,6 +535,7 @@ class DefaultGroupPromptAssembler(
             if (isTempGroup) TempGroupDirectorFrame.PRESENCE_BLOCK else "",
             groupProtocol,
             narrationProtocol,
+            com.rhodes.privatechat.shared.prompt.LanguageModeRule.TEXT,
             // PLF（运行时追加，不进模板）：仅当端口返回非空块时拼接；关闭时等于原 system 逐字节不变。
             plf.systemSuffix(
                 PlfPromptRequest(

@@ -261,7 +261,7 @@ class PrivatePromptAssembler(
                 factsPresent = sessionMessages.isNotEmpty(),
             ),
         )
-        val systemContent = (listOf(foundation, protocol, tagProtocol, narrationProtocol) + listOf(plfSuffix))
+        val systemContent = (listOf(foundation, protocol, tagProtocol, narrationProtocol, com.rhodes.privatechat.shared.prompt.LanguageModeRule.TEXT) + listOf(plfSuffix))
             .filter { it.isNotBlank() }
             .joinToString("\n\n")
 
