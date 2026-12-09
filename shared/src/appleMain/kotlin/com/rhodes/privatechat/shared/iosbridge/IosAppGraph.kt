@@ -605,6 +605,14 @@ class IosAppGraph internal constructor() {
                         }
                     }
                 }
+                // 一次性升级：Fairy 人设补充「首席助手/二号助手」且群聊人设与人设一致（已安装的老库也能生效）。
+                runCatching {
+                    val existing = chatRepo.operators.getOperator("zzz069")
+                    val preset = com.rhodes.privatechat.shared.data.ZzzPresets.operators.firstOrNull { it.id == "zzz069" }
+                    if (existing != null && preset != null && !existing.privatePrompt.contains("首席助手")) {
+                        chatRepo.operators.updateOperator(preset.copy(intimacy = existing.intimacy))
+                    }
+                }
                 val count = chatRepo.operators.getAllOperatorsSync().size
                 mainScope.launch { onDone(count, null) }
             } catch (t: Throwable) {
