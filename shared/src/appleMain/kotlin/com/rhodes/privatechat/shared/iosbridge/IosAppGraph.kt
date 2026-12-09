@@ -609,7 +609,7 @@ class IosAppGraph internal constructor() {
                 runCatching {
                     val existing = chatRepo.operators.getOperator("zzz069")
                     val preset = com.rhodes.privatechat.shared.data.ZzzPresets.operators.firstOrNull { it.id == "zzz069" }
-                    if (existing != null && preset != null && !existing.privatePrompt.contains("首席助手")) {
+                    if (existing != null && preset != null && !existing.privatePrompt.contains("主人的妹妹")) {
                         chatRepo.operators.updateOperator(preset.copy(intimacy = existing.intimacy))
                     }
                 }
