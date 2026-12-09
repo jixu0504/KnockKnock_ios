@@ -306,15 +306,9 @@ class TempGroupPrivateContextBuilder(
 
     /** 关系等级：以角色与用户的好感度分档，`userRelation` 有值时作为备注（只读 operators 行）。 */
     fun relationshipLevel(member: Operator): String {
-        val tier = when {
-            member.intimacy >= 80 -> "亲密"
-            member.intimacy >= 50 -> "熟悉"
-            member.intimacy >= 20 -> "认识"
-            member.intimacy > 0 -> "初识"
-            else -> "陌生"
-        }
+        // 好感等级仅用于界面展示，不进入提示词（避免好感度影响角色说话与互动）。
         val relation = TempGroupPromptTexts.flatten(member.userRelation)
-        return if (relation.isBlank()) tier else "$tier（$relation）"
+        return relation.ifBlank { "陌生" }
     }
 
     /** 单条私聊消息 → 提示词行；旁白/系统/失败占位一律跳过（避免把 JSON 或内部状态带进群聊）。 */

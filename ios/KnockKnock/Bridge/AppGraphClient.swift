@@ -604,7 +604,25 @@ struct RoleItem: Identifiable, Hashable {
         relationType.trimmingCharacters(in: .whitespaces).isEmpty ? "未设定关系" : relationType
     }
 
-    var levelText: String { "Lv.\(level)" }
+    /// 好感等级 0–5（仅展示）：0 陌生 / 1 初识 / 2 认识 / 3 熟悉 / 4 亲近 / 5 亲密
+    var favorLevel: Int {
+        let v = max(0, min(level, 100))
+        if v == 0 { return 0 }
+        return min(5, (v + 19) / 20)
+    }
+
+    var favorLabel: String {
+        switch favorLevel {
+        case 1: return "初识"
+        case 2: return "认识"
+        case 3: return "熟悉"
+        case 4: return "亲近"
+        case 5: return "亲密"
+        default: return "陌生"
+        }
+    }
+
+    var levelText: String { "Lv.\(favorLevel)" }
 
     var impressionText: String {
         impression.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : impression

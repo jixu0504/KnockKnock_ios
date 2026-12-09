@@ -159,6 +159,22 @@ extension AppGraphClient {
     }
 
     /// 更新已有角色（id 必填）；返回保存后表单。
+    /// 仅设置好感值（0–100），用于角色页展示，不影响提示词/互动。
+    func setOperatorIntimacy(id: String, value: Int) async -> Result<Int, BridgeError> {
+        await withCheckedContinuation { continuation in
+            operatorBridge.setIntimacy(operatorId: id, value: Int32(value)) { result, error in
+                assertMainQueue()
+                if let error {
+                    continuation.resume(returning: .failure(BridgeError(message: error)))
+                } else if let result {
+                    continuation.resume(returning: .success(Int(result)))
+                } else {
+                    continuation.resume(returning: .failure(BridgeError(message: "设置好感失败")))
+                }
+            }
+        }
+    }
+
     func updateOperator(_ draft: OperatorDraft) async -> Result<OperatorEditItem, BridgeError> {
         await withCheckedContinuation { continuation in
             operatorBridge.update(draft: draft.toDto()) { dto, error in

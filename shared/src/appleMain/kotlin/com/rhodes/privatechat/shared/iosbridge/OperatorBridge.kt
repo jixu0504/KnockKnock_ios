@@ -52,6 +52,19 @@ class OperatorBridge internal constructor(
     // 读：编辑表单回填
     // ------------------------------------------------------------------
 
+    /** 仅设置好感度（0–100），用于角色页「好感等级」展示；不进入任何提示词，也不影响互动。 */
+    fun setIntimacy(operatorId: String, value: Int, onDone: (Int?, String?) -> Unit) {
+        workScope.launch {
+            try {
+                val v = value.coerceIn(0, 100)
+                chatRepo.operators.updateIntimacy(operatorId, v)
+                mainScope.launch { onDone(v, null) }
+            } catch (t: Throwable) {
+                mainScope.launch { onDone(null, t.message ?: "设置好感失败") }
+            }
+        }
+    }
+
     fun load(operatorId: String, onResult: (OperatorEditDto?, String?) -> Unit) {
         workScope.launch {
             try {
