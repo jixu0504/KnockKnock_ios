@@ -216,6 +216,7 @@ struct RootTabView: View {
 /// sheet 覆盖在整棵 TabView 之上，天然不会出现「TabBar 盖 sheet」。
 private struct TabRootStack<Root: View>: View {
     @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var environment: AppEnvironment
     @Binding var path: NavigationPath
     @ViewBuilder let root: () -> Root
 
@@ -223,6 +224,40 @@ private struct TabRootStack<Root: View>: View {
         AppTab.allCases.map { tab in
             KnockSegmentItem(value: tab, title: tab.title, systemImage: tab.systemImage)
         }
+    }
+
+    /// 一键与 Fairy 聊天：确保会话存在 → 切到聊天 Tab 并打开该会话。
+    private func openFairyChat() {
+        Task { @MainActor in
+            switch await environment.bridge.startChat(operatorId: "zzz069") {
+            case .success(let sessionId):
+                router.selectedTab = .chat
+                router.openChat(sessionId: sessionId)
+                SelfTestLog.add("fairy quick chat open session=\(sessionId)")
+            case .failure(let error):
+                SelfTestLog.add("fairy quick chat failed error=\(error.message)")
+            }
+        }
+    }
+
+    /// tabbar 右侧的 Fairy 快捷聊天圆钮（蓝色眼睛图标）。
+    private var fairyQuickButton: some View {
+        Button {
+            openFairyChat()
+        } label: {
+            ZStack {
+                Circle()
+                    .fill(LinearGradient(colors: [Color(hex: 0x2F6BFF), Color(hex: 0x0B1F5C)],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing))
+                Circle().strokeBorder(KnockTokens.electricRing, lineWidth: KnockTokens.strokeWidth)
+                Image(systemName: "eye.fill")
+                    .font(.system(size: 15, weight: .heavy))
+                    .foregroundStyle(.white)
+            }
+            .frame(width: 36, height: 36)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("与 Fairy 快捷聊天")
     }
 
     var body: some View {
@@ -234,7 +269,11 @@ private struct TabRootStack<Root: View>: View {
                     RouteView(route: route)
                 }
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    KnockTabBar(items: tabItems, selection: $router.selectedTab)
+                    HStack(spacing: KnockTokens.spacingXS) {
+                        KnockTabBar(items: tabItems, selection: $router.selectedTab)
+                        fairyQuickButton
+                            .padding(.trailing, KnockTokens.screenPadding)
+                    }
                 }
         }
         .knockHideTabBar()

@@ -34,8 +34,6 @@ struct RoleDetailView: View {
     @State private var showRoleEditor = false
     /// T57：关系网编辑入口（角色详情「关系网 · 管理」→ RelationsView）
     @State private var showRelations = false
-    /// 好感滑杆草稿（仅展示用；松手才落库）
-    @State private var favorDraft: Double? = nil
 
     /// 关系网卡片锚点（T57 `--t57-role-detail-scroll` 截图钩子用）
     static let relationsAnchor = "role-detail-relations"
@@ -210,18 +208,6 @@ struct RoleDetailView: View {
         .accessibilityLabel("关系 \(role.relationLabel)，\(role.gender.isEmpty ? "性别未设定" : role.gender)，\(role.levelText)")
     }
 
-    /// 保存好感值（仅展示），成功后重新读取角色。
-    private func applyFavor(_ value: Int) async {
-        let clamped = min(max(value, 0), 100)
-        switch await environment.bridge.setOperatorIntimacy(id: roleId, value: clamped) {
-        case .success:
-            SelfTestLog.add("role favor set id=\(roleId) value=\(clamped)")
-            await load()
-        case .failure(let error):
-            SelfTestLog.add("role favor set failed id=\(roleId) error=\(error.message)")
-        }
-    }
-
     // MARK: - 等级 / 关系
 
     private func levelCard(_ role: RoleItem) -> some View {
@@ -236,41 +222,7 @@ struct RoleDetailView: View {
 
                 KnockProgressBar(progress: Double(role.level) / 100, height: 6)
 
-                // 好感仅用于展示：可手动调整 0–100；不写入提示词，也不影响角色说话与互动。
-                HStack(spacing: KnockTokens.spacingS) {
-                    Button {
-                        Task { await applyFavor(max(0, role.level - 5)) }
-                    } label: {
-                        Image(systemName: "minus.circle.fill").font(.system(size: 18, weight: .bold))
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(KnockTokens.textSecondary)
-
-                    Slider(
-                        value: Binding(
-                            get: { favorDraft ?? Double(role.level) },
-                            set: { favorDraft = $0 }
-                        ),
-                        in: 0...100,
-                        step: 1,
-                        onEditingChanged: { editing in
-                            if !editing, let v = favorDraft {
-                                favorDraft = nil
-                                Task { await applyFavor(Int(v.rounded())) }
-                            }
-                        }
-                    )
-                    .tint(KnockTokens.electric)
-
-                    Button {
-                        Task { await applyFavor(min(100, role.level + 5)) }
-                    } label: {
-                        Image(systemName: "plus.circle.fill").font(.system(size: 18, weight: .bold))
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(KnockTokens.electric)
-                }
-                KnockText("仅用于展示好感等级，不影响角色说话与互动。", role: .caption, color: KnockTokens.textTertiary, lineSpacing: 2)
+                KnockText("好感仅用于展示等级，不影响角色说话与互动。", role: .caption, color: KnockTokens.textTertiary, lineSpacing: 2)
 
                 HStack(spacing: KnockTokens.spacingS) {
                     KnockText("与你的关系：\(role.relationLabel)", role: .caption, color: KnockTokens.textSecondary, lineLimit: 1)

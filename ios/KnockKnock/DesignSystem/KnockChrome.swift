@@ -468,7 +468,8 @@ struct KnockTabBar<Value: Hashable>: View {
         KnockSegmentedBar(
             items: items,
             selection: $selection,
-            height: KnockTokens.segmentedHeight
+            height: KnockTokens.segmentedHeight,
+            showsTitles: false
         )
         // 整条容器撑满可用宽度：四槽等宽、左右内边距一致
         .frame(maxWidth: .infinity)
