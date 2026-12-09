@@ -5,7 +5,7 @@
 ## 用法（一键）
 
 1. 双击 `tools/knock-renew/续签.command`
-2. 它会取 `artifacts/ipa/knock-latest.ipa`（最新 IPA），**只重新签名、不重编译**
+2. 它会自动取 `artifacts/ipa` 下**最新的** `knock-v*.ipa`（也可用 `--ipa` 指定），**只重新签名、不重编译**
    （把 IPA 还原成临时 .xcarchive → `xcodebuild -exportArchive -allowProvisioningUpdates` 刷新描述文件）
 3. 重新签名后直接安装到手机，并打印新的描述文件有效期
 4. 看到 `✅ 续签完成` 即可
@@ -19,6 +19,7 @@
 | `--from-source` | 不用 IPA，回到「从源码重新构建」的老流程（改了 Kotlin/Swift 后想顺带出包时用） |
 | `--save-ipa` | 把本次续签后的 IPA 另存为 `artifacts/ipa/knock-v<版本>-build<构建号>-<时间>-resigned.ipa` |
 | `--check` | 只检查工具链/设备/将用哪个 IPA，不做签名安装 |
+| `--ipa <文件>` | 指定要续签的 IPA（默认自动选 `artifacts/ipa` 下最新的 `knock-v*.ipa`） |
 
 ## 更新「最新 IPA」
 

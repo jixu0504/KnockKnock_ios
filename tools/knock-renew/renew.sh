@@ -10,11 +10,17 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 ART="$REPO/artifacts/ipa"
 MODE="ipa"          # ipa | source
 SAVE_IPA=0
-for a in "$@"; do case "$a" in
-  --from-source) MODE="source" ;;
-  --save-ipa|--update-latest) SAVE_IPA=1 ;;
-  --check|-n) MODE="check" ;;
-esac; done
+IPA_OVERRIDE=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --from-source) MODE="source" ;;
+    --save-ipa|--update-latest) SAVE_IPA=1 ;;
+    --check|-n) MODE="check" ;;
+    --ipa) IPA_OVERRIDE="${2:-}"; shift ;;
+    --ipa=*) IPA_OVERRIDE="${1#--ipa=}" ;;
+  esac
+  shift
+done
 
 say(){ printf "\n\033[1m%s\033[0m\n" "$*"; }
 err(){ printf "\033[31m%s\033[0m\n" "$*"; }
@@ -56,10 +62,24 @@ if [ "$MODE" = "source" ]; then
   INSTALL_APP="$APP"
 else
   say "3/5 选取最新 IPA"
-  IPA="$ART/knock-latest.ipa"
-  [ -f "$IPA" ] || IPA="$(ls -t "$ART"/*.ipa 2>/dev/null | head -1)"
-  [ -n "${IPA:-}" ] && [ -f "$IPA" ] || die "artifacts/ipa 下没有 IPA（先用 --from-source 生成一次）"
-  ok "使用：$(basename "$IPA")"
+  if [ -n "$IPA_OVERRIDE" ]; then
+    IPA="$IPA_OVERRIDE"
+  else
+    # 按修改时间取最新的正式 IPA（排除 *-resigned.ipa / 旧归档），不再依赖 symlink 是否被正确更新
+    IPA="$(ls -t "$ART"/knock-v*.ipa 2>/dev/null | grep -v -- '-resigned\.ipa$' | head -1)"
+    # symlink 指向的如果更新，则用它
+    if [ -f "$ART/knock-latest.ipa" ]; then
+      LINK_TARGET="$ART/knock-latest.ipa"
+      if [ ! -f "$IPA" ] || [ "$LINK_TARGET" -nt "$IPA" ]; then IPA="$LINK_TARGET"; fi
+    fi
+  fi
+  [ -n "${IPA:-}" ] && [ -f "$IPA" ] || die "artifacts/ipa 下没有可用 IPA（可用 --ipa <文件> 指定，或先 --from-source 生成一次）"
+  TMPINFO="$(mktemp)"
+  unzip -p "$IPA" Payload/KnockKnock.app/Info.plist > "$TMPINFO" 2>/dev/null || true
+  IPA_VER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$TMPINFO" 2>/dev/null || echo '?')"
+  IPA_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$TMPINFO" 2>/dev/null || echo '?')"
+  rm -f "$TMPINFO"
+  ok "使用：$(basename "$IPA")（版本 ${IPA_VER} build ${IPA_BUILD}）"
   if [ "$MODE" = "check" ]; then ok "check 模式结束"; echo; exit 0; fi
 
   say "4/5 重新签名（不重编译，仅刷新描述文件）"
@@ -105,6 +125,8 @@ PL
   if [ "$SAVE_IPA" = 1 ]; then
     OUT="$ART/knock-v${V}-build${B}-$(date +%Y%m%d-%H%M)-resigned.ipa"
     cp "$NEWIPA" "$OUT"; ok "已保存：$OUT"
+    ln -sf "$(basename "$OUT")" "$ART/knock-latest.ipa"
+    ok "已更新软链 knock-latest.ipa → $(basename "$OUT")"
   fi
 fi
 
