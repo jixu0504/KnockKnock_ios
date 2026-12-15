@@ -4,9 +4,9 @@
 <dict>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
-		<string>com.xsbcjx.knockknock.a7.refresh</string>
-		<string>com.xsbcjx.knockknock.automation.plan</string>
-		<string>com.xsbcjx.knockknock.automation.deliver</string>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).a7.refresh</string>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).automation.plan</string>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).automation.deliver</string>
 	</array>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
@@ -17,7 +17,7 @@
 		<string>InpinHongMengTi_ZZZ_SC_Regular.ttf</string>
 	</array>
 <key>CFBundleDisplayName</key>
-	<string>敲敲</string>
+	<string>$(APP_DISPLAY_NAME)</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -34,11 +34,11 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.xsbcjx.knockknock.deeplink</string>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).deeplink</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>knock</string>
-				<string>knockknock</string>
+				<string>$(APP_URL_SCHEME)</string>
+				<string>$(APP_URL_SCHEME_LEGACY)</string>
 			</array>
 		</dict>
 	</array>

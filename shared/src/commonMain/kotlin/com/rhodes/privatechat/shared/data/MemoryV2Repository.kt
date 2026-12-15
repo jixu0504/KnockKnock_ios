@@ -10,6 +10,7 @@ import com.rhodes.privatechat.shared.domain.memory.ImpressionEvidencePlanner
 import com.rhodes.privatechat.shared.domain.memory.MemoryEntityExtractor
 import com.rhodes.privatechat.shared.domain.memory.MemoryParseRules
 import com.rhodes.privatechat.shared.model.MemoryBatch
+import com.rhodes.privatechat.shared.domain.persona.TraitNote
 import com.rhodes.privatechat.shared.model.MemoryItem
 import com.rhodes.privatechat.shared.model.MemoryLevel
 import com.rhodes.privatechat.shared.model.MemoryLink
@@ -729,4 +730,28 @@ class MemoryV2Repository(private val wrapper: DatabaseWrapper) {
         db.memorySourceQueueQueries.deleteMemorySourcesByOwnerAndKind(ownerType, ownerId, sourceKind.name)
     }
 
+
+    // --- 0.7.0 · 性格观察 / 关系事件（operator_traits，只采不注入）---
+
+    /** 落一句观察：同 (operatorId, kind, situation, behavior) 已存在则只加 seenCount，不新增行。 */
+    suspend fun upsertTraitNotes(operatorId: String, sessionId: String, notes: List<TraitNote>, now: Long) = withContext(Dispatchers.Default) {
+        val q = db.operatorTraitsQueries
+        notes.forEach { n ->
+            val existing = q.selectTraitByKey(operatorId, n.kind, n.situation, n.behavior).executeAsOneOrNull()
+            if (existing != null) {
+                q.bumpTraitSeen(now, now, n.evidence, existing.id)
+            } else {
+                q.insertTrait(operatorId, n.kind, n.situation, n.behavior, n.evidence, sessionId, now, now, now)
+            }
+        }
+    }
+
+    suspend fun getTraitNotes(operatorId: String): List<TraitNote> = withContext(Dispatchers.Default) {
+        db.operatorTraitsQueries.selectTraitsByOwner(operatorId).executeAsList().map { row ->
+            TraitNote(
+                kind = row.kind, situation = row.situation, behavior = row.behavior, evidence = row.evidence,
+                seenCount = row.seenCount.toInt(), lastSeenAt = row.lastSeenAt,
+            )
+        }
+    }
 }

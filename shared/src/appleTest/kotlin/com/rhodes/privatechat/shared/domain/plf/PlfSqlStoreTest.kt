@@ -34,7 +34,7 @@ class PlfSqlStoreTest {
     fun freshSchemaStampsVersion35AndCreatesPlfTables() {
         val driver = NativeSqliteDriver(RhodesDatabase.Schema, newDriverName())
         try {
-            assertEquals(35L, RhodesDatabase.Schema.version, "34 个迁移文件 + 1 = schema 35")
+            assertEquals(37L, RhodesDatabase.Schema.version, "36 个迁移文件 + 1 = schema 37（0.7.0 加了迁移 35、36）")
             val tables = queryStrings(driver, "SELECT name FROM sqlite_master WHERE type='table'").toSet()
             listOf("plf_samples", "plf_features", "plf_evidence", "plf_feedback").forEach {
                 assertTrue(it in tables, "fresh schema 缺少表 $it")
@@ -47,7 +47,7 @@ class PlfSqlStoreTest {
                 cursor.next()
                 QueryResult.Value(cursor.getLong(0))
             }, 0).value
-            assertEquals(35L, userVersion)
+            assertEquals(37L, userVersion)
         } finally {
             driver.close()
         }

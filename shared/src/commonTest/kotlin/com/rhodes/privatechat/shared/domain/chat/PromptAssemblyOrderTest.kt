@@ -183,4 +183,113 @@ class PromptAssemblyOrderTest {
         val system = messages.first { it.role == "system" }.content
         assertTrue(system.contains("本轮必须输出3~5段台词"))
     }
+
+    @Test
+    fun customProviderUsesLocalModelProtocolOnly() = runBlocking {
+        val (harness, _) = harness()
+        harness.settingsRepository.provider = "custom"
+        // 即使设置为 0 段，本地模型路径也必须钳制为至少 1 段台词。
+        harness.settingsRepository.diaSegMin = 0
+        harness.settingsRepository.diaSegMax = 3
+        val assembler = PrivatePromptAssembler(
+            store = harness.store, settings = harness.settingsRepository, codec = DefaultReplyCodec(), clock = harness.clock,
+        )
+        val messages = assembler.build(PromptBuildRequest(session = session, userContent = "你好", mode = "online"))
+        val system = messages.first { it.role == "system" }.content
+        val all = messages.joinToString("\n") { it.content }
+
+        // 只使用本地模型专用输出协议（4 字段 + 至少一条台词）。
+        assertTrue(system.contains("【回复格式·本地模型兼容版】"))
+        assertTrue(system.contains("必须先依次输出【状态】【心情】【位置】【情绪】【本轮简述】"))
+        assertTrue(system.contains("本轮必须至少输出一条【台词】"))
+        assertTrue(system.contains("本轮输出 1 到 3 段台词") || system.contains("本轮输出 1到3 段台词"))
+
+        // 行为层里的 6 字段状态卡与 10 字段最终要求都必须消失。
+        assertTrue(!system.contains("【私聊回合状态】"), "本地路径不应出现 6 字段状态块")
+        assertTrue(!system.contains("【当前主线】"))
+        assertTrue(!all.contains("【私聊回合状态】"))
+
+        // 参考资料里不再出现字面量 null。
+        assertTrue(!all.contains("\nnull\n"), "本地路径不应出现字面量 null")
+
+        // 最终输出要求并入 system，用户消息保持最后一条。
+        assertTrue(system.contains("【输出要求】"))
+        assertTrue(messages.last().role == "user")
+        assertTrue(messages.last().content.startsWith("【用户本轮消息】"))
+        assertTrue(messages.none { it.content.trim() == "【输出要求】" })
+    }
+
+    @Test
+    fun deepseekProviderKeepsLegacyFinalOutputRequirementMessage() = runBlocking {
+        val (harness, _) = harness()
+        harness.settingsRepository.provider = "deepseek"
+        val assembler = PrivatePromptAssembler(
+            store = harness.store, settings = harness.settingsRepository, codec = DefaultReplyCodec(), clock = harness.clock,
+        )
+        val messages = assembler.build(PromptBuildRequest(session = session, userContent = "你好", mode = "online"))
+        // DeepSeek 官方路径保持原样：最终【输出要求】仍是独立 user 消息且恒压尾。
+        assertTrue(messages.last().content.startsWith("【输出要求】"))
+    }
+
+    @Test
+    fun directorFinalOutputRequirementRequiresParentheticalCharacterSpeech() = runBlocking {
+        val (harness, _) = harness()
+        harness.settingsRepository.provider = "deepseek"
+        val assembler = PrivatePromptAssembler(
+            store = harness.store, settings = harness.settingsRepository, codec = DefaultReplyCodec(), clock = harness.clock,
+        )
+        val messages = assembler.build(
+            PromptBuildRequest(
+                session = session,
+                userContent = "（她一边吻一边问我“你今天去哪了”）我回来了。",
+                mode = "director",
+            ),
+        )
+        val finalRequirement = messages.last()
+        assertTrue(finalRequirement.role == "user")
+        assertTrue(finalRequirement.content.startsWith("【输出要求】"))
+        assertTrue(finalRequirement.content.contains("角色说/问/回答/喊/低声说/告诉我"))
+        assertTrue(finalRequirement.content.contains("必须在【台词】中实际写出"))
+        assertTrue(finalRequirement.content.contains("不能默认自己已经说过"))
+    }
+
+    /**
+     * 0.7.0 实测回归：私聊的**运行时**输出协议是 buildDefaultTagProtocol（不是 PromptModuleDefaults.outputProtocol），
+     * 三种模式都必须带【情绪】行，否则模型永远不报情绪、状态机拿不到输入。
+     */
+    @Test
+    fun privateProtocolTellsModelToReportMoodInAllModes() = runBlocking {
+        val (_, assembler) = harness()
+        listOf("online", "offline", "director").forEach { mode ->
+            val messages = assembler.build(PromptBuildRequest(session = session, userContent = "好呀，一起。", mode = mode))
+            val system = messages.first { it.role == "system" }.content
+            assertTrue(system.contains("【状态】【心情】【位置】【情绪】【本轮简述】"), "mode=$mode 协议顺序缺【情绪】")
+            assertTrue(system.contains("类型=<平静|不悦|争执|冷战|崩溃|缓和>"), "mode=$mode 缺【情绪】字段说明")
+        }
+    }
+
+
+    /** 0.7.0 · 统一人格：性格观察块（traits）经 MoodPromptPort 注入 system。 */
+    @Test
+    fun traitsBlockFromMoodPortIsInjectedIntoSystem() = runBlocking {
+        val harness = ChatEngineTestHarness()
+        val store = harness.store
+        store.seedSession(session)
+        store.seedOperator(Operator(id = "op1", name = "金样演示员", privatePrompt = "温柔的人设"))
+        val assembler = PrivatePromptAssembler(
+            store = store,
+            settings = harness.settingsRepository,
+            codec = DefaultReplyCodec(),
+            clock = harness.clock,
+            mood = com.rhodes.privatechat.shared.domain.persona.MoodPromptPort {
+                com.rhodes.privatechat.shared.domain.persona.MoodPromptBlock(
+                    traitsBlock = "【她的性格（测试）】\n- 遇到「被夸」时，她会先否认",
+                )
+            },
+        )
+        val messages = assembler.build(PromptBuildRequest(session = session, userContent = "你好", mode = "online"))
+        val system = messages.first { it.role == "system" }.content
+        assertTrue(system.contains("【她的性格（测试）】"), "system 里没注入 traitsBlock")
+    }
+
 }

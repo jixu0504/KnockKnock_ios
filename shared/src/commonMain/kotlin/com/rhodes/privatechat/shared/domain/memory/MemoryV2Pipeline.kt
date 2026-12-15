@@ -1,6 +1,8 @@
 package com.rhodes.privatechat.shared.domain.memory
 
 import com.rhodes.privatechat.shared.data.ChatRepository
+import com.rhodes.privatechat.shared.domain.persona.TraitNote
+import com.rhodes.privatechat.shared.domain.persona.TraitNoteParser
 import com.rhodes.privatechat.shared.model.AiMessage
 import com.rhodes.privatechat.shared.model.ChatMessage
 import com.rhodes.privatechat.shared.model.MomentComment
@@ -174,7 +176,7 @@ class MemoryV2Pipeline(
         val leaseRenewal = launchLeaseRenewal(sourceId, claimToken)
         kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.invokeOnCompletion { leaseRenewal.cancel() }
 
-        val l1 = try {
+        val extracted = try {
             extractL1(
                 sourceKind = MemorySourceKind.PRIVATE_CHAT,
                 text = sourceText,
@@ -192,6 +194,8 @@ class MemoryV2Pipeline(
             MemoryDiagnostics.conversationStep(operationId, "私聊记忆提取", "本轮总览", "失败", "${e::class.simpleName}；$retryMessage")
             return false
         }
+        val l1 = extracted.first
+        val traitNotes = extracted.second
         if (settings.getMemoryTimelineEpoch(sessionId) > source.createdAt) {
             repository.skipMemorySource(sourceId, claimToken, "会话时间线已失效")
             leaseRenewal.cancel()
@@ -202,6 +206,10 @@ class MemoryV2Pipeline(
             if (l1.isNotEmpty()) {
                 val saved = saveMemoryItems(withMessageEvidence(l1, messages))
                 MemoryDiagnostics.conversationStep(operationId, "私聊记忆提取", "本地保存", "成功", "模型有效=${l1.size}条，新增=${saved.size}条，重复=${l1.size - saved.size}条")
+                if (traitNotes.isNotEmpty()) {
+                    runCatching { repository.upsertTraitNotes(operatorId, sessionId, traitNotes, nowMillis()) }
+                        .onFailure { MemoryDiagnostics.log("MemoryV2", "性格观察落库失败（不影响记忆）: ${it.message?.take(60)}") }
+                }
                 repository.saveMemoryBatch(MemoryBatch(
                     ownerType = "operator",
                     ownerId = operatorId,
@@ -828,13 +836,16 @@ class MemoryV2Pipeline(
         sourceRefId: String,
         sessionId: String,
         operatorName: String
-    ): List<MemoryItem> {
+    ): Pair<List<MemoryItem>, List<TraitNote>> {
         val messages = listOf(
             AiMessage("system", MemoryV2PromptTemplates.getL1(sourceKind.name)),
             AiMessage("user", "【提取资料】\n系统提供的当前昵称：${userNicknameProvider()}\n干员：$operatorName\n内容：\n$text")
         )
         val raw = withTimeout(50_000) { requestMemoryModel(messages, "MemoryL1_${sourceKind.name}") }
-        return parseRules.parseExtractedL1(raw, ownerType, ownerId, sourceKind, sourceRefId, sessionId)
+        val items = parseRules.parseExtractedL1(raw, ownerType, ownerId, sourceKind, sourceRefId, sessionId)
+        // 0.7.0：同一数组里混着的 trait / relation 观察项（只采不注入；解析异常吞掉不影响记忆）
+        val traits = if (sourceKind == MemorySourceKind.PRIVATE_CHAT) TraitNoteParser.parse(raw, ownerId) else emptyList()
+        return items to traits
     }
 
     private suspend fun extractGroupL1(groupId: String, groupName: String, text: String, sourceRefId: String): List<MemoryItem> {
@@ -937,9 +948,10 @@ class MemoryV2Pipeline(
                     MemorySourceKind.PRIVATE_CHAT -> {
                         val operator = repository.getOperator(source.ownerId) ?: return@runCatching false
                         val sessionId = source.sourceRefId.substringBefore(":epoch")
-                        val l1 = extractL1(source.sourceKind, source.contentText, source.ownerType, source.ownerId, source.sourceRefId, sessionId, operator.name)
+                        val (l1, traitNotes) = extractL1(source.sourceKind, source.contentText, source.ownerType, source.ownerId, source.sourceRefId, sessionId, operator.name)
                         if (settings.getMemoryTimelineEpoch(sessionId) > source.createdAt) return@runCatching false
                         if (l1.isNotEmpty()) saveMemoryItems(withSourceEvidence(l1, source.sourceRefId))
+                        if (traitNotes.isNotEmpty()) runCatching { repository.upsertTraitNotes(source.ownerId, sessionId, traitNotes, nowMillis()) }
                         if (settings.privateMemoryPromotionEnabled) maybePromotePrivateMemory(source.ownerId, settings.memoryV2PromoteL1Threshold, settings.memoryV2PromoteL2Threshold)
                         true
                     }

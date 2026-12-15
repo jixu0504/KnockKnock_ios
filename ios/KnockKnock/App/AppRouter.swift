@@ -95,6 +95,8 @@ enum Route: Hashable {
     case settingsAutoContentDiagnostics
     /// PLF-C 个人语言指纹（0.6.x）：总开关 / 场景开关 / 画像概览 / 样本 / 特征证据 / 负面偏好 / 高级参数
     case settingsPlf
+    /// 0.7.0 角色当前状态（只读：谁在什么情绪 / 起因 / 挂账；无数值）
+    case settingsMoodStates
     /// 其余路由占位（Phase 3 逐步替换为正式页面）
     case placeholder(title: String, detail: String)
 
@@ -122,6 +124,7 @@ enum Route: Hashable {
         case .settingsAutoContent: return "settingsAutoContent"
         case .settingsAutoContentDiagnostics: return "settingsAutoContentDiagnostics"
         case .settingsPlf: return "settingsPlf"
+        case .settingsMoodStates: return "settingsMoodStates"
         case .placeholder(let title, _): return "placeholder(\(title))"
         }
     }
@@ -131,6 +134,19 @@ enum Route: Hashable {
 
 @MainActor
 final class AppRouter: ObservableObject {
+    /// 可接受的深链 scheme：Info.plist 里注册的（正式版 knock/knockknock，测试版 knockbeta）+ 历史 `rhodes`。
+    static let acceptedSchemes: Set<String> = {
+        var set: Set<String> = ["rhodes", "knock"]
+        if let types = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]] {
+            for type in types {
+                if let schemes = type["CFBundleURLSchemes"] as? [String] {
+                    for s in schemes { set.insert(s.lowercased()) }
+                }
+            }
+        }
+        return set
+    }()
+
     @Published var selectedTab: AppTab
     @Published var chatPath = NavigationPath()
     @Published var contactsPath = NavigationPath()
@@ -238,8 +254,9 @@ final class AppRouter: ObservableObject {
     /// 处理 rhodes:// 深链；返回是否命中已注册路由。
     @discardableResult
     func handle(url: URL) -> Bool {
-        // 同时接受新 scheme `knock` 与旧 `rhodes`（Info.plist 已改名 knock；旧链接保持兼容）
-        guard let scheme = url.scheme?.lowercased(), scheme == "knock" || scheme == "rhodes" else {
+        // 接受本 App 在 Info.plist 里注册的 scheme（正式版 knock/knockknock，测试版 knockbeta）
+        // 与旧 `rhodes`（历史链接兼容）。
+        guard let scheme = url.scheme?.lowercased(), Self.acceptedSchemes.contains(scheme) else {
             return false
         }
         var components = URLComponents(url: url, resolvingAgainstBaseURL: false)

@@ -110,8 +110,11 @@ data class OfflineModeResponse(
     val dialogue: String = "",
     val affection_mod: Int = 0,
     val segments: List<Segment>? = null,
+    /** 0.7.0 情绪上报行（`【情绪】类型=… 强度=… 起因=… 挂账=…` 的原文）；默认空串且 encodeDefaults=false，不写进既有 ai_json。 */
+    val mood: String = "",
     // H1 心跳：应用内部元数据。默认 null 且编码器 encodeDefaults=false，null 不会写进既有 ai_json。
 )
+
 
 @Serializable
 data class Segment(

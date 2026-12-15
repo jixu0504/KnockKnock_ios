@@ -225,6 +225,9 @@ final class AppGraphClient {
     /// 调用方应先在主 actor 取到本属性，再把同步方法放到后台队列执行，结果回主线程刷新 UI。
     var plfBridge: PlfBridge { graph.plf() }
 
+    /// 0.7.0 情绪状态查看桥（同步读 DB；调用方放后台队列）。
+    var moodBridge: MoodBridge { graph.mood() }
+
     /// 图片按需下载（T12）：本地缺图时从同步目录拉到 media-synced，成功后返回 true。
     func ensureSyncedMedia(imageId: String) async -> Bool {
         await withCheckedContinuation { continuation in

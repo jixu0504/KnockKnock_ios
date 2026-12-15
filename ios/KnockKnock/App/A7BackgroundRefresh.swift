@@ -19,8 +19,9 @@ import BackgroundTasks
 // macOS：`BGTaskScheduler` 不存在（AppKit 没有后台刷新通道），`register()` / `schedule()`
 // 只记一行日志后返回；前台 tick 与启动/回前台 catch-up 走同一条路径，A7 语义不变。
 enum A7BackgroundRefresh {
-    /// Info.plist `BGTaskSchedulerPermittedIdentifiers` 必须包含该标识符。
-    static let taskIdentifier = "com.xsbcjx.knockknock.a7.refresh"
+    /// Info.plist `BGTaskSchedulerPermittedIdentifiers` 必须包含该标识符（形如 `$(PRODUCT_BUNDLE_IDENTIFIER).a7.refresh`）。
+    /// 由 bundle id 派生：测试版（`.beta`）与正式版可同装一台机而标识符不冲突。
+    static let taskIdentifier: String = (Bundle.main.bundleIdentifier ?? "com.xsbcjx.knockknock") + ".a7.refresh"
 
     /// App 启动时调用（必须在 `applicationDidFinishLaunching` 前/早期注册）。
     static func register() {

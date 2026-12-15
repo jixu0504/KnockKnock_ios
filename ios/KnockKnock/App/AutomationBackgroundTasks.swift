@@ -90,9 +90,11 @@ enum AutomationDiagnosticsLoader {
 // MARK: - BGTask 调度
 
 enum AutomationBackgroundTasks {
-    /// Info.plist `BGTaskSchedulerPermittedIdentifiers` 必须同时包含这两个标识符。
-    static let planIdentifier = "com.xsbcjx.knockknock.automation.plan"
-    static let deliverIdentifier = "com.xsbcjx.knockknock.automation.deliver"
+    /// Info.plist `BGTaskSchedulerPermittedIdentifiers` 必须同时包含这两个标识符（形如 `$(PRODUCT_BUNDLE_IDENTIFIER).automation.plan`）。
+    /// 由 bundle id 派生：测试版（`.beta`）与正式版可同装一台机而标识符不冲突。
+    private static let identifierPrefix: String = Bundle.main.bundleIdentifier ?? "com.xsbcjx.knockknock"
+    static let planIdentifier: String = identifierPrefix + ".automation.plan"
+    static let deliverIdentifier: String = identifierPrefix + ".automation.deliver"
 
     /// plan 任务每次结束后重排的兜底间隔（15 分钟；真正的投递靠 deliver 任务）。
     private static let planRescheduleInterval: TimeInterval = 15 * 60

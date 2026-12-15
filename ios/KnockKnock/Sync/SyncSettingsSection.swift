@@ -15,24 +15,21 @@ import SwiftUI
 import Shared
 
 struct SyncSettingsSection: View {
-    @State private var deviceName: String = ""
-    @State private var savedDeviceName: String = ""
     @State private var enabled: Bool = false
     @State private var folderAuthorized: Bool = false
     @State private var folderPath: String?
     @State private var status: SyncStatusItem?
-    @State private var conflicts: [SyncConflictItem] = []
     @State private var syncedBytes: Int64 = 0
-    @State private var showDiagnostics: Bool = false
     @State private var toast: String?
+    @State private var snapshots: [BackupSnapshot.Snapshot] = []
+    @State private var snapshotBusy = false
 
     var body: some View {
-        SettingsKnockGroup("同步", systemImage: "arrow.triangle.2.circlepath") {
+        SettingsKnockGroup("iCloud 备份", systemImage: "arrow.triangle.2.circlepath") {
             KnockPanel {
                 VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
-                    deviceNameRow
                     KnockText(
-                        "改名会被视为一台新设备，同步进度从零开始；同一台机器请勿改名。",
+                        "实时增量：聊天与角色改动会在 3 秒内写入 iCloud；每日自动生成一份完整快照（含记忆、日记、知识库、设置与自定义提示词），保留最近 7 份。",
                         role: .caption, color: KnockTokens.textTertiary, lineSpacing: 2
                     )
 
@@ -44,7 +41,9 @@ struct SyncSettingsSection: View {
 
                     toggleRow
 
-                    actions
+                    KnockDivider()
+
+                    snapshotBlock
 
                     statusBlock
                 }
@@ -67,40 +66,11 @@ struct SyncSettingsSection: View {
         }
     }
 
-    // MARK: - 设备名
-
-    private var deviceNameRow: some View {
-        VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
-            HStack(spacing: KnockTokens.spacingM) {
-                KnockText("本机设备名", role: .rowTitle)
-                Spacer(minLength: KnockTokens.spacingS)
-                TextField("mac-jack", text: $deviceName)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 180)
-                    .onSubmit(saveDeviceName)
-            }
-            HStack(spacing: KnockTokens.spacingS) {
-                KnockBadge(text: "改名 = 新设备")
-                Spacer(minLength: 0)
-                Button("保存", action: saveDeviceName)
-                    .buttonStyle(KnockSecondaryButtonStyle(fullWidth: false, height: KnockTokens.buttonHeight))
-                    .disabled(deviceName.trimmingCharacters(in: .whitespaces).isEmpty || deviceName == savedDeviceName)
-            }
-        }
-    }
-
-    private func saveDeviceName() {
-        let clean = SyncClient.setDeviceName(deviceName)
-        deviceName = clean
-        savedDeviceName = clean
-        showToast("设备名已保存：\(clean)")
-    }
-
-    // MARK: - 同步目录
+    // MARK: - 备份目录
 
     private var folderRow: some View {
         HStack(spacing: KnockTokens.spacingM) {
-            KnockText("同步目录", role: .rowTitle)
+            KnockText("备份目录", role: .rowTitle)
             Spacer(minLength: KnockTokens.spacingS)
             VStack(alignment: .trailing, spacing: 2) {
                 KnockText(
@@ -110,7 +80,7 @@ struct SyncSettingsSection: View {
                     lineLimit: 1
                 )
             }
-            Button("选择同步目录", action: pickFolder)
+            Button("选择目录", action: pickFolder)
                 .buttonStyle(KnockSecondaryButtonStyle(fullWidth: false, height: KnockTokens.buttonHeight))
         }
     }
@@ -143,50 +113,99 @@ struct SyncSettingsSection: View {
                 enabled = newValue
                 SyncClient.setEnabled(newValue)
                 if newValue {
-                    if !folderAuthorized { showToast("请先选择 iCloud 云盘中的「敲敲同步」目录") }
+                    if !folderAuthorized { showToast("请先选择 iCloud 云盘中的备份目录") }
                     SyncTrigger.shared.onManualRequest()
                 }
             }
         )) {
-            KnockText("启用同步", role: .rowTitle)
+            KnockText("启用备份", role: .rowTitle)
         }
         .toggleStyle(.switch)
     }
 
-    // MARK: - 操作
+    // MARK: - 全量快照（实时备份的另一半，见 BackupSnapshot.swift）
 
-    private var actions: some View {
-        HStack(spacing: KnockTokens.spacingM) {
-            Button("立即同步") {
-                guard folderAuthorized else {
-                    showToast("请先选择 iCloud 云盘中的「敲敲同步」目录")
-                    return
+    private var snapshotBlock: some View {
+        VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
+            HStack(spacing: KnockTokens.spacingS) {
+                KnockText("完整快照", role: .rowTitle)
+                Spacer(minLength: KnockTokens.spacingS)
+                KnockText(snapshotSummary, role: .caption, color: KnockTokens.textSecondary)
+            }
+
+            HStack(spacing: KnockTokens.spacingM) {
+                Button(snapshotBusy ? "备份中…" : "立即备份") {
+                    guard !snapshotBusy else { return }
+                    guard folderAuthorized else {
+                        showToast("请先选择 iCloud 云盘中的「敲敲同步」目录")
+                        return
+                    }
+                    snapshotBusy = true
+                    Task { @MainActor in
+                        let outcome = await SyncTrigger.shared.onManualSnapshot()
+                        snapshotBusy = false
+                        reloadSnapshots()
+                        switch outcome {
+                        case .done(let item):
+                            showToast("已备份 \(item.name)（\(item.sizeText)）")
+                        case .failed(let reason):
+                            showToast("备份失败：\(reason)")
+                        case .skippedNotAuthorized:
+                            showToast("请先选择备份目录")
+                        case .skippedNotDue:
+                            break
+                        }
+                    }
                 }
-                SyncTrigger.shared.onManualRequest()
-            }
-            .buttonStyle(KnockSecondaryButtonStyle(fullWidth: false, height: KnockTokens.buttonHeight))
+                .buttonStyle(KnockSecondaryButtonStyle(fullWidth: false, height: KnockTokens.buttonHeight))
+                .disabled(snapshotBusy)
 
-            Button("强制全量重读") {
-                guard folderAuthorized else {
-                    showToast("请先选择 iCloud 云盘中的「敲敲同步」目录")
-                    return
+                Button("从最新快照恢复") {
+                    guard !snapshotBusy else { return }
+                    guard let newest = snapshots.first else {
+                        showToast("还没有可恢复的快照")
+                        return
+                    }
+                    snapshotBusy = true
+                    Task { @MainActor in
+                        let result = await BackupSnapshot.shared.restoreLatest(
+                            store: SyncFolderStoreProvider.engineStore
+                        )
+                        snapshotBusy = false
+                        switch result {
+                        case .success:
+                            showToast("已准备恢复 \(newest.name)，退出并重开敲敲后生效")
+                        case .failure(let error):
+                            showToast("恢复失败：\(error.message)")
+                        }
+                    }
                 }
-                SyncTrigger.shared.forceFullRescan()
-            }
-            .buttonStyle(KnockSecondaryButtonStyle(fullWidth: false, height: KnockTokens.buttonHeight))
+                .buttonStyle(KnockSecondaryButtonStyle(fullWidth: false, height: KnockTokens.buttonHeight))
+                .disabled(snapshotBusy || snapshots.isEmpty)
 
-            Button("清理已同步图片") {
-                SyncClient.clearSyncedMedia()
-                syncedBytes = SyncClient.syncedMediaBytes()
-                showToast("已清理本地已同步图片缓存")
+                Spacer(minLength: 0)
             }
-            .buttonStyle(KnockSecondaryButtonStyle(fullWidth: false, height: KnockTokens.buttonHeight))
 
-            Spacer(minLength: 0)
+            KnockText(
+                "快照是整库副本，恢复会在下次启动时整体替换现有数据。",
+                role: .caption, color: KnockTokens.textTertiary, lineSpacing: 2
+            )
         }
     }
 
-    // MARK: - 状态与诊断
+    private var snapshotSummary: String {
+        guard !snapshots.isEmpty else { return "暂无快照" }
+        let total = snapshots.reduce(Int64(0)) { $0 + $1.bytes }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MM-dd HH:mm"
+        return "\(snapshots.count) 份 · 最新 \(formatter.string(from: snapshots[0].date)) · 共 \(ByteCountFormatter.string(fromByteCount: total, countStyle: .file))"
+    }
+
+    private func reloadSnapshots() {
+        snapshots = BackupSnapshot.shared.snapshots(store: SyncFolderStoreProvider.engineStore)
+    }
+
+    // MARK: - 状态
 
     private var statusBlock: some View {
         VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
@@ -199,48 +218,20 @@ struct SyncSettingsSection: View {
                 KnockText("错误：\(status.lastError)", role: .caption, color: KnockTokens.textTertiary, lineSpacing: 2)
             }
             KnockText(diagnosticsSummary, role: .caption, color: KnockTokens.textTertiary, lineSpacing: 2)
-            if let status, !status.detail.isEmpty {
-                KnockText("诊断：\(status.detail)", role: .caption, color: KnockTokens.textTertiary, lineSpacing: 2)
-            }
-
-            if !conflicts.isEmpty {
-                Button(showDiagnostics ? "收起冲突明细" : "查看冲突明细") {
-                    withAnimation { showDiagnostics.toggle() }
-                }
-                .buttonStyle(KnockSecondaryButtonStyle(fullWidth: false, height: KnockTokens.buttonHeight))
-
-                if showDiagnostics {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(conflicts.prefix(10)) { item in
-                            KnockText(
-                                "\(item.tbl) · \(item.resolution) · 本地 \(item.localRev) / 远端 \(item.remoteRev)",
-                                role: .caption, color: KnockTokens.textTertiary, lineLimit: 1
-                            )
-                        }
-                    }
-                }
-            }
         }
     }
 
     private var statusLine: String {
-        guard let status else { return "尚未同步" }
+        guard let status else { return "尚未备份" }
         return "\(status.phaseText) · 上次 \(status.lastRunText)"
     }
 
     private var diagnosticsSummary: String {
-        guard let status else { return "本机已映射 0 行，待同步 0 行" }
-        var parts = [
-            "本机已映射 \(status.mappedRows) 行",
-            "待同步 \(status.dirtyRows) 行",
-            "对端 \(status.peers) 台",
-            "冲突 \(status.conflicts) 条",
-        ]
-        if status.skippedLines > 0 { parts.append("跳过 \(status.skippedLines) 行（解析失败）") }
-        if status.rejectedLines > 0 { parts.append("拒绝 \(status.rejectedLines) 行（版本更旧/无法应用）") }
-        if status.cursorResets > 0 { parts.append("游标重置 \(status.cursorResets) 次") }
-        if status.conflictCopies > 0 { parts.append("合并冲突副本 \(status.conflictCopies) 个") }
-        if syncedBytes > 0 { parts.append("已同步图片 \(syncedBytes / 1024) KB") }
+        guard let status else { return "待备份 0 条" }
+        var parts = ["待备份 \(status.dirtyRows) 条"]
+        if status.skippedLines > 0 { parts.append("跳过 \(status.skippedLines) 行") }
+        if status.cursorResets > 0 { parts.append("重建索引 \(status.cursorResets) 次") }
+        if syncedBytes > 0 { parts.append("云端图片 \(syncedBytes / 1024) KB") }
         return parts.joined(separator: " · ")
     }
 
@@ -248,19 +239,19 @@ struct SyncSettingsSection: View {
 
     private func reload() {
         enabled = SyncClient.isEnabled()
-        let name = SyncClient.deviceName()
-        deviceName = name
-        savedDeviceName = name
         folderAuthorized = SyncFolderStoreProvider.uiStore.ensureAuthorized()
         folderPath = SyncFolderStoreProvider.uiStore.displayPath
         status = SyncClient.status()
-        conflicts = SyncClient.diagnostics()
         syncedBytes = SyncClient.syncedMediaBytes()
         SyncTrigger.shared.onStatusChange = { item in
             status = item
-            conflicts = SyncClient.diagnostics()
             syncedBytes = SyncClient.syncedMediaBytes()
         }
+        // 自动快照在同步结束后异步产生：刷新份数/时间/占用。
+        SyncTrigger.shared.onSnapshotChange = { _ in
+            reloadSnapshots()
+        }
+        reloadSnapshots()
     }
 
     private func showToast(_ message: String) {

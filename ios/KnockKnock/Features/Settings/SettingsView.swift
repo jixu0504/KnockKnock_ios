@@ -43,6 +43,8 @@ struct SettingsView: View {
     /// 记忆设置（settings 键：`memory_v2_enabled` / `private_recall_relationship_memory`）
     @State private var memoryV2Enabled = true
     @State private var relationshipMemoryRecall = true
+    /// 0.7.0 情绪与表现（实验）开关（settings 键 `mood_system_enabled`，默认开）
+    @State private var moodSystemEnabled = true
     /// 记忆卡片当前页签（开关 / 保留期 / 维护）
     @State private var memoryTab: MemoryTab = .switches
 
@@ -300,6 +302,21 @@ struct SettingsView: View {
                     }
                 )
             )
+
+            KnockDivider()
+
+            SettingsKnockToggleRow(
+                title: "情绪与表现（实验）",
+                detail: "开启后角色会有会衰减的情绪状态（不悦 / 争执 / 冷战 / 崩溃 / 缓和），并按状态调整说话的句长与段数；关闭则完全回到旧版行为。",
+                isOn: Binding(
+                    get: { moodSystemEnabled },
+                    set: { newValue in
+                        environment.bridge.putBoolSetting(key: "mood_system_enabled", value: newValue)
+                        moodSystemEnabled = environment.bridge.getBoolSetting(key: "mood_system_enabled", default: true)
+                        SelfTestLog.add("settings mood_system_enabled=\(moodSystemEnabled)")
+                    }
+                )
+            )
         }
     }
 
@@ -451,6 +468,13 @@ struct SettingsView: View {
                         systemImage: "waveform.path.ecg.rectangle"
                     ) {
                         router.settingsPath.append(Route.settingsPlf)
+                    }
+                    KnockListRow(
+                        title: "角色人格",
+                        subtitle: "此刻情绪 · 关系 · 性格观察（只读）",
+                        systemImage: "face.smiling"
+                    ) {
+                        router.settingsPath.append(Route.settingsMoodStates)
                     }
                     KnockListRow(
                         title: "提示词编辑器",

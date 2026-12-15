@@ -352,6 +352,13 @@ struct BackupSettingsView: View {
                                 color: KnockTokens.textSecondary,
                                 lineSpacing: 2
                             )
+
+                            KnockText(
+                                "提示：备份里不含 API Key（密钥存在本机钥匙串、不随备份走）。换入后如果聊天/测试连接提示未配置，请到「设置 → 服务商」重新填一次 Key。",
+                                role: .caption,
+                                color: KnockTokens.textTertiary,
+                                lineSpacing: 2
+                            )
                         }
                     } else if bridge.hasPendingRestore {
                         resultBlock(title: "待恢复（重启后生效）", kind: .info, lines: [
@@ -387,6 +394,12 @@ struct BackupSettingsView: View {
                             "备份已准备好。重启 App 后会自动换入并核对数据条数。",
                             role: .caption,
                             color: KnockTokens.textSecondary,
+                            lineSpacing: 2
+                        )
+                        KnockText(
+                            "备份不含 API Key：换入后若测试连接提示未配置，请到「设置 → 服务商」重新填一次 Key。",
+                            role: .caption,
+                            color: KnockTokens.textTertiary,
                             lineSpacing: 2
                         )
                     } else {

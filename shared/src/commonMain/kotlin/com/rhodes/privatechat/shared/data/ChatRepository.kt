@@ -4,6 +4,7 @@ import kotlinx.datetime.Clock
 import com.rhodes.privatechat.shared.db.DatabaseWrapper
 import com.rhodes.privatechat.shared.db.DatabaseDispatcher
 import com.rhodes.privatechat.shared.db.RhodesDatabase
+import com.rhodes.privatechat.shared.domain.persona.TraitNote
 import com.rhodes.privatechat.shared.model.*
 import com.rhodes.privatechat.shared.settings.SettingsRepository
 import com.rhodes.privatechat.shared.model.ReplyTurn
@@ -661,6 +662,9 @@ class ChatRepository(private val wrapper: DatabaseWrapper, settings: SettingsRep
     suspend fun isMemorySourceFinished(id: Long) = memoryV2.isMemorySourceFinished(id)
     suspend fun renewMemorySourceLease(id: Long, token: String, now: Long) = memoryV2.renewSourceLease(id, token, now)
     suspend fun saveMemoryBatch(batch: MemoryBatch) = memoryV2.saveBatch(batch)
+    // 0.7.0 · 性格观察 / 关系事件（只采不注入）
+    suspend fun upsertTraitNotes(operatorId: String, sessionId: String, notes: List<TraitNote>, now: Long) = memoryV2.upsertTraitNotes(operatorId, sessionId, notes, now)
+    suspend fun getTraitNotes(operatorId: String) = memoryV2.getTraitNotes(operatorId)
     suspend fun getMemoryItemsByLevel(ownerType: String, ownerId: String, level: MemoryLevel) = memoryV2.getMemoryItemsByLevel(ownerType, ownerId, level)
     suspend fun getActiveMemoryItemsByLevel(ownerType: String, ownerId: String, level: MemoryLevel, now: Long) = memoryV2.getActiveMemoryItemsByLevel(ownerType, ownerId, level, now)
     suspend fun getMemoryItemsByOwner(ownerType: String, ownerId: String) = memoryV2.getMemoryItemsByOwner(ownerType, ownerId)

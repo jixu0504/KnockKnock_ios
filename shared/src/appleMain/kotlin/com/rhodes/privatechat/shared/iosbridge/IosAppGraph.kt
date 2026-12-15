@@ -65,6 +65,8 @@ class IosAppGraph internal constructor() {
         PlfRuntime(PlfSqlStore(dbWrapper.database), SettingsRepositoryPlfSource(settingsRepo))
     }
     private val plfBridge: PlfBridge by lazy { PlfBridge(dbWrapper.database, settingsRepo) }
+    /** 0.7.0 情绪状态查看（只读、纯文字，不含数值/倒计时）。 */
+    private val moodBridge: MoodBridge by lazy { MoodBridge(dbWrapper.database, moodRuntime) }
 
     init {
         // 文件级恢复（冷启动换入备份）后，向量索引可能来自旧嵌入签名或与恢复的记忆不匹配：
@@ -139,6 +141,8 @@ class IosAppGraph internal constructor() {
     private val dataBackupBridge = DataBackupBridge(chatRepo, settingsRepo, workScope, mainScope)
     // T58：Markdown 聊天记录导入（解析预览 + 目标角色导入 + 自检）。
     private val markdownImportBridge = MarkdownChatImportBridge(chatRepo, settingsRepo, workScope, mainScope, dbPath)
+    /** 0.7.0 情绪状态运行时（懒构建，与 plfRuntime 同风格）。 */
+    private val moodRuntime: MoodRuntime by lazy { MoodRuntime(dbWrapper, enabled = { settingsRepo.moodSystemEnabled }) }
     private val chatEngineBridge = ChatEngineBridge(
         chatRepo = chatRepo,
         dbWrapper = dbWrapper,
@@ -147,6 +151,7 @@ class IosAppGraph internal constructor() {
         mainScope = mainScope,
         sessionProvider = sessionBridge,
         plf = plfRuntime,
+        mood = moodRuntime,
     )
     private val groupChatBridge = GroupChatBridge(
         chatRepo = chatRepo,
@@ -400,6 +405,9 @@ class IosAppGraph internal constructor() {
 
     /** 0.6.x PLF 个人语言指纹（设置页：概览/样本/特征/证据/负面偏好/配置）；同步，Swift 后台队列调用。 */
     fun plf(): PlfBridge = plfBridge
+
+    /** 0.7.0 情绪状态查看（设置页「查看当前状态」）。 */
+    fun mood(): MoodBridge = moodBridge
 
     /** 0.4.0 角色照片生成：状态 / 生成 / 取消 / 重试 / 事件流（私聊线上；群聊不接）。 */
     fun photo(): PhotoBridge = photoBridge

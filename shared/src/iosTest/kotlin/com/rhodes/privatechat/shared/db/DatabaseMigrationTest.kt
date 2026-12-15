@@ -70,8 +70,8 @@ class DatabaseMigrationTest {
         var dbSizeBytes = "?"
         try {
             // SQLDelight 版本口径：34 个迁移文件 + 1 = 当前版本 35
-            assertEquals(35L, RhodesDatabase.Schema.version, "Schema.version 应为 35（34 迁移 + 1）")
-            assertEquals(35L, userVersion(driver), "fresh 冷开后 user_version 应为 35")
+            assertEquals(37L, RhodesDatabase.Schema.version, "Schema.version 应为 37（36 迁移 + 1；0.7.0 加迁移 35、36）")
+            assertEquals(37L, userVersion(driver), "fresh 冷开后 user_version 应为 37")
 
             // fresh 冷开 = 48 张当前表（迁移不在 create 路径执行；48 = 原 41 + 同步 3 + PLF 4）
             val tables = tableNames(driver)
@@ -121,7 +121,7 @@ class DatabaseMigrationTest {
         val driver2 = DatabaseDriverFactory().createDriver(dbPath)
         val upgradeMs = upgradeStart.elapsedNow().inWholeMilliseconds
         try {
-            assertEquals(35L, userVersion(driver2), "升级后 user_version 应为 35")
+            assertEquals(37L, userVersion(driver2), "升级后 user_version 应为 37")
             assertTrue("memory_terms" in tableNames(driver2), "迁移 24 应创建词法索引表")
             assertTrue("memory_relations" in tableNames(driver2), "迁移 25 应创建事实关系表")
             val vectorCols = mutableSetOf<String>()
@@ -182,7 +182,7 @@ class DatabaseMigrationTest {
 
         val driver2 = DatabaseDriverFactory().createDriver(dbPath)
         try {
-            assertEquals(35L, userVersion(driver2), "0.2.0 升到 0.5.x 后 user_version 应为 35")
+            assertEquals(37L, userVersion(driver2), "0.2.0 升到 0.7.x 后 user_version 应为 37")
             val session = driver2.executeQuery(
                 null,
                 "SELECT operatorName, lastMessage FROM chat_sessions WHERE id='session_keep'",

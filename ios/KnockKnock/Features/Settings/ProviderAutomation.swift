@@ -33,8 +33,10 @@ enum ProviderAutomation {
             SelfTestLog.add("provider configure FAILED: missing provider-configure.json")
             return
         }
+        let providerId = (object["provider"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedProvider = (providerId?.isEmpty == false) ? providerId! : "custom"
         let save = bridge.saveProviderConfig(
-            providerId: "custom", model: model, customUrl: base, apiKey: key, temperature: 0.95
+            providerId: resolvedProvider, model: model, customUrl: base, apiKey: key, temperature: 0.95
         )
         let status = bridge.providerStatus()
         SelfTestLog.add("provider configure save='\(save)' mode=\(status.mode) keyConfigured=\(status.keyConfigured) summary=\(status.summary)")

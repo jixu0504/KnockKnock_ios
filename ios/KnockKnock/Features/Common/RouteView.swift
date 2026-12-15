@@ -81,6 +81,10 @@ struct RouteView: View {
             // PLF-C：个人语言指纹（总开关/场景开关 · 画像概览 · 样本 · 特征证据 · 负面偏好 · 高级参数）
             PlfSettingsView()
 
+        case .settingsMoodStates:
+            // 0.7.0：角色当前状态（只读，文字，无数值/倒计时）
+            MoodStatesView()
+
         case .settingsProviders:
             ProviderSettingsView()
 

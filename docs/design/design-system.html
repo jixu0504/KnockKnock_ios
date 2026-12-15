@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>敲敲 · 设计系统</title>
+<style>
+  :root{
+    /* ---- 取自 KnockTokens.swift（源码真值）---- */
+    --canvas:#000000;
+    --panel:#0A0A0A;
+    --panel-inset:#121212;
+    --row:#171717;
+    --row-pressed:#1F1F1F;
+    --icon-well:#222222;
+    --stroke:#2A2A2E;
+    --stroke-2:#3A3A3E;
+    --text:#FFFFFF;
+    --text-2:#9A9A9A;
+    --text-3:#6E6E73;
+    --electric:#F2FF00;
+    --electric-pressed:#D8E600;
+    --ring:#8CC4FF;
+    --on-electric:#0B0B0C;
+    --chat-blue:#1C55E2;
+    --danger:#BF2207;
+    --danger-bright:#FF3B30;
+    --incoming:#E6E7EB;
+    --timestamp:#8A8A8E;
+    --empty-well:#060606;
+    --empty-text:#5A5A5A;
+
+    --sp-xs:4px; --sp-s:8px; --sp-m:12px; --sp-l:16px; --sp-xl:20px; --sp-xxl:28px;
+    --r-panel:20px; --r-small:14px; --r-bubble:18px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{-webkit-font-smoothing:antialiased}
+  body{
+    background:var(--canvas);
+    color:var(--text);
+    font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+    line-height:1.6;
+    padding:0 0 120px;
+    overflow-x:hidden;
+  }
+  /* 品牌斜切迷彩：极低对比，只作氛围 */
+  body::before{
+    content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
+    background:
+      repeating-linear-gradient(115deg, #0D0D0D 0 120px, transparent 120px 260px),
+      repeating-linear-gradient(65deg, #111111 0 90px, transparent 90px 300px);
+    opacity:.55;
+  }
+  body > *{position:relative;z-index:1}
+
+  .wrap{max-width:1080px;margin:0 auto;padding:0 28px}
+
+  /* ---------- 页头 ---------- */
+  header{padding:56px 0 36px;border-bottom:1px solid var(--stroke)}
+  .brandline{display:flex;align-items:center;gap:12px;margin-bottom:22px}
+  .logo{
+    width:40px;height:40px;border-radius:11px;background:var(--electric);
+    display:grid;place-items:center;color:var(--on-electric);font-weight:800;font-size:19px;
+    letter-spacing:-1px;
+  }
+  .brandline b{font-size:22px;font-weight:600;letter-spacing:.5px}
+  h1{font-size:34px;font-weight:600;letter-spacing:-.5px;line-height:1.2}
+  .sub{color:var(--text-2);font-size:15px;margin-top:10px;max-width:720px}
+  .meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:22px}
+  .tag{
+    font-size:12px;font-weight:600;padding:6px 12px;border-radius:999px;
+    border:1.5px solid var(--stroke-2);color:var(--text-2);
+  }
+  .tag.hot{background:var(--electric);color:var(--on-electric);border-color:var(--ring)}
+
+  /* ---------- 章节 ---------- */
+  section{padding:48px 0 8px}
+  .sec-h{display:flex;align-items:baseline;gap:14px;margin-bottom:8px}
+  .sec-n{font-size:13px;font-weight:600;color:var(--electric);letter-spacing:1px}
+  h2{font-size:20px;font-weight:600;letter-spacing:.2px}
+  .sec-desc{color:var(--text-2);font-size:13.5px;margin-bottom:26px;max-width:760px}
+
+  /* ---------- 色板 ---------- */
+  .swatches{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:12px}
+  .sw{
+    background:var(--panel);border:1.5px solid var(--stroke);border-radius:var(--r-small);
+    padding:10px;cursor:pointer;transition:border-color .16s ease,transform .16s ease;
+  }
+  .sw:hover{border-color:var(--ring);transform:translateY(-2px)}
+  .chip{height:56px;border-radius:9px;border:1px solid rgba(255,255,255,.07);margin-bottom:10px}
+  .sw b{display:block;font-size:13.5px;font-weight:600;letter-spacing:.2px}
+  .sw code{display:block;font-size:11px;color:var(--text-3);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;margin-top:3px}
+  .sw small{display:block;font-size:11px;color:var(--text-2);margin-top:7px;line-height:1.45}
+
+  /* ---------- 面积纪律 ---------- */
+  .ratio{display:flex;height:56px;border-radius:10px;overflow:hidden;border:1.5px solid var(--stroke);margin-bottom:14px}
+  .ratio div{display:grid;place-items:center;font-size:11px;font-weight:700;color:#fff}
+  .legend{display:flex;gap:22px;flex-wrap:wrap;font-size:12.5px;color:var(--text-2)}
+  .legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:7px;vertical-align:middle}
+
+  /* ---------- 字阶 ---------- */
+  .type-row{
+    display:flex;align-items:baseline;gap:20px;padding:15px 0;
+    border-bottom:1px solid var(--stroke);
+  }
+  .type-row:last-child{border-bottom:none}
+  .type-meta{flex:0 0 190px;font-size:11px;color:var(--text-3);font-family:ui-monospace,Menlo,monospace;line-height:1.7}
+  .type-meta b{color:var(--text-2);font-weight:600}
+
+  /* ---------- 通用卡片 ---------- */
+  .grid{display:grid;gap:14px}
+  .g2{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+  .spec{
+    background:var(--panel);border:1.5px solid var(--stroke);border-radius:var(--r-panel);
+    padding:22px;
+  }
+  .spec h3{font-size:13px;font-weight:600;color:var(--text-2);letter-spacing:.4px;margin-bottom:18px;
+    text-transform:uppercase}
+
+  /* ---------- 组件还原 ---------- */
+  .btn{display:inline-flex;align-items:center;justify-content:center;height:46px;padding:0 24px;
+    border-radius:999px;font-size:15px;font-weight:600;border:none;cursor:pointer;
+    font-family:inherit;transition:transform .12s ease,background .12s ease}
+  .btn:active{transform:scale(.985)}
+  .btn-primary{background:var(--electric);color:var(--on-electric)}
+  .btn-primary:active{background:var(--electric-pressed)}
+  .btn-secondary{background:var(--panel);color:var(--text);border:1.5px solid var(--stroke-2)}
+  .btn-secondary:active{background:var(--row-pressed)}
+  .btn-danger{background:var(--danger);color:#fff}
+
+  .segbar{
+    display:flex;gap:4px;padding:4px;border-radius:999px;background:var(--panel);
+    border:1.5px solid var(--stroke);
+  }
+  .segbar button{
+    flex:1;height:36px;border-radius:999px;background:none;border:none;cursor:pointer;
+    color:var(--text);font-family:inherit;font-size:13px;font-weight:600;letter-spacing:.3px;
+    transition:background .16s ease,color .16s ease;
+  }
+  .segbar button.on{
+    background:var(--electric);color:var(--on-electric);outline:1.5px solid var(--ring);
+  }
+
+  .search{
+    display:flex;align-items:center;gap:12px;height:48px;padding:0 16px;border-radius:999px;
+    background:#1C1C1C;border:1.5px solid #303030;
+  }
+  .search span{flex:1;color:var(--text-2);font-size:15px;font-weight:600}
+  .search em{width:1px;height:18px;background:var(--stroke-2)}
+  .search i{font-style:normal;font-size:15px;color:var(--text)}
+
+  .row{
+    display:flex;align-items:center;gap:12px;padding:8px 16px 8px 12px;min-height:68px;
+    border-radius:999px;background:var(--row);border:1.5px solid var(--stroke-2);margin-bottom:10px;
+  }
+  .row .well{
+    flex:0 0 44px;height:44px;border-radius:50%;background:var(--icon-well);
+    display:grid;place-items:center;font-size:13px;font-weight:600;color:var(--text);
+  }
+  .row .txt{flex:1;min-width:0}
+  .row .txt b{display:block;font-size:15px;font-weight:600;letter-spacing:.2px}
+  .row .txt small{display:block;font-size:13px;color:var(--text-2);white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .row .chev{color:var(--text-3);font-size:13px;font-weight:700}
+  .row.sel{background:var(--electric);border-color:var(--ring)}
+  .row.sel .txt b,.row.sel .txt small,.row.sel .well{color:var(--on-electric)}
+  .row.sel .well{background:rgba(11,11,12,.12)}
+  .row.sel .chev{color:var(--on-electric)}
+
+  .gtitle{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+  .gtitle b{font-size:14px;font-weight:600;letter-spacing:.4px}
+  .gtitle .cnt{font-size:11px;font-weight:600;padding:2px 7px;border-radius:999px;
+    background:var(--icon-well);color:var(--text-2)}
+  .gtitle .act{margin-left:auto;font-size:14px;font-weight:600;color:var(--electric);
+    text-decoration:none}
+
+  .chips{display:flex;gap:8px;flex-wrap:wrap}
+  .chipu{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:999px;
+    background:var(--row);border:1.5px solid var(--stroke-2);font-size:13px;font-weight:600}
+  .chipu.on{background:var(--electric);color:var(--on-electric);border-color:var(--ring)}
+
+  .badges{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .bdg{font-size:11px;font-weight:600;height:18px;min-width:18px;padding:0 7px;border-radius:999px;
+    display:inline-grid;place-items:center}
+  .bdg.n{background:var(--icon-well);color:var(--text-2)}
+  .bdg.a{background:var(--electric);color:var(--on-electric)}
+  .bdg.c{background:var(--chat-blue);color:#fff}
+  .bdg.d{background:var(--danger);color:#fff}
+
+  .empty{
+    border-radius:var(--r-panel);background:var(--panel);border:1.5px solid var(--stroke);
+    padding:16px;text-align:center;
+  }
+  .empty .nd{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;
+    color:var(--text-2);padding-bottom:8px;border-bottom:1px solid var(--stroke);margin-bottom:18px}
+  .empty .pill{display:inline-block;padding:0 16px;height:30px;line-height:30px;border-radius:999px;
+    background:var(--empty-well);color:var(--empty-text);font-size:15px;font-weight:500;
+    letter-spacing:8px;text-indent:8px;margin-top:12px}
+
+  .bubbles{display:flex;flex-direction:column;gap:10px}
+  .bub{max-width:78%;padding:8px 10px;font-size:18px;font-weight:500;line-height:1.55;
+    border-radius:var(--r-bubble)}
+  .bub.in{align-self:flex-start;background:var(--incoming);color:#0B0B0C}
+  .bub.out{align-self:flex-end;background:var(--chat-blue);color:#fff}
+  .narra{display:flex;gap:8px;font-size:13px;font-style:italic;color:var(--text-2);padding:4px 0}
+  .narra::before{content:"";flex:0 0 2px;background:var(--electric)}
+
+  .dialog{
+    max-width:340px;background:var(--panel);border:1.5px solid var(--stroke);
+    border-radius:var(--r-panel);padding:20px;
+  }
+  .dialog h4{font-size:20px;font-weight:600;margin-bottom:16px}
+  .dialog p{font-size:13px;color:var(--text-2);line-height:1.65;margin-bottom:20px}
+  .dialog .acts{display:flex;gap:12px}
+  .dialog .acts .btn{flex:1;height:46px;padding:0}
+
+  .menu{
+    width:272px;background:var(--panel);border:1px solid var(--stroke);
+    border-radius:var(--r-panel);padding:6px 0;
+  }
+  .menu .mi{display:flex;align-items:center;gap:12px;height:44px;padding:0 16px;font-size:15px;
+    font-weight:600;cursor:pointer;transition:background .12s}
+  .menu .mi:hover{background:var(--row-pressed)}
+  .menu .mi i{font-style:normal;width:20px;text-align:center;font-size:15px;color:var(--text-2)}
+  .menu .sep{height:1px;background:var(--stroke);margin:0 16px}
+  .menu .mi.dest{color:var(--danger-bright)}
+
+  .tabbar{
+    display:flex;gap:4px;padding:4px;border-radius:999px;background:var(--panel);
+    border:1.5px solid var(--stroke);max-width:320px;
+  }
+  .tabbar div{flex:1;height:40px;display:grid;place-items:center;border-radius:999px;
+    color:var(--text);cursor:pointer;transition:background .16s,color .16s}
+  .tabbar div.on{background:var(--electric);color:var(--on-electric);outline:1.5px solid var(--ring)}
+  .tabbar svg{width:19px;height:19px;stroke:currentColor;fill:none;
+    stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+
+  .exitkey{
+    width:46px;height:30px;border-radius:999px;background:#C02207;
+    border:1.2px solid #7A1404;display:grid;place-items:center;position:relative;
+    box-shadow:0 1.5px 2px rgba(0,0,0,.35);cursor:pointer;
+  }
+  .exitkey::before,.exitkey::after{
+    content:"";position:absolute;width:20px;height:4px;border-radius:2px;background:#0B0B0C;
+  }
+  .exitkey::before{transform:rotate(45deg)}
+  .exitkey::after{transform:rotate(-45deg)}
+
+  .ruler{display:flex;align-items:flex-end;gap:10px;margin-bottom:18px}
+  .ruler div{background:var(--electric);border-radius:2px;width:12px}
+  .ruler span{font-size:11px;color:var(--text-3);font-family:ui-monospace,Menlo,monospace}
+  .radii{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+  .radii div{width:64px;height:64px;background:var(--row);border:1.5px solid var(--stroke-2);
+    display:grid;place-items:center;font-size:11px;color:var(--text-2)}
+
+  /* ---------- 表格 ---------- */
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  th{text-align:left;font-size:11px;letter-spacing:.6px;color:var(--text-3);font-weight:600;
+    padding:0 12px 10px 0;border-bottom:1px solid var(--stroke);text-transform:uppercase}
+  td{padding:11px 12px 11px 0;border-bottom:1px solid rgba(42,42,46,.6);vertical-align:top}
+  td:first-child{font-weight:600;white-space:nowrap}
+  td code{font-family:ui-monospace,Menlo,monospace;font-size:11.5px;color:var(--text-2)}
+
+  /* ---------- 清单 ---------- */
+  .check{list-style:none;display:grid;gap:9px}
+  .check li{position:relative;padding-left:25px;font-size:13.5px;color:var(--text);line-height:1.5}
+  .check li::before{content:"";position:absolute;left:0;top:3px;width:15px;height:15px;border-radius:4px;
+    border:1.5px solid var(--stroke-2)}
+  .check code{white-space:nowrap}
+  .check li.bad::before{border-color:var(--danger-bright);background:rgba(255,59,48,.18)}
+  .sev{display:inline-block;white-space:nowrap;
+    font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:5px;margin-right:7px;
+    letter-spacing:.4px;vertical-align:1px}
+  .p0{background:var(--danger);color:#fff}
+  .p1{background:#8A5A00;color:#FFD98A}
+  .p2{background:var(--icon-well);color:var(--text-2)}
+
+  footer{margin-top:64px;padding-top:24px;border-top:1px solid var(--stroke);
+    display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;
+    font-size:12px;color:var(--text-3)}
+
+  .toast{
+    position:fixed;left:50%;bottom:34px;transform:translate(-50%,20px);opacity:0;
+    background:var(--electric);color:var(--on-electric);font-size:13px;font-weight:600;
+    padding:10px 20px;border-radius:999px;transition:.2s;pointer-events:none;z-index:99;
+  }
+  .toast.show{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+
+<header>
+  <div class="brandline"><div class="logo">敲</div><b>敲敲 / KnockKnock</b></div>
+  <h1>设计系统</h1>
+  <p class="sub">一台《绝区零》世界里的私人通讯终端。实色机身、迷彩蚀刻、胶囊按键——没有一个元素浮在玻璃上。</p>
+  <div class="meta">
+    <span class="tag hot">v0.6.0 · build 22</span>
+    <span class="tag">源码为准 · 2026-12-12</span>
+    <span class="tag">13 组件</span>
+    <span class="tag">13 字阶</span>
+    <span class="tag">28 token</span>
+  </div>
+</header>
+
+<!-- 01 色彩 -->
+<section>
+  <div class="sec-h"><span class="sec-n">01</span><h2>色彩 token</h2></div>
+  <p class="sec-desc">点击任意色块复制色值。全部经 <code>Color.rhodesHex(light:dark:)</code> 双主题出口；页面层禁止裸色值。</p>
+  <div class="swatches" id="sw"></div>
+</section>
+
+<!-- 02 面积纪律 -->
+<section>
+  <div class="sec-h"><span class="sec-n">02</span><h2>面积纪律</h2></div>
+  <p class="sec-desc">这是整个系统最容易被破坏的一节。黑承重、白读数、黄指示可点、蓝指示说话、红只用于破坏。</p>
+  <div class="ratio">
+    <div style="flex:85;background:#1a1a1a;color:#9A9A9A">黑 / 暖白 85%</div>
+    <div style="flex:10;background:#3a3a3a;color:#ddd;font-size:10px">白 10%</div>
+    <div style="flex:5;background:var(--electric);color:var(--on-electric);font-size:9px">黄 5%</div>
+  </div>
+  <div class="legend">
+    <span><i style="background:var(--electric)"></i>黄 ≤5% · 一屏最多一个黄主按钮</span>
+    <span><i style="background:var(--chat-blue)"></i>蓝 ≤3% · 只在消息域</span>
+    <span><i style="background:var(--danger)"></i>红 &lt;1% · 只在危险动作</span>
+    <span><i style="background:#555"></i>灰 ≈5% · 次文字与描边</span>
+  </div>
+</section>
+
+<!-- 03 字阶 -->
+<section>
+  <div class="sec-h"><span class="sec-n">03</span><h2>字体与字阶</h2></div>
+  <p class="sec-desc">正文全部使用随包「印品鸿蒙体」，加粗靠 weight trait 0.35 微调（≈0.5px）。只用真实存在的字面，禁止请求 heavy/black。</p>
+  <div id="type"></div>
+</section>
+
+<!-- 04 空间 -->
+<section>
+  <div class="sec-h"><span class="sec-n">04</span><h2>间距与形态</h2></div>
+  <p class="sec-desc">8pt 基准刻度。圆角只有四档：面板 20 / 内嵌 14 / 气泡 18 / 胶囊（半高）。描边恒为 1.5pt。</p>
+  <div class="grid g2">
+    <div class="spec">
+      <h3>间距刻度</h3>
+      <div class="ruler">
+        <div style="height:2px"></div><span>2</span>
+        <div style="height:4px"></div><span>4</span>
+        <div style="height:8px"></div><span>8</span>
+        <div style="height:12px"></div><span>12</span>
+        <div style="height:16px"></div><span>16</span>
+        <div style="height:20px"></div><span>20</span>
+        <div style="height:28px"></div><span>28</span>
+      </div>
+      <p style="font-size:12.5px;color:var(--text-2);line-height:1.7">
+        页面边距 16 · 面板内边距 16 · 行内边距 12/16 · 行间距 8
+      </p>
+    </div>
+    <div class="spec">
+      <h3>圆角</h3>
+      <div class="radii">
+        <div style="border-radius:20px">20</div>
+        <div style="border-radius:14px">14</div>
+        <div style="border-radius:18px">18</div>
+        <div style="border-radius:999px">胶囊</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 05 组件 -->
+<section>
+  <div class="sec-h"><span class="sec-n">05</span><h2>组件还原</h2></div>
+  <p class="sec-desc">以下为真实渲染的当前形态，与 <code>DesignSystem/</code> 一一对应。</p>
+
+  <div class="grid g2" style="margin-bottom:14px">
+    <div class="spec">
+      <h3>按钮 · 三档层级</h3>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">
+        <button class="btn btn-primary">新建群聊</button>
+        <button class="btn btn-secondary">取消</button>
+      </div>
+      <button class="btn btn-danger">删除</button>
+      <p style="font-size:12px;color:var(--text-3);margin-top:16px">高 46 · 按下实色变化 + scale .985 · 黄底恒为黑字</p>
+    </div>
+
+    <div class="spec">
+      <h3>分段栏 · 选中即黄胶囊</h3>
+      <div class="segbar" id="seg" style="margin-bottom:14px">
+        <button class="on">私聊</button><button>群聊</button><button>临时群聊</button>
+      </div>
+      <div class="search"><span>搜索联系人 / 阵营 / 关系</span><em></em><i>⌕</i></div>
+      <p style="font-size:12px;color:var(--text-3);margin-top:16px">一级 44pt / 二级 36pt · 黄胶囊内缩 4pt + 浅蓝 1.5pt 外圈</p>
+    </div>
+  </div>
+
+  <div class="grid g2" style="margin-bottom:14px">
+    <div class="spec">
+      <h3>胶囊行 · 信息分层</h3>
+      <div class="gtitle"><b>群聊</b><span class="cnt">22</span><a class="act" href="#">新建群聊</a></div>
+      <div class="row">
+        <div class="well">法</div>
+        <div class="txt"><b>法厄同</b><small>名字呢？先报名字——现在还记得。</small></div>
+        <div class="chev">›</div>
+      </div>
+      <div class="row sel">
+        <div class="well">11</div>
+        <div class="txt"><b>偶遇 ·「11号」</b><small>先报代号。代号是命令的起点。</small></div>
+        <div class="chev">›</div>
+      </div>
+      <p style="font-size:12px;color:var(--text-3)">主标题 15/600 · 副标题 13/400 次文字 · 元信息右置，不混入副标题</p>
+    </div>
+
+    <div class="spec">
+      <h3>Chip · Badge</h3>
+      <div class="chips" style="margin-bottom:20px">
+        <span class="chipu on">开</span><span class="chipu">关</span><span class="chipu">全部 ⌄</span>
+      </div>
+      <div class="badges">
+        <span class="bdg n">12</span>
+        <span class="bdg a">新</span>
+        <span class="bdg c">3</span>
+        <span class="bdg d">!</span>
+      </div>
+      <p style="font-size:12px;color:var(--text-3);margin-top:20px">未读一律用蓝（chat）；红只表示错误/危险，不表示数量</p>
+    </div>
+  </div>
+
+  <div class="grid g2" style="margin-bottom:14px">
+    <div class="spec">
+      <h3>聊天气泡 · 双强调色分工</h3>
+      <div class="bubbles">
+        <div class="bub in">（轻笑）绳匠，你敲键盘的手……抖不抖？</div>
+        <div class="bub out">电影散场后，两个人谁都没先开口。</div>
+        <div class="narra">凌晨零点五十六分，街角便利店的自动门偶尔"叮咚"一声滑开。</div>
+      </div>
+      <p style="font-size:12px;color:var(--text-3);margin-top:14px">接收白 / 发送蓝 / 旁白左侧 2pt 黄竖条 · 18pt medium 行距 4 · 无描边无阴影</p>
+    </div>
+
+    <div class="spec">
+      <h3>空态</h3>
+      <div class="empty">
+        <div class="nd"><span>⠀</span>NoData</div>
+        <div style="font-size:17px;font-weight:600">还没有代理人</div>
+        <div style="font-size:13px;color:var(--text-2);margin-top:6px">添加第一个联系人开始对话</div>
+        <div class="pill">EMPTY</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid g2" style="margin-bottom:14px">
+    <div class="spec">
+      <h3>确认弹窗 · 危险二次确认</h3>
+      <div class="dialog">
+        <h4>删除这条消息？</h4>
+        <p>仅从本机记录中删除，不会撤回或通知对方。此操作不可恢复。</p>
+        <div class="acts">
+          <button class="btn btn-secondary">取消</button>
+          <button class="btn btn-danger">删除</button>
+        </div>
+      </div>
+      <p style="font-size:12px;color:var(--text-3);margin-top:14px">最大宽 360 · 禁用系统 alert（会带玻璃）</p>
+    </div>
+
+    <div class="spec">
+      <h3>长按菜单 · 44pt 行</h3>
+      <div class="menu">
+        <div class="mi"><i><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V5.5A2.5 2.5 0 0 0 13.5 3H5.5A2.5 2.5 0 0 0 3 5.5v8A2.5 2.5 0 0 0 5.5 16H8"/></svg></i>复制</div>
+        <div class="mi"><i><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg></i>重新生成</div>
+        <div class="mi"><i><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h11a4 4 0 0 1 0 8H9"/><path d="M8 5 4 9l4 4"/></svg></i>引用</div>
+        <div class="sep"></div>
+        <div class="mi dest"><i><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13M10 11v5M14 11v5"/></svg></i>删除（本地）</div>
+      </div>
+      <p style="font-size:12px;color:var(--text-3);margin-top:14px">长按 0.35s · 拖动 &gt;22pt 取消 · spring .26 入场 · 轻触觉</p>
+    </div>
+  </div>
+
+  <div class="grid g2">
+    <div class="spec">
+      <h3>TabBar · 纯图标</h3>
+      <div class="tabbar" id="tab">
+        <div><svg viewBox="0 0 24 24"><path d="M20 15a2 2 0 0 1-2 2h-9l-4 3v-3H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/></svg></div>
+        <div class="on"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17.5" cy="9" r="2.3"/><path d="M16 14.2c2.9.2 5 2.6 5 5.8"/></svg></div>
+        <div><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg></div>
+        <div><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2M6 6l1.4 1.4M16.6 16.6L18 18M18 6l-1.4 1.4M7.4 16.6L6 18"/></svg></div>
+      </div>
+      <p style="font-size:12px;color:var(--text-3);margin-top:14px">聊天 / 联系人 / 功能 / 设置 · 文案仅作无障碍标签 · 只挂 Tab 根页</p>
+    </div>
+    <div class="spec">
+      <h3>红色 X 结束键</h3>
+      <div style="display:flex;align-items:center;gap:16px">
+        <div class="exitkey"></div>
+        <span style="font-size:12px;color:var(--text-2);max-width:190px;line-height:1.6">
+          46×30 胶囊 · #C02207 + 内圈 #7A1404 · 黑色圆头粗 X · 无发光无渐变
+        </span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 06 动效 -->
+<section>
+  <div class="sec-h"><span class="sec-n">06</span><h2>动效</h2></div>
+  <p class="sec-desc">克制、短、只做因果。reduceMotion 时取消一切位移与闪烁。</p>
+  <table>
+    <tr><th>场景</th><th>曲线</th><th>说明</th></tr>
+    <tr><td>按钮按压</td><td><code>easeOut .12</code></td><td>scale .985 + 实色变化</td></tr>
+    <tr><td>分段栏切换</td><td><code>easeOut .16</code></td><td>黄胶囊位移</td></tr>
+    <tr><td>菜单 / 弹窗</td><td><code>spring .26 / .88</code></td><td>scale .96→1 + 淡入</td></tr>
+    <tr><td>覆盖层</td><td><code>easeOut .18</code></td><td>默认过渡值</td></tr>
+    <tr><td>长按阈值</td><td><code>0.35s</code></td><td>位移 &gt;22pt 取消</td></tr>
+  </table>
+</section>
+
+<!-- 07 审查 -->
+<section>
+  <div class="sec-h"><span class="sec-n">07</span><h2>交付门禁与偏差台账</h2></div>
+  <p class="sec-desc">左侧为每条改动的必过项；右侧为本次从源码实测出的现存偏差。</p>
+  <div class="grid g2">
+    <div class="spec">
+      <h3>审查清单</h3>
+      <ul class="check">
+        <li>无裸色值 / 无 <code>.system(size:)</code> 输出正文</li>
+        <li>无玻璃、材质、渐变、半透明白</li>
+        <li>黄只在选中 / CTA / 品牌 / 光标；一屏 ≤1 黄主按钮</li>
+        <li>蓝只在聊天语义域</li>
+        <li>红只用于危险，且已二次确认</li>
+        <li>行信息按「标题 / 预览 / 元信息」分层</li>
+        <li>命中区 ≥44pt，行高 <code>minHeight</code></li>
+        <li>深浅双主题各截一张</li>
+        <li>Dynamic Type 最大档不裁切</li>
+        <li>术语无「干员」</li>
+      </ul>
+    </div>
+    <div class="spec">
+      <h3>现存偏差</h3>
+      <ul class="check">
+        <li class="bad"><span class="sev p0">P0</span>Fairy 圆钮使用线性渐变 + 裸色值</li>
+        <li class="bad"><span class="sev p0">P0</span>聊天蓝越界：语言指纹趋势 / 角色进度环 / 日记</li>
+        <li class="bad"><span class="sev p0">P0</span>未读角标同语义两色（蓝 / 红）</li>
+        <li class="bad"><span class="sev p1">P1</span>160 处 <code>.system(size:)</code> 混入 SF 字形</li>
+        <li class="bad"><span class="sev p1">P1</span>README 蓝值 <code>#3364E7</code> ≠ 代码 <code>#1C55E2</code></li>
+        <li class="bad"><span class="sev p1">P1</span>「干员」残留 65 处</li>
+        <li class="bad"><span class="sev p2">P2</span>副标题挤入日期/成员数/模式，截断</li>
+        <li class="bad"><span class="sev p2">P2</span>悬浮 TabBar 无遮罩，内容从缝隙露出</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <span>敲敲 / KnockKnock · Design Standard</span>
+  <span>标准正文：<code>rhodeslink_ios/DESIGN.md</code> · 数值以 <code>DesignSystem/</code> 源码为准</span>
+</footer>
+
+</div>
+
+<div class="toast" id="toast">已复制</div>
+
+<script>
+/* 色板：与 KnockTokens.swift 完全一致 */
+const TOKENS = [
+  ['电光黄','#F2FF00','#F2FF00','选中 / 主 CTA / 品牌 / 光标'],
+  ['黄按压','#D8E600','#D8E600','黄色按下'],
+  ['选中外圈','#8CC4FF','#8CC4FF','黄底 1.5pt 高光外圈'],
+  ['黄上文字','#0B0B0C','#0B0B0C','黄底必用黑字'],
+  ['聊天蓝','#1C55E2','#1C55E2','发送气泡 / 未读 / 进度'],
+  ['蓝按压','#2F5FE0','#2F5FE0','发送按钮按下'],
+  ['危险底','#BF2207','#BF2207','删除 / 关闭'],
+  ['危险亮','#FF3B30','#FF3B30','危险图标文字'],
+  ['页面底','#000000','#F4F4F2','canvas + 迷彩'],
+  ['面板','#0A0A0A','#FFFFFF','面板 / 弹窗 / TabBar'],
+  ['面板内嵌','#121212','#FBFBF9','分组底 / 弹窗内容'],
+  ['行底','#171717','#F7F7F5','胶囊行 / 输入框'],
+  ['行按压','#1F1F1F','#EFEFEC','按压态实色'],
+  ['图标底','#222222','#FFFFFF','44pt 圆形图标井'],
+  ['主描边','#2A2A2E','#E2E2DD','面板 / 分段栏 1.5pt'],
+  ['次描边','#3A3A3E','#DDDDD8','行 / 虚线 1.5pt'],
+  ['主文字','#FFFFFF','#0B0B0C','标题 / 正文'],
+  ['次文字','#9A9A9A','#6E6E73','副标题 / 说明'],
+  ['三级文字','#6E6E73','#9A9A97','极淡说明'],
+  ['接收气泡','#E6E7EB','#FFFFFF','角色侧气泡'],
+  ['时间','#8A8A8E','#8A8A8E','时间分隔 / 系统消息'],
+  ['搜索底','#1C1C1C','#FFFFFF','搜索条'],
+  ['搜索描边','#303030','#E2E2DD','搜索条描边'],
+  ['空态底','#060606','#EFEFEC','EMPTY pill'],
+  ['空态字','#5A5A5A','#9A9A97','EMPTY pill 字'],
+  ['品牌金','#F8D328','#F8D328','仅 logo 图形'],
+];
+const swEl = document.getElementById('sw');
+TOKENS.forEach(([name, dark, light, use]) => {
+  const el = document.createElement('div');
+  el.className = 'sw';
+  const hexLabel = dark === light ? dark : `${dark} / ${light}`;
+  el.innerHTML = `<div class="chip" style="background:${dark === '#FFFFFF' ? '#fff' : dark}"></div>
+    <b>${name}</b><code>${hexLabel}</code><small>${use}</small>`;
+  el.onclick = () => {
+    navigator.clipboard?.writeText(dark);
+    const t = document.getElementById('toast');
+    t.textContent = `${name} ${dark} 已复制`;
+    t.classList.add('show');
+    clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show'), 1400);
+  };
+  swEl.appendChild(el);
+});
+
+/* 字阶：真实尺寸渲染 */
+const TYPE = [
+  ['display','34','600','0','首屏大标题','敲敲'],
+  ['brand','22','600','0','品牌字','KnockKnock'],
+  ['pageTitle','20','600','0','页面标题','联系人'],
+  ['rowTitle','15','600','0','行标题 / 按钮','法厄同'],
+  ['body','17','400','0','正文','绳网里的通讯端，离线可用。'],
+  ['bubble','18','500','0','聊天气泡','你先开口，我就先说。'],
+  ['sectionTitle','14','600','0.4','分组标题','群聊'],
+  ['caption','13','400','0','副标题 / 时间','11/28 · 1 位成员'],
+  ['captionStrong','13','600','0','次级按钮 / 返回','返回'],
+  ['tabLabel','13','600','0.3','分段栏文字','临时群聊'],
+  ['badge','11','500','0.5','角标','3 未读'],
+  ['emptyPill','15','500','8','宽字距空态','EMPTY'],
+  ['mono','12','400','0','诊断等宽','#F2FF00  PASS'],
+];
+const typeEl = document.getElementById('type');
+TYPE.forEach(([role, size, weight, track, use, sample]) => {
+  const row = document.createElement('div');
+  row.className = 'type-row';
+  row.innerHTML = `<div class="type-meta"><b>${role}</b><br>${size}pt · ${weight} · ${track}pt</div>
+    <div style="font-size:${size}px;font-weight:${weight};letter-spacing:${track}px;line-height:1.35">${sample}</div>
+    <div class="type-meta" style="flex:0 0 auto;margin-left:auto;text-align:right">${use}</div>`;
+  typeEl.appendChild(row);
+});
+
+/* 分段栏交互 */
+document.querySelectorAll('#seg button').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('#seg button').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+  };
+});
+document.querySelectorAll('#tab div').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('#tab div').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+  };
+});
+</script>
+</body>
+</html>

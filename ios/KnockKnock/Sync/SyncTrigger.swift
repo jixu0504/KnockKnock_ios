@@ -77,6 +77,33 @@ final class SyncTrigger {
         request(manual: true, full: true)
     }
 
+    // MARK: - 全量快照（iCloud 备份的上层，见 BackupSnapshot.swift）
+
+    /// 快照结果回调（设置页订阅；主线程）。
+    var onSnapshotChange: ((BackupSnapshot.Outcome) -> Void)?
+
+    /// 每轮同步结束后检查：距上次全量快照 ≥ 24 小时就补一份。
+    /// 只写不读、失败不影响聊天与发送；未选目录时静默跳过。
+    private func runSnapshotIfDue() {
+        guard BackupSnapshot.shared.isDue() else { return }
+        let store = SyncFolderStoreProvider.engineStore
+        Task { [weak self] in
+            let outcome = await BackupSnapshot.shared.createSnapshot(store: store)
+            self?.onSnapshotChange?(outcome)
+        }
+    }
+
+    /// 设置页「立即备份」：强制生成一份，忽略 24 小时间隔。
+    @discardableResult
+    func onManualSnapshot() async -> BackupSnapshot.Outcome {
+        let outcome = await BackupSnapshot.shared.createSnapshot(
+            store: SyncFolderStoreProvider.engineStore,
+            force: true
+        )
+        onSnapshotChange?(outcome)
+        return outcome
+    }
+
     // MARK: - 调度
 
     private func debounced(after seconds: TimeInterval, manual: Bool) {
@@ -113,6 +140,8 @@ final class SyncTrigger {
             //  - knockSessionListNeedsRefresh：Mac 两栏左栏按最新 lastTime 重排
             NotificationCenter.default.post(name: .chatDataDidChangeExternally, object: nil)
             NotificationCenter.default.post(name: .knockSessionListNeedsRefresh, object: nil)
+            // 同步（增量日志）跑完后顺手检查每日全量快照：不同步也会被 onAppLaunch 带到。
+            self.runSnapshotIfDue()
             if self.pending {
                 let nextManual = self.pendingManual
                 let nextFull = self.pendingFull

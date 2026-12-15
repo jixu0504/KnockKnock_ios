@@ -45,6 +45,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.datetime.toLocalDateTime
 import platform.Foundation.NSLog
 
 /**
@@ -72,6 +73,8 @@ class ChatEngineBridge internal constructor(
     private val sessionProvider: SessionListBridge,
     /** PLF（个人语言指纹）运行时：提示词注入 + 反馈闭环；null = 未接线（零行为变化）。 */
     private val plf: PlfRuntime? = null,
+    /** 0.7.0 情绪状态运行时：提示词注入 + 回复后上报；null = 未接线（零行为变化）。 */
+    private val mood: MoodRuntime? = null,
 ) {
     private val lock = Any()
     private val codec = DefaultReplyCodec()
@@ -81,7 +84,11 @@ class ChatEngineBridge internal constructor(
      * 回退并记录，聊天本身不受影响。
      */
     private val promptWiring: PrivatePromptWiring? = runCatching {
-        PrivatePromptWiring(chatRepo, dbWrapper, settingsRepo, plfPrompt = plf ?: com.rhodes.privatechat.shared.domain.plf.PlfPromptPort.NONE)
+        PrivatePromptWiring(
+            chatRepo, dbWrapper, settingsRepo,
+            plfPrompt = plf ?: com.rhodes.privatechat.shared.domain.plf.PlfPromptPort.NONE,
+            moodPrompt = mood ?: com.rhodes.privatechat.shared.domain.persona.MoodPromptPort.NONE,
+        )
     }.onFailure { wiringLog("构造失败，回退 DemoPromptAssembler：${it.message}") }.getOrNull()
 
     /** 真实供应商配置解析（SettingsRepository + Keychain）；每次发送重新解析。 */
@@ -110,6 +117,7 @@ class ChatEngineBridge internal constructor(
         visionAnalyze = { imageForModel -> analyzeVision(imageForModel) },
         imageForModelResolver = { uri -> imageForModelDataUrl(uri) },
         plfFeedback = plf ?: PlfFeedbackPort.NONE,
+        moodReports = mood ?: com.rhodes.privatechat.shared.domain.persona.MoodReportSink.NONE,
     )
 
     private var activeJob: Job? = null
@@ -1108,8 +1116,38 @@ class ChatEngineBridge internal constructor(
             // 引擎只在成功生成可见回复后发 UnreadHint（send / 重试 / 重说 / 继续说），count = 可见段数；
             // 仅当该会话不是 UI 当前查看会话时累加 DB `chat_sessions.unreadCount`。
             is EngineEvent.UnreadHint -> markUnreadIfNotCurrent(event.sessionId, event.count)
+            // 0.7.0：亲密度结算接线（oracle MainViewModel:1649 → OperatorStateUpdater.updateOperatorIntimacy）。
+            // 此前 iOS 侧无人处理 Settled → operators.intimacy 恒为 0 → 新的「亲密阶段」永远是陌生。
+            is EngineEvent.Settled -> settleIntimacy(event.operatorId, event.affectionMod)
             else -> Unit
         }
+    }
+
+    /** 亲密度结算（对齐 oracle OperatorStateUpdater.updateOperatorIntimacy）：日上限、0..1000 截断。 */
+    private fun settleIntimacy(operatorId: String, delta: Int) {
+        if (delta == 0) return
+        workScope.launch {
+            runCatching {
+                val op = chatRepo.getOperator(operatorId) ?: return@runCatching
+                val today = beijingDayKey()
+                val lastDate = settingsRepo.getString("intimacy_date_$operatorId", "")
+                val dailyTotal = if (today == lastDate) settingsRepo.getInt("intimacy_daily_$operatorId", 0) else 0
+                val dailyCap = settingsRepo.dailyIntimacyCap.coerceIn(1, 20)
+                val clamped = (dailyTotal + delta).coerceIn(-dailyCap, dailyCap)
+                val actualDelta = clamped - dailyTotal
+                chatRepo.updateIntimacy(operatorId, (op.intimacy + actualDelta).coerceIn(0, 1000))
+                settingsRepo.putString("intimacy_date_$operatorId", today)
+                settingsRepo.putInt("intimacy_daily_$operatorId", clamped)
+            }
+        }
+    }
+
+    private fun beijingDayKey(): String {
+        val dt = kotlinx.datetime.Clock.System.now()
+            .toLocalDateTime(kotlinx.datetime.TimeZone.of("Asia/Shanghai"))
+        val m = dt.monthNumber.toString().padStart(2, '0')
+        val d = dt.dayOfMonth.toString().padStart(2, '0')
+        return "${dt.year}$m$d"
     }
 
     /**

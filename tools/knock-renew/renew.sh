@@ -8,11 +8,14 @@ BUNDLE="com.xsbcjx.knockknock"
 TEAM="7PPJKDAPJZ"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 ART="$REPO/artifacts/ipa"
+PREFIX="knock"
+IS_BETA=0
 MODE="ipa"          # ipa | source
 SAVE_IPA=0
 IPA_OVERRIDE=""
 while [ $# -gt 0 ]; do
   case "$1" in
+    --beta) IS_BETA=1; BUNDLE="com.xsbcjx.knockknock.beta"; ART="$REPO/artifacts/ipa-beta"; PREFIX="knockbeta" ;;
     --from-source) MODE="source" ;;
     --save-ipa|--update-latest) SAVE_IPA=1 ;;
     --check|-n) MODE="check" ;;
@@ -66,10 +69,10 @@ else
     IPA="$IPA_OVERRIDE"
   else
     # 按修改时间取最新的正式 IPA（排除 *-resigned.ipa / 旧归档），不再依赖 symlink 是否被正确更新
-    IPA="$(ls -t "$ART"/knock-v*.ipa 2>/dev/null | grep -v -- '-resigned\.ipa$' | head -1)"
+    IPA="$(ls -t "$ART"/"$PREFIX"-v*.ipa 2>/dev/null | grep -v -- '-resigned\.ipa$' | head -1)"
     # symlink 指向的如果更新，则用它
-    if [ -f "$ART/knock-latest.ipa" ]; then
-      LINK_TARGET="$ART/knock-latest.ipa"
+    if [ -f "$ART/$PREFIX-latest.ipa" ]; then
+      LINK_TARGET="$ART/$PREFIX-latest.ipa"
       if [ ! -f "$IPA" ] || [ "$LINK_TARGET" -nt "$IPA" ]; then IPA="$LINK_TARGET"; fi
     fi
   fi
@@ -109,23 +112,23 @@ PL
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>method</key><string>development</string>
+<key>method</key><string>debugging</string>
 <key>teamID</key><string>$TEAM</string>
 <key>signingStyle</key><string>automatic</string>
 <key>stripSwiftSymbols</key><true/>
 </dict></plist>
 PL
   "$XCB" -exportArchive -archivePath "$WORK/archive" -exportOptionsPlist "$WORK/export.plist" \
-    -exportPath "$WORK/export" -allowProvisioningUpdates >"$WORK/export.log" 2>&1 || die "重新签名失败（$WORK/export.log）"
+    -exportPath "$WORK/export" -allowProvisioningUpdates -allowProvisioningDeviceRegistration >"$WORK/export.log" 2>&1 || die "重新签名失败（$WORK/export.log）"
   NEWIPA="$WORK/export/KnockKnock.ipa"
   [ -f "$NEWIPA" ] || die "未生成新 IPA（$WORK/export.log）"
   unzip -q "$NEWIPA" -d "$WORK/newpayload"
   INSTALL_APP="$WORK/newpayload/Payload/KnockKnock.app"
   [ -d "$INSTALL_APP" ] || die "续签后的 .app 不存在"
   if [ "$SAVE_IPA" = 1 ]; then
-    OUT="$ART/knock-v${V}-build${B}-$(date +%Y%m%d-%H%M)-resigned.ipa"
+    OUT="$ART/${PREFIX}-v${V}-build${B}-$(date +%Y%m%d-%H%M)-resigned.ipa"
     cp "$NEWIPA" "$OUT"; ok "已保存：$OUT"
-    ln -sf "$(basename "$OUT")" "$ART/knock-latest.ipa"
+    ln -sf "$(basename "$OUT")" "$ART/$PREFIX-latest.ipa"
     ok "已更新软链 knock-latest.ipa → $(basename "$OUT")"
   fi
 fi

@@ -57,6 +57,9 @@ internal class PrivatePromptWiring(
     private val settings: SettingsRepository,
     /** PLF 注入端口（默认 NONE：关闭时零行为变化）。 */
     private val plfPrompt: PlfPromptPort = PlfPromptPort.NONE,
+    /** 0.7.0 情绪状态注入端口（默认 NONE：关闭时零行为变化）。 */
+    private val moodPrompt: com.rhodes.privatechat.shared.domain.persona.MoodPromptPort =
+        com.rhodes.privatechat.shared.domain.persona.MoodPromptPort.NONE,
 ) {
     private val providerResolver = com.rhodes.privatechat.shared.network.ProviderConfigResolver(settings)
     private val codec = DefaultReplyCodec()
@@ -94,6 +97,7 @@ internal class PrivatePromptWiring(
         providers = buildProviders(),
         userProfileProvider = { userProfile() },
         plf = plfPrompt,
+        mood = moodPrompt,
     )
 
     /** 当前接线状态（供自检/日志显示，不含任何密钥/隐私内容）。 */

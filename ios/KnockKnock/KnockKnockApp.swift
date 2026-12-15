@@ -106,6 +106,11 @@ private struct RootShell: View {
                 ReplyRecoveryTasks.runInBackground()
                 // 同步接入点 1：App 启动（空实现；同步开发只改 SyncTrigger 内部）
                 SyncTrigger.shared.onAppLaunch()
+                // 备份自检钩子：`--backup-snapshot-selftest` 生成→列举→试恢复→撤销，
+                // 结果写入 UserDefaults 的 `knock.backup.lastOutcome`（真机无 GUI 取证用）。
+                if ProcessInfo.processInfo.arguments.contains("--backup-snapshot-selftest") {
+                    await BackupSnapshot.runSelfTest()
+                }
                 // 自动化验证钩子：`--open-url rhodes://…` 走与 onOpenURL 完全相同的
                 // AppRouter.handle(url:) 路径（模拟器无法点击系统「在 KnockKnock 中打开？」确认框）。
                 SelfTestDriver.handleLaunchURLIfNeeded(router: router)

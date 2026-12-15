@@ -20,6 +20,7 @@
 | `--save-ipa` | 把本次续签后的 IPA 另存为 `artifacts/ipa/knock-v<版本>-build<构建号>-<时间>-resigned.ipa` |
 | `--check` | 只检查工具链/设备/将用哪个 IPA，不做签名安装 |
 | `--ipa <文件>` | 指定要续签的 IPA（默认自动选 `artifacts/ipa` 下最新的 `knock-v*.ipa`） |
+| `--beta` | 续签**测试版**「敲敲β」（bundle `com.xsbcjx.knockknock.beta`；IPA 取 `artifacts/ipa-beta` 下最新的 `knockbeta-v*.ipa`，由 `scripts/build-beta.sh --export-ipa` 生成） |
 
 ## 更新「最新 IPA」
 

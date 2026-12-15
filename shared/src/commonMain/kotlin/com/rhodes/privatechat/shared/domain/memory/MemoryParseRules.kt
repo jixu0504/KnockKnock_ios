@@ -1,5 +1,6 @@
 package com.rhodes.privatechat.shared.domain.memory
 
+import com.rhodes.privatechat.shared.domain.persona.TraitNoteParser
 import com.rhodes.privatechat.shared.model.MemoryItem
 import com.rhodes.privatechat.shared.model.MemoryLevel
 import com.rhodes.privatechat.shared.model.MemorySourceKind
@@ -122,17 +123,23 @@ internal class MemoryParseRules(
         } catch (e: Exception) {
             throw IllegalStateException("记忆模型返回的 JSON 不是数组", e)
         }
+        // 0.7.0：同一数组里可能混有 type=trait / type=relation 的「性格观察项」（见 TraitNoteParser）。
+        // 它们由 TraitNoteParser 单独摘走、单独落表，不参与记忆项的「有效/丢弃」统计，
+        // 否则模型多写几条观察项就会触发下面「有效项不足一半」的误判重试。
+        val memoryObjects = objects.filterNot { obj ->
+            textValue(obj["type"])?.trim()?.lowercase() in TraitNoteParser.KINDS
+        }
         val parsed = parseMemoryItems(clean, ownerType, ownerId, MemoryLevel.L1, sourceKind, sourceRefId, sessionId)
-        MemoryDiagnostics.log("Memory/Parse", "记忆内容解析完成：模型返回=${objects.size}条，有效记忆=${parsed.size}条")
-        if (objects.isNotEmpty() && parsed.isEmpty()) {
+        MemoryDiagnostics.log("Memory/Parse", "记忆内容解析完成：模型返回=${objects.size}条（其中记忆项=${memoryObjects.size}条），有效记忆=${parsed.size}条")
+        if (memoryObjects.isNotEmpty() && parsed.isEmpty()) {
             throw IllegalStateException("记忆模型返回了内容，但没有可用记忆项")
         }
-        val discardedCount = objects.size - parsed.size
+        val discardedCount = memoryObjects.size - parsed.size
         if (discardedCount > 0) {
-            MemoryDiagnostics.log("MemoryV2", "L1提取部分降级：总项=${objects.size}，有效=${parsed.size}，丢弃=$discardedCount")
+            MemoryDiagnostics.log("MemoryV2", "L1提取部分降级：总项=${memoryObjects.size}，有效=${parsed.size}，丢弃=$discardedCount")
         }
-        if (objects.size >= 2 && parsed.size * 2 <= objects.size) {
-            throw IllegalStateException("记忆模型有效项不足一半，等待重试（有效=${parsed.size}/${objects.size}）")
+        if (memoryObjects.size >= 2 && parsed.size * 2 <= memoryObjects.size) {
+            throw IllegalStateException("记忆模型有效项不足一半，等待重试（有效=${parsed.size}/${memoryObjects.size}）")
         }
         return parsed.take(MAX_L1_ITEMS_PER_EXTRACTION)
     }

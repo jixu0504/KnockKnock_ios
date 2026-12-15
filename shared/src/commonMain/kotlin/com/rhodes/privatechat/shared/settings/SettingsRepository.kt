@@ -288,6 +288,11 @@ class SettingsRepository(private val settings: ObservableSettings) {
         get() = getBoolean("memory_v2_enabled", true)
         set(value) = putBoolean("memory_v2_enabled", value)
 
+    /** 0.7.0 情绪与表现（实验）总开关：关闭时提示词逐字节回到 0.6.0 行为（不注入、不记录情绪）。 */
+    var moodSystemEnabled: Boolean
+        get() = getBoolean("mood_system_enabled", true)
+        set(value) = putBoolean("mood_system_enabled", value)
+
     /**
      * 索引重建标记：备份恢复完成 / 用户点「重建索引」时置位，由下次活跃的维护任务消费。
      * 不承诺「立即完成」——iOS 后台是机会式调度（计划书 §4.10）。
