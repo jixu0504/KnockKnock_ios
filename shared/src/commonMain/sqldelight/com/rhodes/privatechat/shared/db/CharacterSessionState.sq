@@ -1,0 +1,51 @@
+-- M2-B-01：character_session_state（会话级角色状态：tension / temp_emotion；独立 revision）。
+-- 与 37.sqm 中 DDL 保持一致。设计依据：§6.1 character_session_state（R1.3-01 首版必建）。
+-- 临时群 (tmpgroup_*) 只写本表 + scope='session' 事件，不写全局 character_state。
+-- 不复制用户关系数据（relationships / operators.userRelation / intimacy 语义不变）。
+
+CREATE TABLE IF NOT EXISTS character_session_state (
+    character_id TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    tension REAL NOT NULL DEFAULT 0,
+    temp_emotion_json TEXT NOT NULL DEFAULT '[]',
+    revision INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    last_decay_at INTEGER NOT NULL DEFAULT 0,
+    time_anomaly INTEGER NOT NULL DEFAULT 0,
+    anomaly_anchor_at INTEGER NOT NULL DEFAULT 0,
+    anomaly_detected_at INTEGER NOT NULL DEFAULT 0,
+    anomaly_discarded_ms INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (character_id, session_id)
+);
+
+CREATE INDEX IF NOT EXISTS character_session_state_session ON character_session_state(session_id);
+
+getCharacterSessionState:
+SELECT * FROM character_session_state WHERE character_id = ? AND session_id = ?;
+
+insertCharacterSessionStateIfAbsent:
+INSERT INTO character_session_state(character_id, session_id, tension, temp_emotion_json, revision, updated_at, last_decay_at, time_anomaly, anomaly_anchor_at, anomaly_detected_at, anomaly_discarded_ms)
+SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+WHERE NOT EXISTS (SELECT 1 FROM character_session_state WHERE character_id = ? AND session_id = ?);
+
+updateCharacterSessionStateGuarded:
+UPDATE character_session_state SET
+    tension = ?,
+    temp_emotion_json = ?,
+    revision = ?,
+    updated_at = ?,
+    last_decay_at = ?,
+    time_anomaly = ?,
+    anomaly_anchor_at = ?,
+    anomaly_detected_at = ?,
+    anomaly_discarded_ms = ?
+WHERE character_id = ? AND session_id = ? AND revision = ? AND time_anomaly = ? AND last_decay_at = ? AND anomaly_anchor_at = ?;
+
+confirmCharacterSessionTimeAnomalyExit:
+UPDATE character_session_state SET
+    time_anomaly = 0,
+    anomaly_anchor_at = 0,
+    anomaly_detected_at = 0,
+    anomaly_discarded_ms = anomaly_discarded_ms + ?,
+    last_decay_at = ?
+WHERE character_id = ? AND session_id = ? AND revision = ? AND time_anomaly = 1 AND last_decay_at = ?;

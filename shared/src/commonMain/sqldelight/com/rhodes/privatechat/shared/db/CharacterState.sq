@@ -1,0 +1,52 @@
+-- M2-B-01：character_state（角色全局动态状态快照，每角色 1 行）。
+-- 与 36.sqm 中 DDL 保持一致（fresh 安装走本文件 create，已有库升级走 36.sqm）。
+-- 设计依据：docs/敲敲-M2-Design-01-Persona-Runtime-2.0总体架构设计.md §5 / §6.1 / R1.2-02 / R1.3.2。
+-- 纯元数据操作（用户确认解除）不推进 revision；普通状态写入由 StateRepository 用「revision + 元数据条件」CAS 更新。
+
+CREATE TABLE IF NOT EXISTS character_state (
+    character_id TEXT NOT NULL PRIMARY KEY,
+    schema_version INTEGER NOT NULL DEFAULT 1,
+    emotion_json TEXT NOT NULL DEFAULT '[]',
+    energy REAL NOT NULL DEFAULT 0.8,
+    social_battery REAL NOT NULL DEFAULT 0.8,
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    last_decay_at INTEGER NOT NULL DEFAULT 0,
+    revision INTEGER NOT NULL DEFAULT 0,
+    time_anomaly INTEGER NOT NULL DEFAULT 0,
+    anomaly_anchor_at INTEGER NOT NULL DEFAULT 0,
+    anomaly_detected_at INTEGER NOT NULL DEFAULT 0,
+    anomaly_discarded_ms INTEGER NOT NULL DEFAULT 0
+);
+
+getCharacterState:
+SELECT * FROM character_state WHERE character_id = ?;
+
+insertCharacterStateIfAbsent:
+INSERT INTO character_state(character_id, schema_version, emotion_json, energy, social_battery, updated_at, last_decay_at, revision, time_anomaly, anomaly_anchor_at, anomaly_detected_at, anomaly_discarded_ms)
+SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+WHERE NOT EXISTS (SELECT 1 FROM character_state WHERE character_id = ?);
+
+-- 普通状态写 CAS：条件含 revision 与本次计算依赖的元数据（time_anomaly/last_decay_at/anomaly_anchor_at）。
+updateCharacterStateGuarded:
+UPDATE character_state SET
+    emotion_json = ?,
+    energy = ?,
+    social_battery = ?,
+    updated_at = ?,
+    last_decay_at = ?,
+    revision = ?,
+    time_anomaly = ?,
+    anomaly_anchor_at = ?,
+    anomaly_detected_at = ?,
+    anomaly_discarded_ms = ?
+WHERE character_id = ? AND revision = ? AND time_anomaly = ? AND last_decay_at = ? AND anomaly_anchor_at = ?;
+
+-- 路径 2 用户确认解除（纯元数据）：不推进 revision、不改 updated_at/facet。
+confirmCharacterTimeAnomalyExit:
+UPDATE character_state SET
+    time_anomaly = 0,
+    anomaly_anchor_at = 0,
+    anomaly_detected_at = 0,
+    anomaly_discarded_ms = anomaly_discarded_ms + ?,
+    last_decay_at = ?
+WHERE character_id = ? AND revision = ? AND time_anomaly = 1 AND last_decay_at = ?;
