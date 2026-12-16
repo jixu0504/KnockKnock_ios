@@ -388,6 +388,14 @@ final class AppGraphClient {
 
     func setDarkMode(_ value: Bool) { graph.settings().putDarkMode(value: value) }
 
+    // MARK: 台词语言（zh / en；同时切换私聊导演模式模板）
+
+    func dialogueLanguage() -> String { graph.settings().dialogueLanguage() }
+
+    func setDialogueLanguage(_ value: String) { graph.settings().setDialogueLanguage(value: value) }
+
+    func ensureDialogueTemplate() { graph.settings().ensureDialogueTemplate() }
+
     func appearanceSkin() -> String { graph.settings().appearanceSkin() }
 
     func settingsSnapshot() -> String { graph.settings().snapshot() }

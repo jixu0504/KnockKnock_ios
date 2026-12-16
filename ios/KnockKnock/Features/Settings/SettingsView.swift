@@ -49,6 +49,10 @@ struct SettingsView: View {
     /// 记忆保留期（settings 键：`clean_days_memory_items`；`-1` = 永久，shared 哨兵）
     @State private var memoryRetentionDays = -1
 
+    /// 台词语言（settings 键：`dialogue_language`，zh = 简体中文台词，en = 纯英文台词）
+    @State private var dialogueLanguage: String = "zh"
+    private static let dialogueLanguageKey = "dialogue_language"
+
     var body: some View {
         ZStack {
             AmbientBackground(parallax: scrollOffset, showsStandee: false)
@@ -63,6 +67,7 @@ struct SettingsView: View {
                         .padding(.horizontal, KnockTokens.spacingXS)
 
                         environmentGroup
+                        languageGroup
                         navigationGroup
                             .id(Self.routeRowsAnchor)
                         memoryGroup
@@ -104,6 +109,7 @@ struct SettingsView: View {
             await environment.refreshCounts()
             settings.refreshSnapshot()
             loadMemorySettings()
+            loadDialogueLanguage()
         }
         .task {
             // T57 截图钩子：`--identity-demo` 自动打开「我的身份」页（仅模拟器自动化使用）
@@ -208,6 +214,51 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    // MARK: 台词语言
+
+    private var languageGroup: some View {
+        SettingsKnockGroup("台词语言", systemImage: "character.bubble") {
+            KnockPanel {
+                VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
+                    KnockSegmentedBar(
+                        items: [
+                            KnockSegmentItem(value: "zh", title: "中文"),
+                            KnockSegmentItem(value: "en", title: "English"),
+                        ],
+                        selection: Binding(
+                            get: { dialogueLanguage },
+                            set: { newValue in
+                                guard newValue != dialogueLanguage else { return }
+                                environment.bridge.setDialogueLanguage(newValue)
+                                dialogueLanguage = environment.bridge.dialogueLanguage() == "en" ? "en" : "zh"
+                                SelfTestLog.add("settings dialogue_language=\(dialogueLanguage)")
+                            }
+                        ),
+                        height: KnockTokens.segmentedSmallHeight,
+                        showsIcons: false
+                    )
+                    .accessibilityLabel("台词语言")
+
+                    KnockText(
+                        dialogueLanguage == "en"
+                            ? "英文模式：【台词】用英文，【旁白】与状态字段仍为中文；历史里的中文台词不会被沿用。"
+                            : "中文模式：原纯中文台词，不附加英文规则。",
+                        role: .caption,
+                        color: KnockTokens.textSecondary,
+                        lineSpacing: 2
+                    )
+                }
+            }
+        }
+    }
+
+    private func loadDialogueLanguage() {
+        environment.bridge.ensureDialogueTemplate()
+        let stored = environment.bridge.dialogueLanguage().lowercased()
+        dialogueLanguage = stored == "en" ? "en" : "zh"
+        SelfTestLog.add("settings dialogue_language load=\(dialogueLanguage)")
     }
 
     // MARK: 记忆

@@ -183,4 +183,29 @@ class PromptAssemblyOrderTest {
         val system = messages.first { it.role == "system" }.content
         assertTrue(system.contains("本轮必须输出3~5段台词"))
     }
+
+    @Test
+    fun dialogueLanguageEnglish_appendsEnglishRuleAndFinalHint() = runBlocking {
+        val (harness, _) = harness()
+        harness.settingsRepository.dialogueLanguage = "en"
+        val assembler = PrivatePromptAssembler(
+            store = harness.store, settings = harness.settingsRepository, codec = DefaultReplyCodec(), clock = harness.clock,
+        )
+        val messages = assembler.build(PromptBuildRequest(session = session, userContent = "你好", mode = "director"))
+        val system = messages.first { it.role == "system" }.content
+        assertTrue(system.contains("【台词语言（当前：纯英文台词，优先级最高）】"))
+        assertTrue(!system.contains("默认使用简体中文"), "英文模式应跳过默认中文的 LanguageModeRule")
+        assertTrue(!system.contains("只能输出规定的中文标签和正文"), "英文模式下固定输出协议不应再要求中文正文")
+        assertTrue(messages.last().content.contains("【台词】必须全英文"))
+    }
+
+    @Test
+    fun dialogueLanguageDefaultZh_keepsChineseModeRuleAndNoEnglishHint() = runBlocking {
+        val (_, assembler) = harness()
+        val messages = assembler.build(PromptBuildRequest(session = session, userContent = "你好", mode = "director"))
+        val system = messages.first { it.role == "system" }.content
+        assertTrue(system.contains("【台词语言（当前：简体中文台词）】"))
+        assertTrue(system.contains("默认使用简体中文"))
+        assertTrue(!messages.last().content.contains("【台词】必须全英文"))
+    }
 }

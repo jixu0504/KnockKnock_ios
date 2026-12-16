@@ -932,6 +932,42 @@ class SettingsRepository(private val settings: ObservableSettings) {
         get() = settings.getString("appearance_skin", "rhodes_night")
         set(value) = settings.putString("appearance_skin", value)
 
+    /** 台词语言：zh = 简体中文台词（默认，原纯中文模式）；en = 纯英文台词（旁白与字段仍中文）。 */
+    var dialogueLanguage: String
+        get() = getString("dialogue_language", "zh")
+        set(value) = settings.putString("dialogue_language", value)
+
+    /**
+     * 切换台词语言，同时把私聊导演模式模板换成该语言的内置版本（模板随语言切换）。
+     */
+    fun applyDialogueLanguage(value: String): String {
+        val target = if (value.trim().equals("en", ignoreCase = true)) "en" else "zh"
+        val current = if (dialogueLanguage.trim().equals("en", ignoreCase = true)) "en" else "zh"
+        if (target == current) return current
+        writeDialogueTemplate(target)
+        dialogueLanguage = target
+        return target
+    }
+
+    /** 旧版内置英文模板（缺【语言兜底】）自动升级为当前内置版；其余用户自改模板不动。 */
+    fun ensureDialogueTemplate() {
+        val lang = if (dialogueLanguage.trim().equals("en", ignoreCase = true)) "en" else "zh"
+        val active = getPromptTemplate("private", "director")
+        if (lang == "en" && (active.isBlank() || !active.contains("【语言兜底"))) {
+            writeDialogueTemplate("en")
+        }
+    }
+
+    private fun writeDialogueTemplate(lang: String) {
+        val template = if (lang == "en") {
+            com.rhodes.privatechat.shared.prompt.DialogueLanguageTemplates.EN
+        } else {
+            com.rhodes.privatechat.shared.prompt.DialogueLanguageTemplates.ZH
+        }
+        putPromptTemplate("private", "director", template)
+        putBoolean("prompt_private_director_custom", true)
+    }
+
     var vectorProviderMode: String
         get() = getString("vector_provider_mode", "local")
         set(value) = putString("vector_provider_mode", value)

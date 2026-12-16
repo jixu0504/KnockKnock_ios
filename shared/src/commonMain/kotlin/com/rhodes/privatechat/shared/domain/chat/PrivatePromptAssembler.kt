@@ -192,6 +192,8 @@ class PrivatePromptAssembler(
             "SEG_MIN" to (settings.narSegMin + settings.diaSegMin).toString(),
             "SEG_MAX" to (settings.narSegMax + settings.diaSegMax).toString(),
         )
+        // 英文模式下若仍是旧版英文模板（缺【语言兜底】），首次组装时自动升级成内置最新版。
+        runCatching { settings.ensureDialogueTemplate() }
         val isCustomTemplate = settings.isPromptTemplateCustom("private", mode)
         val template = settings.resolvePromptTemplate("private", mode, PromptTemplates.get("private", mode), PromptTemplates.VERSION)
             .let { configured -> if (isCustomTemplate) configured else PromptRender.stripLegacyChatJsonInstructions(configured) }
@@ -240,9 +242,16 @@ class PrivatePromptAssembler(
             PromptModuleDefaults.outputProtocol("private", mode),
             replacements,
         )
-        val tagProtocol = if (isCustomTemplate) {
+        val tagProtocolRaw = if (isCustomTemplate) {
             "【用户自定义表达补充】\n$customTagProtocol\n\n【应用固定输出协议，必须优先遵守】\n$requiredTagProtocol"
         } else defaultTagProtocol
+        // 英文模式补丁：固定输出协议里的「中文标签和正文」不再成立，替换成语言中立的措辞；中文模式逐字节不变。
+        val tagProtocol = if (com.rhodes.privatechat.shared.prompt.DialogueLanguageRule.isEnglish(settings.dialogueLanguage)) {
+            tagProtocolRaw.replace(
+                com.rhodes.privatechat.shared.prompt.DialogueLanguageRule.PROTOCOL_ZH_ONLY,
+                com.rhodes.privatechat.shared.prompt.DialogueLanguageRule.PROTOCOL_NEUTRAL,
+            )
+        } else tagProtocolRaw
         val narrationProtocol = PromptModuleDefaults.narrationProtocol(mode)
         // PLF（运行时追加，不进模板）：仅当端口返回非空块时拼接，关闭时等于原 system 逐字节不变。
         val plfMotive = when (mode) {
@@ -261,7 +270,15 @@ class PrivatePromptAssembler(
                 factsPresent = sessionMessages.isNotEmpty(),
             ),
         )
-        val systemContent = (listOf(foundation, protocol, tagProtocol, narrationProtocol, com.rhodes.privatechat.shared.prompt.LanguageModeRule.TEXT) + listOf(plfSuffix))
+        val systemContent = (
+            listOf(
+                foundation,
+                protocol,
+                tagProtocol,
+                narrationProtocol,
+                com.rhodes.privatechat.shared.prompt.DialogueLanguageRule.text(settings.dialogueLanguage),
+            ) + listOf(plfSuffix)
+            )
             .filter { it.isNotBlank() }
             .joinToString("\n\n")
 
@@ -303,11 +320,22 @@ class PrivatePromptAssembler(
         }
         if (request.userContent.isNotBlank()) {
             messages.add(AiMessage("user", "【用户本轮消息】\n用户：${request.userContent}"))
-            messages.add(AiMessage("user", """
-                【输出要求】
-                第一行必须是【状态】。先依次输出【状态】【心情】【位置】【私聊回合状态】【当前主线】【用户本轮作用】【本轮承接】【本轮新增推进】【主线状态】【未收束事项】，字段只写短词组，不要写成句子。
-                完成上述字段后，才输出${if (mode == "online") "【台词】" else "【旁白】和【台词】"}。
-            """.trimIndent()))
+            val languageHint = if (com.rhodes.privatechat.shared.prompt.DialogueLanguageRule.isEnglish(settings.dialogueLanguage)) {
+                com.rhodes.privatechat.shared.prompt.DialogueLanguageRule.EN_FINAL_HINT
+            } else ""
+            val tail = buildString {
+                append(
+                    """
+                    【输出要求】
+                    第一行必须是【状态】。先依次输出【状态】【心情】【位置】【私聊回合状态】【当前主线】【用户本轮作用】【本轮承接】【本轮新增推进】【主线状态】【未收束事项】，字段只写短词组，不要写成句子。
+                    完成上述字段后，才输出${if (mode == "online") "【台词】" else "【旁白】和【台词】"}。
+                    """.trimIndent()
+                )
+                if (languageHint.isNotEmpty()) {
+                    append("\n").append(languageHint)
+                }
+            }
+            messages.add(AiMessage("user", tail))
         }
 
         // —— 8. 手动上下文上限裁剪（oracle :3484-3501）——

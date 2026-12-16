@@ -49,6 +49,15 @@ class SettingsBridge internal constructor(
         repo.putLong(key, value)
     }
 
+    /** 台词语言（zh / en）：设置与私聊导演模式模板一起切换。 */
+    fun dialogueLanguage(): String = repo.dialogueLanguage
+    fun setDialogueLanguage(value: String) {
+        repo.applyDialogueLanguage(value)
+    }
+    fun ensureDialogueTemplate() {
+        repo.ensureDialogueTemplate()
+    }
+
     /** 外观: rhodes_night / rhodes_dawn …（真实 settings 键 appearance_skin）。 */
     fun appearanceSkin(): String = repo.appearanceSkin
     fun putAppearanceSkin(value: String) {
