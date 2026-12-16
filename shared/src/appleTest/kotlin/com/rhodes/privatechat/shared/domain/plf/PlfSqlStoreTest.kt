@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 
 /**
  * 真实 SQLite 路径（appleTest → macosArm64Test / iosTest 都能跑）：
- * 4 张 plf_* 表在 fresh schema 里存在、schema 版本 = 35（34 个迁移 + 1）、
+ * 4 张 plf_* 表在 fresh schema 里存在、schema 版本 = 36（35 个迁移 + 1，M2-A 后）、
  * PlfSqlStore 的 upsert/证据 join/重建幂等与内存实现一致。
  */
 class PlfSqlStoreTest {
@@ -34,7 +34,7 @@ class PlfSqlStoreTest {
     fun freshSchemaStampsVersion35AndCreatesPlfTables() {
         val driver = NativeSqliteDriver(RhodesDatabase.Schema, newDriverName())
         try {
-            assertEquals(35L, RhodesDatabase.Schema.version, "34 个迁移文件 + 1 = schema 35")
+            assertEquals(36L, RhodesDatabase.Schema.version, "35 个迁移文件 + 1 = schema 36（M2-A 35.sqm）")
             val tables = queryStrings(driver, "SELECT name FROM sqlite_master WHERE type='table'").toSet()
             listOf("plf_samples", "plf_features", "plf_evidence", "plf_feedback").forEach {
                 assertTrue(it in tables, "fresh schema 缺少表 $it")
@@ -47,7 +47,7 @@ class PlfSqlStoreTest {
                 cursor.next()
                 QueryResult.Value(cursor.getLong(0))
             }, 0).value
-            assertEquals(35L, userVersion)
+            assertEquals(36L, userVersion)
         } finally {
             driver.close()
         }

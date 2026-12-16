@@ -1,0 +1,27 @@
+-- 迁移 35：schema 35 → 36（M2-A Character Definition：character_definitions 表 + 2 个索引）。
+--
+-- 只建新表/新索引，不碰任何既有表结构（尤其不改 operators；privatePrompt/groupPrompt 原样保留）。
+-- 表定义在 CharacterDefinitions.sq 里也有一份：fresh 安装走 .sq create 路径，不会执行本文件；
+-- 本文件负责**已有库升级**时补齐同样的结构。两处必须保持一致。
+--
+-- 依据：docs/敲敲-M2-Design-01-Persona-Runtime-2.0总体架构设计.md §4.2（字段表）/ §6.5（migration 35.sqm → schema 36）。
+
+CREATE TABLE IF NOT EXISTS character_definitions (
+    character_id TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    schema_version INTEGER NOT NULL DEFAULT 1,
+    profile_json TEXT NOT NULL DEFAULT '{}',
+    source TEXT NOT NULL DEFAULT 'manual',
+    private_prompt_hash TEXT NOT NULL DEFAULT '',
+    group_prompt_hash TEXT NOT NULL DEFAULT '',
+    is_active INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (character_id, version)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS character_definitions_one_active
+ON character_definitions(character_id) WHERE is_active = 1;
+
+CREATE INDEX IF NOT EXISTS character_definitions_character
+ON character_definitions(character_id, version DESC);

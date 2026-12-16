@@ -1,0 +1,72 @@
+-- M2-A：角色人格结构化定义（character_definitions）。
+--
+-- 与 35.sqm 里的 DDL 必须保持一致：fresh 安装走本文件的 create 路径；已有库升级走 35.sqm。
+-- 设计依据：docs/敲敲-M2-Design-01-Persona-Runtime-2.0总体架构设计.md §4.2 / §6.5（M2-A → 35.sqm → schema 36）。
+-- 原始人设原文 operators.privatePrompt / groupPrompt 保持不动（双轨兼容，§4.4 / §4.5）。
+
+CREATE TABLE IF NOT EXISTS character_definitions (
+    character_id TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    schema_version INTEGER NOT NULL DEFAULT 1,
+    profile_json TEXT NOT NULL DEFAULT '{}',
+    source TEXT NOT NULL DEFAULT 'manual',
+    private_prompt_hash TEXT NOT NULL DEFAULT '',
+    group_prompt_hash TEXT NOT NULL DEFAULT '',
+    is_active INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (character_id, version)
+);
+
+-- 每角色最多一个 active Definition（部分唯一索引；并发下由 DB 兜底，代码侧仍需事务 + 受影响行数检查）。
+CREATE UNIQUE INDEX IF NOT EXISTS character_definitions_one_active
+ON character_definitions(character_id) WHERE is_active = 1;
+
+CREATE INDEX IF NOT EXISTS character_definitions_character
+ON character_definitions(character_id, version DESC);
+
+getActiveForCharacter:
+SELECT * FROM character_definitions WHERE character_id = ? AND is_active = 1 LIMIT 1;
+
+getDefinitionVersion:
+SELECT * FROM character_definitions WHERE character_id = ? AND version = ?;
+
+getVersionsForCharacter:
+SELECT * FROM character_definitions WHERE character_id = ? ORDER BY version DESC;
+
+getMaxVersion:
+SELECT COALESCE(MAX(version), 0) FROM character_definitions WHERE character_id = ?;
+
+insertDefinition:
+INSERT INTO character_definitions(character_id, version, schema_version, profile_json, source, private_prompt_hash, group_prompt_hash, is_active, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- 条件清除当前 active（CAS：只清掉「读取时看到的那一版」，防止并发切换被悄悄覆盖）。
+clearActiveVersion:
+UPDATE character_definitions SET is_active = 0, updated_at = ?
+WHERE character_id = ? AND version = ? AND is_active = 1;
+
+-- 条件置 active（只允许把「当前不是 active」的版本置为 active）。
+setActiveVersion:
+UPDATE character_definitions SET is_active = 1, updated_at = ?
+WHERE character_id = ? AND version = ? AND is_active = 0;
+
+characterExists:
+SELECT COUNT(*) FROM operators WHERE id = ?;
+
+countActiveForCharacter:
+SELECT COUNT(*) FROM character_definitions WHERE character_id = ? AND is_active = 1;
+
+-- 只读原始人设原文（Legacy 回退 / 创建 Definition 时自动计算来源 Hash 用；绝不在本模块写 operators）。
+getLegacyPrivatePrompt:
+SELECT privatePrompt FROM operators WHERE id = ?;
+
+getLegacyGroupPrompt:
+SELECT groupPrompt FROM operators WHERE id = ?;
+
+-- 条件插入（M2-A-Review-02）：仅当同 (character_id, version) 不存在时插入一行；返回受影响行数（1=插入成功，0=版本已被占用/冲突）。
+-- 版本冲突因此成为「可识别的冲突」（不依赖平台异常类型）；PK(character_id, version) 约束与部分唯一索引仍是 DB 层兜底。
+insertDefinitionIfVersionFree:
+INSERT INTO character_definitions(character_id, version, schema_version, profile_json, source, private_prompt_hash, group_prompt_hash, is_active, created_at, updated_at)
+SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+WHERE NOT EXISTS (SELECT 1 FROM character_definitions WHERE character_id = ? AND version = ?);
