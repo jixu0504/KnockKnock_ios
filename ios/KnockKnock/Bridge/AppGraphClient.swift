@@ -200,6 +200,10 @@ final class AppGraphClient {
     /// 这里只暴露 shared 桥对象供其 extension 使用（不向上导出 Kotlin 类型）。
     var impressionsBridge: ImpressionsBridge { graph.impressions() }
 
+    /// 0.7.1 人格状态桥（P4）：Swift 包装在独立文件 `PersonaClient.swift` 中，
+    /// 这里只暴露 shared 桥对象供其 extension 使用（不向上导出 Kotlin 类型）。
+    var personaBridge: PersonaBridge { graph.persona() }
+
     /// 关系网编辑桥（T57）：Swift 包装在独立文件 `RelationsClient.swift` 中，
     /// 这里只暴露 shared 桥对象供其 extension 使用（不向上导出 Kotlin 类型）。
     var relationBridge: RelationBridge { graph.relations() }

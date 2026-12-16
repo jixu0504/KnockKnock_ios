@@ -71,6 +71,8 @@ class ChatEngine(
     private val promptBuildDispatcher: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1),
     /** PLF 反馈闭环端口（默认 [PlfFeedbackPort.NONE]：关闭时零行为变化）。 */
     private val plfFeedback: PlfFeedbackPort = PlfFeedbackPort.NONE,
+    /** 0.7.1 情绪信号上报端口（默认 [MoodReportSink.NONE]：不接线时零行为变化）。 */
+    private val moodReports: MoodReportSink = MoodReportSink.NONE,
 ) {
     private val turns = TurnStateMachine(store)
 
@@ -511,6 +513,11 @@ class ChatEngine(
                             throw error
                         }
                         settings.putPrivateTurnState(session.id, nextTurnState)
+                        // 0.7.1 情绪状态机：解析本轮【情绪】信号（强度/起因/挂账）交给状态机；失败不影响回复
+                        runCatching {
+                            com.rhodes.privatechat.shared.domain.persona.MoodReportParser.parse(sanitizedParsed.mood)
+                                ?.let { moodReports.onReport(session.operatorId, it.intensity, it.cause, it.tab, session.id, aiMsgId) }
+                        }
                         events.emit(EngineEvent.TurnStateUpdated(session.id))
                         responseStored = true
                         val preview = VisibleReplyContract.replyPreview(sanitizedParsed).ifBlank { "发来一条消息" }

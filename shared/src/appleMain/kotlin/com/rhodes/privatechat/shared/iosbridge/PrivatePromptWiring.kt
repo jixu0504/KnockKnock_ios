@@ -1,6 +1,7 @@
 package com.rhodes.privatechat.shared.iosbridge
 
 import com.rhodes.privatechat.shared.data.ChatRepository
+import com.rhodes.privatechat.shared.data.ImpressionRepository
 import com.rhodes.privatechat.shared.db.DatabaseWrapper
 import com.rhodes.privatechat.shared.domain.chat.DefaultReplyCodec
 import com.rhodes.privatechat.shared.domain.chat.PrivateContextProviders
@@ -10,6 +11,7 @@ import com.rhodes.privatechat.shared.domain.chat.RepositoryChatStore
 import com.rhodes.privatechat.shared.domain.chat.UserProfileView
 import com.rhodes.privatechat.shared.domain.plf.PlfPromptPort
 import com.rhodes.privatechat.shared.domain.knowledge.KnowledgeBaseService
+import com.rhodes.privatechat.shared.domain.memory.ImpressionText
 import com.rhodes.privatechat.shared.domain.memory.MemoryV2Pipeline
 import com.rhodes.privatechat.shared.knowledge.KnowledgeBaseContextBuilder
 import com.rhodes.privatechat.shared.knowledge.KnowledgeBaseImportService
@@ -57,6 +59,8 @@ internal class PrivatePromptWiring(
     private val settings: SettingsRepository,
     /** PLF 注入端口（默认 NONE：关闭时零行为变化）。 */
     private val plfPrompt: PlfPromptPort = PlfPromptPort.NONE,
+    /** 0.7.1 人格状态槽位（默认 NONE：关闭时零行为变化）。 */
+    private val moodPrompt: com.rhodes.privatechat.shared.domain.chat.MoodPromptPort = com.rhodes.privatechat.shared.domain.chat.MoodPromptPort.NONE,
 ) {
     private val providerResolver = com.rhodes.privatechat.shared.network.ProviderConfigResolver(settings)
     private val codec = DefaultReplyCodec()
@@ -66,6 +70,9 @@ internal class PrivatePromptWiring(
 
     /** 向量服务：默认本地哈希嵌入（settings.vectorProviderMode 默认 local，离线可用）。 */
     private val vectorService = MemoryVectorService(settings, LocalVectorStoreGateway(dbWrapper))
+
+    /** 印象表（0.7.1 §3.4）：stableImpression 优先读 active+frozen，空表回退 L3 memory_items。 */
+    private val impressionRepository = ImpressionRepository(dbWrapper.database)
 
     /** T24 记忆 V2 管线（真实 DB/AI/向量）。 */
     val memoryV2 = MemoryV2Pipeline(
@@ -94,6 +101,7 @@ internal class PrivatePromptWiring(
         providers = buildProviders(),
         userProfileProvider = { userProfile() },
         plf = plfPrompt,
+        mood = moodPrompt,
     )
 
     /** 当前接线状态（供自检/日志显示，不含任何密钥/隐私内容）。 */
@@ -123,7 +131,11 @@ internal class PrivatePromptWiring(
         },
         groupContext = { operatorId, query -> buildPrivateGroupContext(operatorId, query) },
         stableImpression = { operatorId ->
-            if (memoryAllowed("PRIVATE_CHAT")) memoryV2.buildPrivateStableImpression(operatorId) else ""
+            if (!memoryAllowed("PRIVATE_CHAT")) "" else {
+                val fromImpressions = runCatching { stableImpressionFromImpressions(operatorId) }.getOrDefault("")
+                if (fromImpressions.isNotBlank()) fromImpressions
+                else memoryV2.buildPrivateStableImpression(operatorId)
+            }
         },
         personalMemory = { operatorId, query ->
             val sources = memoryV2.privateChatAllowedSources()
@@ -145,6 +157,29 @@ internal class PrivatePromptWiring(
         },
         knowledgeContext = { operatorId, query -> buildKnowledgeContext(operatorId, query) },
     )
+
+    /**
+     * 0.7.1 §3.4：读取 impressions 表的 active + frozen 行，格式化为提示词文本。
+     * 空表（或全部 rejected/空白）返回空串，由调用方回退 `memoryV2.buildPrivateStableImpression`。
+     */
+    private suspend fun stableImpressionFromImpressions(operatorId: String): String {
+        val active = runCatching {
+            impressionRepository.listForCharacter("operator", operatorId, "active", limit = 20)
+        }.getOrDefault(emptyList())
+        val frozen = runCatching {
+            impressionRepository.listForCharacter("operator", operatorId, "frozen", limit = 20)
+        }.getOrDefault(emptyList())
+        val lines = (active + frozen).map { impression ->
+            ImpressionText.Line(
+                value = impression.value,
+                layer = impression.layer,
+                confidence = impression.confidence,
+                updatedAt = impression.updatedAt,
+                status = impression.status,
+            )
+        }
+        return ImpressionText.format(lines)
+    }
 
     /** oracle `buildPrivateGroupContext` :3708-3728：该干员所在群聊的最近滚动摘要。 */
     private suspend fun buildPrivateGroupContext(operatorId: String, query: String): String {

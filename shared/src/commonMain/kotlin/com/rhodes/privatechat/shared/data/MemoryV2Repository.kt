@@ -9,6 +9,7 @@ import com.rhodes.privatechat.shared.domain.memory.MemoryDiagnostics
 import com.rhodes.privatechat.shared.domain.memory.ImpressionEvidencePlanner
 import com.rhodes.privatechat.shared.domain.memory.MemoryEntityExtractor
 import com.rhodes.privatechat.shared.domain.memory.MemoryParseRules
+import com.rhodes.privatechat.shared.domain.persona.TraitNote
 import com.rhodes.privatechat.shared.model.MemoryBatch
 import com.rhodes.privatechat.shared.model.MemoryItem
 import com.rhodes.privatechat.shared.model.MemoryLevel
@@ -197,6 +198,61 @@ class MemoryV2Repository(private val wrapper: DatabaseWrapper) {
         upsertImpressions(items, now)
         return ImpressionBuilder.build(items).size
     }
+
+    /**
+     * 性格观察（P3）：按唯一键 (operatorId, kind, situation, behavior) 查；
+     * 已存在则 seenCount+1（evidence 非空时更新），否则插入新行。
+     */
+    suspend fun upsertTrait(operatorId: String, note: TraitNote, now: Long) {
+        val situation = note.situation.trim()
+        val behavior = note.behavior.trim()
+        if (situation.isEmpty() || behavior.isEmpty()) return
+        val kind = note.kind.ifBlank { "trait" }
+        withContext(DatabaseDispatcher.dispatcher) {
+            db.transaction {
+                val existing = db.operatorTraitsQueries
+                    .selectTraitByKey(operatorId, kind, situation, behavior)
+                    .executeAsOneOrNull()
+                if (existing != null) {
+                    db.operatorTraitsQueries.bumpSeen(
+                        id = existing.id,
+                        evidence = note.evidence,
+                        lastSeenAt = now,
+                        updatedAt = now,
+                    )
+                } else {
+                    db.operatorTraitsQueries.insertTrait(
+                        operatorId = operatorId,
+                        kind = kind,
+                        situation = situation,
+                        behavior = behavior,
+                        evidence = note.evidence,
+                        seenCount = note.seenCount.coerceAtLeast(1).toLong(),
+                        lastSeenAt = now,
+                        createdAt = now,
+                        updatedAt = now,
+                    )
+                }
+            }
+        }
+    }
+
+    /** 读某角色最近/最常被观察到的性格倾向（seenCount 降序，同次数按 lastSeenAt 降序）。 */
+    suspend fun listTraits(operatorId: String, limit: Int = 5): List<TraitNote> =
+        withContext(DatabaseDispatcher.dispatcher) {
+            db.operatorTraitsQueries.selectTraitsByOwner(operatorId, limit.toLong())
+                .executeAsList()
+                .map { row ->
+                    TraitNote(
+                        kind = row.kind,
+                        situation = row.situation,
+                        behavior = row.behavior,
+                        evidence = row.evidence,
+                        seenCount = row.seenCount.toInt(),
+                        lastSeenAt = row.lastSeenAt,
+                    )
+                }
+        }
 
     suspend fun listMemoryEntities(ownerType: String, ownerId: String, limit: Int): List<MemoryEntityRef> =
         entityRepository.listEntities(ownerType, ownerId, limit)

@@ -384,6 +384,7 @@ class DefaultReplyCodec : ModelOutputCodec {
         val emotion = captureTag(text, "心情")
         val location = captureTag(text, "位置")
         val continuity = captureTag(text, "本轮简述")
+        val mood = captureTag(text, "情绪")
         val segments = mutableListOf<Segment>()
         Regex("【(旁白|台词|台詞)】(?:[：:])?([\\s\\S]*?)(?=【(?:旁白|台词|台詞)】(?:[：:])?|$)")
             .findAll(text)
@@ -392,7 +393,7 @@ class DefaultReplyCodec : ModelOutputCodec {
                 val content = match.groupValues[2].trim()
                 if (content.isNotBlank()) segments += Segment(type = type, content = content)
             }
-        if (state.isBlank() && emotion.isBlank() && location.isBlank() && segments.isEmpty()) {
+        if (state.isBlank() && emotion.isBlank() && location.isBlank() && mood.isBlank() && segments.isEmpty()) {
             return OfflineModeResponse()
         }
         return OfflineModeResponse(
@@ -400,12 +401,13 @@ class DefaultReplyCodec : ModelOutputCodec {
             state = state,
             location = location,
             continuity = continuity,
+            mood = mood,
             segments = segments,
         )
     }
 
     private fun captureTag(text: String, label: String): String =
-        Regex("【$label】(?:[：:])?([^\\n]*?)(?=【|$)").find(text)?.groupValues?.get(1)?.trim().orEmpty()
+        Regex("【$label】(?:[：:])?([^\\n]*)").find(text)?.groupValues?.get(1)?.trim().orEmpty()
 
     private fun looksLikeJson(text: String): Boolean {
         val t = text.trim()

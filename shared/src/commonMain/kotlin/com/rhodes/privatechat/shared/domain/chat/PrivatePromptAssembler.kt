@@ -69,6 +69,8 @@ class PrivatePromptAssembler(
     private val config: ChatEngineConfig = ChatEngineConfig(),
     /** PLF 个人语言指纹注入端口（默认 [PlfPromptPort.NONE]：关闭时 system 逐字节零变化）。 */
     private val plf: PlfPromptPort = PlfPromptPort.NONE,
+    /** 0.7.1 人格状态槽位（默认 NONE：关闭时 system 逐字节零变化）。 */
+    private val mood: MoodPromptPort = MoodPromptPort.NONE,
 ) : PromptAssembler {
 
     override suspend fun build(request: PromptBuildRequest): List<AiMessage> {
@@ -224,7 +226,7 @@ class PrivatePromptAssembler(
             .orEmpty()
         val previousTurnAdvance = continuityState?.turnAdvance.orEmpty().trim().take(40).takeIf { it.isNotBlank() && it != "无" }
         val behavior = settings.getCustomPromptModuleOrNull("behavior", "private", mode)
-            ?: PromptModuleDefaults.behavior("private", mode)
+            ?: PromptModuleDefaults.behavior("private", mode, moodAware = settings.personaSystemEnabled)
         val foundation = applicationSafetyBoundary() + "\n\n" + behavior
         val archiveNoteBlock = archiveNote.takeIf { it.isNotBlank() }?.let {
             "【续写备注】\n$it\n用户本轮明确发言与这条备注冲突时，以用户本轮发言为准。\n"
@@ -261,7 +263,8 @@ class PrivatePromptAssembler(
                 factsPresent = sessionMessages.isNotEmpty(),
             ),
         )
-        val systemContent = (listOf(foundation, protocol, tagProtocol, narrationProtocol, com.rhodes.privatechat.shared.prompt.LanguageModeRule.TEXT) + listOf(plfSuffix))
+        val moodBlock = runCatching { mood.systemBlock(session.operatorId, session.id, mode, request.userContent) }.getOrDefault("")
+        val systemContent = (listOf(foundation, protocol, moodBlock, tagProtocol, narrationProtocol, com.rhodes.privatechat.shared.prompt.LanguageModeRule.TEXT) + listOf(plfSuffix))
             .filter { it.isNotBlank() }
             .joinToString("\n\n")
 
@@ -303,11 +306,16 @@ class PrivatePromptAssembler(
         }
         if (request.userContent.isNotBlank()) {
             messages.add(AiMessage("user", "【用户本轮消息】\n用户：${request.userContent}"))
-            messages.add(AiMessage("user", """
+            val tailRaw = """
                 【输出要求】
-                第一行必须是【状态】。先依次输出【状态】【心情】【位置】【私聊回合状态】【当前主线】【用户本轮作用】【本轮承接】【本轮新增推进】【主线状态】【未收束事项】，字段只写短词组，不要写成句子。
+                第一行必须是【状态】。先依次输出【状态】【心情】【位置】${PrivateMoodSignal.TAG}【私聊回合状态】【当前主线】【用户本轮作用】【本轮承接】【本轮新增推进】【主线状态】【未收束事项】，字段只写短词组，不要写成句子。
+                ${PrivateMoodSignal.FINAL_HINT}
                 完成上述字段后，才输出${if (mode == "online") "【台词】" else "【旁白】和【台词】"}。
-            """.trimIndent()))
+            """.trimIndent()
+            val tail = if (settings.personaSystemEnabled) tailRaw else tailRaw
+                .lines().filterNot { it == PrivateMoodSignal.FINAL_HINT }.joinToString("\n")
+                .replace(PrivateMoodSignal.TAG, "")
+            messages.add(AiMessage("user", tail))
         }
 
         // —— 8. 手动上下文上限裁剪（oracle :3484-3501）——
@@ -364,20 +372,22 @@ class PrivatePromptAssembler(
     """.trimIndent()
 
     /** oracle :3341-3381 默认标签协议（online/offline 双形态）。 */
-    private fun buildDefaultTagProtocol(mode: String, settings: SettingsRepository): String = """
+    private fun buildDefaultTagProtocol(mode: String, settings: SettingsRepository): String {
+        val raw = """
         |【回复格式】
         |- 只能输出规定的中文标签和正文，不要输出 JSON、Markdown、代码块、解释或额外前缀。
         |- 禁止输出任何 HTML/XML 标签，包括 <br>、<br/>、</br>、<p>、</p>、<div>、</div>；段落之间只使用普通换行。
-        |- 必须先依次输出【状态】【心情】【位置】【本轮简述】，每个标签必须恰好一次，不能省略、合并或调换顺序。
+        |- 必须先依次输出${PrivateMoodSignal.ORDER}，每个标签必须恰好一次，不能省略、合并或调换顺序。
         |- 【状态】写角色正在进行的动作、姿势或互动状态，必须不超过10字。
         |- 【心情】写角色当前最主要的情绪，必须不超过5字。
         |- 【位置】写角色当前所在地点、可辨认位置或线上状态，必须不超过10字。
         |- 【本轮简述】写当前主线、已经发生的进展和未结束事项，必须不超过160字。
-        |- 即使本轮没有明显变化，也必须填写这四项：状态填写“保持原状”或当前持续动作；心情填写最接近的情绪；位置沿用最近已确认位置，没有依据时填写“位置未明确”；本轮简述填写当前事实，不得省略。
+        |${PrivateMoodSignal.RULE}
+        |- ${PrivateMoodSignal.ALWAYS_FILL}
         |- 【旁白】写第三人称的可见动作、环境或即时场景变化；【台词】写角色实际说出口或发送给用户的话。至少一条【台词】。
         |- ${if (mode == "online") """
             |【线上台词数量与标签规则】
-            |线上模式仍然必须先输出【状态】【心情】【位置】【本轮简述】，但禁止输出【旁白】；状态标签不是台词，不能省略。
+            |线上模式仍然必须先输出${PrivateMoodSignal.ORDER}，但禁止输出【旁白】；状态标签不是台词，不能省略。
             |线上模式只能输出【台词】，不得输出【旁白】。本轮必须输出${settings.diaSegMin}~${settings.diaSegMax}段台词，每段${settings.diaMin}~${settings.diaMax}字。
             |这里的一段台词就是应用中的一条独立聊天消息、一个独立气泡，不是同一气泡中的换行、空行、编号或两个自然段。
             |每一段台词前必须单独输出一次【台词】标签；有N段台词就必须有N个【台词】标签。每个标签后只能写一段正文；下一段台词必须重新写【台词】标签。
@@ -395,11 +405,26 @@ class PrivatePromptAssembler(
         |- 【状态】整理木盒
         |- 【心情】害羞
         |- 【位置】帐篷内
+        |- ${PrivateMoodSignal.EXAMPLE}
         |- 【本轮简述】用户提出想去角色房间，角色犹豫后同意带用户进去。
         |- 【旁白】角色攥紧手里的木盒，视线躲闪了一下。
         |- 【台词】那、那你跟我来吧……但是不许笑我。
         |- 不要输出任何未定义标签或标签外解释。
     """.trimMargin()
+        if (settings.personaSystemEnabled) return raw
+        return stripMoodSignal(raw)
+    }
+
+    /** 人格开关关闭：剥掉本版加进默认协议的【情绪】内容，让 system 回到 0.6.0 的样子。 */
+    private fun stripMoodSignal(text: String): String = text
+        .replace("必须先依次输出${PrivateMoodSignal.ORDER}", "必须先依次输出【状态】【心情】【位置】【本轮简述】")
+        .replace("必须先输出${PrivateMoodSignal.ORDER}", "必须先输出【状态】【心情】【位置】【本轮简述】")
+        .replace(PrivateMoodSignal.RULE + "\n", "")
+        .replace(
+            PrivateMoodSignal.ALWAYS_FILL,
+            "即使本轮没有明显变化，也必须填写这四项：状态填写“保持原状”或当前持续动作；心情填写最接近的情绪；位置沿用最近已确认位置，没有依据时填写“位置未明确”；本轮简述填写当前事实，不得省略。",
+        )
+        .replace("- ${PrivateMoodSignal.EXAMPLE}\n", "")
 
     /** oracle :3597-3601（previousReplyShape）。 */
     private fun previousReplyShape(message: ChatMessage): String = runCatching {

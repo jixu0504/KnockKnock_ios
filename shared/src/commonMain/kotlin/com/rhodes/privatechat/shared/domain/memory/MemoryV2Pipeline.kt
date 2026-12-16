@@ -12,6 +12,8 @@ import com.rhodes.privatechat.shared.model.MemoryLink
 import com.rhodes.privatechat.shared.model.MemorySourceItem
 import com.rhodes.privatechat.shared.model.MemorySourceKind
 import com.rhodes.privatechat.shared.network.AIService
+import com.rhodes.privatechat.shared.domain.persona.TraitParser
+import com.rhodes.privatechat.shared.domain.persona.TraitPrompt
 import com.rhodes.privatechat.shared.prompt.MemoryV2PromptTemplates
 import com.rhodes.privatechat.shared.settings.SettingsRepository
 import com.rhodes.privatechat.shared.vector.MemoryVectorService
@@ -216,6 +218,15 @@ class MemoryV2Pipeline(
                 ))
             }
             repository.completeMemorySource(sourceId, claimToken)
+            // P3 性格观察：L1 保存成功后顺带抽一次 traits（失败只记诊断，不影响记忆主流程）
+            if (settings.personaSystemEnabled) {
+                runCatching {
+                    extractTraits(operatorId, messages, sessionId)
+                }.onFailure { error ->
+                    if (error is kotlinx.coroutines.CancellationException && error !is kotlinx.coroutines.TimeoutCancellationException) throw error
+                    MemoryDiagnostics.log("Persona/Traits", "性格观察抽取失败（已忽略）：会话=$sessionId 原因=${error.message?.take(80) ?: error::class.simpleName}")
+                }
+            }
             if (settings.privateMemoryPromotionEnabled) {
                 runCatching {
                     maybePromotePrivateMemory(operatorId, thresholdL1 = settings.memoryV2PromoteL1Threshold, thresholdL2 = settings.memoryV2PromoteL2Threshold)
@@ -835,6 +846,28 @@ class MemoryV2Pipeline(
         )
         val raw = withTimeout(50_000) { requestMemoryModel(messages, "MemoryL1_${sourceKind.name}") }
         return parseRules.parseExtractedL1(raw, ownerType, ownerId, sourceKind, sourceRefId, sessionId)
+    }
+
+    /**
+     * P3 性格观察抽取：把本窗口消息拼成文本 → 模型按 [TraitPrompt] 输出 JSON → [TraitParser] 宽容解析
+     * → 逐条按唯一键 upsert（seenCount+1）。调用方用 runCatching 包裹，本函数可抛异常。
+     */
+    private suspend fun extractTraits(operatorId: String, messages: List<ChatMessage>, sessionId: String) {
+        if (!settings.personaSystemEnabled) return
+        val text = messages.joinToString("\n") { formatPrivateMessage(it) }
+            .trim()
+            .take(4000)
+        if (text.isEmpty()) return
+        val raw = withTimeout(30_000) {
+            requestMemoryModel(listOf(AiMessage("system", TraitPrompt.build(text))), "MemoryTraits")
+        }
+        val notes = TraitParser.parse(raw)
+        if (notes.isEmpty()) return
+        val now = nowMillis()
+        notes.forEach { note ->
+            repository.memoryV2.upsertTrait(operatorId, note, now)
+        }
+        MemoryDiagnostics.log("Persona/Traits", "性格观察抽取完成：会话=$sessionId 条数=${notes.size}")
     }
 
     private suspend fun extractGroupL1(groupId: String, groupName: String, text: String, sourceRefId: String): List<MemoryItem> {

@@ -43,6 +43,8 @@ struct SettingsView: View {
     /// 记忆设置（settings 键：`memory_v2_enabled` / `private_recall_relationship_memory`）
     @State private var memoryV2Enabled = true
     @State private var relationshipMemoryRecall = true
+    /// 0.7.1 人格系统总开关（settings 键：`persona_system_enabled`）
+    @State private var personaSystemEnabled = true
     /// 记忆卡片当前页签（开关 / 保留期 / 维护）
     @State private var memoryTab: MemoryTab = .switches
 
@@ -104,6 +106,7 @@ struct SettingsView: View {
             await environment.refreshCounts()
             settings.refreshSnapshot()
             loadMemorySettings()
+            personaSystemEnabled = await environment.bridge.loadPersonaSystemEnabled()
         }
         .task {
             // T57 截图钩子：`--identity-demo` 自动打开「我的身份」页（仅模拟器自动化使用）
@@ -282,6 +285,30 @@ struct SettingsView: View {
                         environment.bridge.setMemoryPrivacyFlag(key: "memory_v2_enabled", value: newValue)
                         memoryV2Enabled = environment.bridge.memoryPrivacySettings().memoryV2Enabled
                         SelfTestLog.add("settings memory_v2_enabled=\(memoryV2Enabled)")
+                    }
+                )
+            )
+
+            KnockDivider()
+
+            SettingsKnockToggleRow(
+                title: "人格与情绪系统",
+                detail: "开启后代理人有自己的情绪与挂账，会在意的起因未解决前一直记着；关闭后回到没有情绪变化的相处方式。",
+                isOn: Binding(
+                    get: { personaSystemEnabled },
+                    set: { newValue in
+                        personaSystemEnabled = newValue
+                        Task {
+                            let result = await environment.bridge.setPersonaSystemEnabled(newValue)
+                            switch result {
+                            case .success(let readBack):
+                                personaSystemEnabled = readBack
+                                SelfTestLog.add("settings persona_system_enabled=\(readBack)")
+                            case .failure(let error):
+                                personaSystemEnabled = await environment.bridge.loadPersonaSystemEnabled()
+                                SelfTestLog.add("settings persona_system_enabled write failed: \(error.message)")
+                            }
+                        }
                     }
                 )
             )

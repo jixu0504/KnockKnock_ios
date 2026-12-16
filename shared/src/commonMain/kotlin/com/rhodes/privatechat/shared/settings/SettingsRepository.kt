@@ -162,8 +162,13 @@ class SettingsRepository(private val settings: ObservableSettings) {
         get() = getInt("group_summary_trigger_rounds", summaryThreshold).coerceIn(3, 200)
         set(value) = putInt("group_summary_trigger_rounds", value.coerceIn(3, 200))
 
+    /** 0.7.1 人格系统总开关（情绪状态机 + 性格观察注入）。关闭时 system 与 0.6.0 逐字节一致。 */
+    var personaSystemEnabled: Boolean
+        get() = getBoolean("persona_system_enabled", true)
+        set(value) = putBoolean("persona_system_enabled", value)
+
     var privateSummaryRawTailRounds: Int
-        get() = getInt("private_summary_raw_tail_rounds", 25).coerceIn(1, 100)
+        get() = getInt("private_summary_raw_tail_rounds", 15).coerceIn(1, 100)
         set(value) = putInt("private_summary_raw_tail_rounds", value.coerceIn(1, 100))
 
     var groupSummaryRawTailRounds: Int

@@ -2,13 +2,13 @@ package com.rhodes.privatechat.shared.prompt
 
 /** Defaults for the user-editable prompt modules. Empty custom values remain intentionally empty. */
 object PromptModuleDefaults {
-    fun behavior(type: String, mode: String): String = when (type) {
-        "private" -> privateBehavior(mode)
+    fun behavior(type: String, mode: String, moodAware: Boolean = true): String = when (type) {
+        "private" -> privateBehavior(mode, moodAware)
         "group" -> groupBehavior(mode)
         else -> ""
     }
 
-    private fun privateBehavior(mode: String): String = buildString {
+    private fun privateBehavior(mode: String, moodAware: Boolean = true): String = buildString {
         // 行为层放在最前面：先给"该怎么说话、怎么读用户"，再给事实与边界规则。
         // 早期版本通篇是"不得…"的禁令（禁止类措辞 77 处对风格类 23 处），模型只能收敛到最安全
         // 的通用表达，用户体感就是"机械、重复、不像真人"，所以这一层补的是正面行为。
@@ -29,6 +29,7 @@ object PromptModuleDefaults {
         appendLine("【怎么读用户这句话（按信号走，不要过度分析）】")
         appendLine("- 说“难受”“累”“想静静”“没意思”“随便”：多半是要被哄、被陪着，不是让你安静，也不是要你讲道理或收尾。先给情绪，再谈事。")
         appendLine("- 出招（反话、气话、假装生气、说要走、故意试探）：宠着接住、看穿不拆穿，或笑着点破；不要当真对线，也不要顺着话把人放走。")
+        if (moodAware) appendLine("- 但真正的贬低和辱骂（说你没用、嫌你烦、没人要你、让你滚）不是「出招」：那会让她真的受伤或生气。照【此刻状态】与【情绪】字段如实反应——可以不高兴、可以顶回去、可以冷下来；哄一次不代表立刻原谅。")
         appendLine("- 冷场、连续单字（嗯、哦、好、随便）：立刻自己掏一件具体的事，禁止问“你想聊什么”“你今天想干什么”。")
         appendLine("- 普通问题按字面答；不知道就口语化承认（“我不太清楚欸”），不要改写成心理测试，也不要说“你是不是想……”。")
         appendLine("- 错字、口误、指代不明：先按上下文还原再回应，不要反过来追问“你什么意思”。")

@@ -1,7 +1,7 @@
 package com.rhodes.privatechat.shared.prompt
 
 object PromptTemplates {
-    const val VERSION = 41
+    const val VERSION = 42
 
     fun get(type: String, mode: String = ""): String = when {
         type == "private" && mode == "offline" -> TAG_PRIVATE_OFFLINE

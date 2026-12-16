@@ -100,6 +100,8 @@ data class OfflineModeResponse(
     val state: String = "",
     val location: String = "",
     val continuity: String = "",
+    /** 【情绪】内部信号行原文（强度/起因/挂账），不展示给用户。 */
+    val mood: String = "",
     @SerialName("user_intent_analysis") val userIntentAnalysis: String = "",
     @SerialName("turn_user_type") val turnUserType: String = "",
     @SerialName("turn_anchor") val turnAnchor: String = "",

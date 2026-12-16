@@ -139,6 +139,7 @@ class IosAppGraph internal constructor() {
     private val dataBackupBridge = DataBackupBridge(chatRepo, settingsRepo, workScope, mainScope)
     // T58：Markdown 聊天记录导入（解析预览 + 目标角色导入 + 自检）。
     private val markdownImportBridge = MarkdownChatImportBridge(chatRepo, settingsRepo, workScope, mainScope, dbPath)
+    private val moodRuntime = MoodRuntime(dbWrapper, settingsRepo)
     private val chatEngineBridge = ChatEngineBridge(
         chatRepo = chatRepo,
         dbWrapper = dbWrapper,
@@ -147,6 +148,7 @@ class IosAppGraph internal constructor() {
         mainScope = mainScope,
         sessionProvider = sessionBridge,
         plf = plfRuntime,
+        mood = moodRuntime,
     )
     private val groupChatBridge = GroupChatBridge(
         chatRepo = chatRepo,
@@ -272,6 +274,15 @@ class IosAppGraph internal constructor() {
         chatRepo = chatRepo,
         impressionRepo = impressionRepository,
         evidenceRepo = impressionEvidenceRepository,
+        workScope = workScope,
+        mainScope = mainScope,
+    )
+
+    // 0.7.1 人格状态（P4）：情绪概览 + 总开关（只读 operator_state / operators + settings）。
+    private val personaBridge = PersonaBridge(
+        dbWrapper = dbWrapper,
+        settings = settingsRepo,
+        chatRepo = chatRepo,
         workScope = workScope,
         mainScope = mainScope,
     )
@@ -418,6 +429,9 @@ class IosAppGraph internal constructor() {
 
     /** 大家的印象（T82）：impressions 实体表优先（冻结/拒绝/证据），空表回退 memory_items 旧视图。 */
     fun impressions(): ImpressionsBridge = impressionsBridge
+
+    /** 0.7.1 人格状态（P4）：情绪状态概览 JSON + 人格系统总开关读写。 */
+    fun persona(): PersonaBridge = personaBridge
 
     /**
      * T45：启动参数 `--prompt-wiring-selftest` → 自动跑真实提示词/记忆/知识库接线自检。

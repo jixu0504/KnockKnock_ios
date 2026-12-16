@@ -1,0 +1,52 @@
+-- 性格观察（0.7.1 人格—记忆—印象一体化 P3）。
+--
+-- 每个角色（operatorId）多条「情境 → 行为倾向」观察；唯一键 (operatorId, kind, situation, behavior)，
+-- 再次看到同一观察时 seenCount + 1。由记忆抽取链路顺带写入，只用于 system 提示词注入。
+CREATE TABLE IF NOT EXISTS operator_traits (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    operatorId TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'trait',
+    situation TEXT NOT NULL DEFAULT '',
+    behavior TEXT NOT NULL DEFAULT '',
+    evidence TEXT NOT NULL DEFAULT '',
+    seenCount INTEGER NOT NULL DEFAULT 1,
+    lastSeenAt INTEGER NOT NULL DEFAULT 0,
+    createdAt INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(operatorId, kind, situation, behavior)
+);
+
+CREATE INDEX IF NOT EXISTS operator_traits_owner ON operator_traits(operatorId, seenCount, lastSeenAt);
+
+selectTraitsByOwner:
+SELECT id, operatorId, kind, situation, behavior, evidence, seenCount, lastSeenAt, createdAt, updatedAt
+FROM operator_traits
+WHERE operatorId = ?
+ORDER BY seenCount DESC, lastSeenAt DESC
+LIMIT ?;
+
+selectTraitByKey:
+SELECT id, operatorId, kind, situation, behavior, evidence, seenCount, lastSeenAt, createdAt, updatedAt
+FROM operator_traits
+WHERE operatorId = ? AND kind = ? AND situation = ? AND behavior = ?
+LIMIT 1;
+
+insertTrait:
+INSERT INTO operator_traits(operatorId, kind, situation, behavior, evidence, seenCount, lastSeenAt, createdAt, updatedAt)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+bumpSeen:
+UPDATE operator_traits
+SET seenCount = seenCount + 1,
+    evidence = CASE WHEN :evidence != '' THEN :evidence ELSE evidence END,
+    lastSeenAt = :lastSeenAt,
+    updatedAt = :updatedAt
+WHERE id = :id;
+
+selectAllTraits:
+SELECT id, operatorId, kind, situation, behavior, evidence, seenCount, lastSeenAt, createdAt, updatedAt
+FROM operator_traits
+ORDER BY operatorId, seenCount DESC, lastSeenAt DESC;
+
+deleteTraitsByOwner:
+DELETE FROM operator_traits WHERE operatorId = ?;

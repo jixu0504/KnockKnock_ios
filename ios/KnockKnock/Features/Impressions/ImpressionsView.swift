@@ -52,6 +52,9 @@ struct ImpressionsView: View {
     @State private var isLoadingRejected = false
     @State private var rejectedError: String?
     @State private var rejectedBusy: Set<Int64> = []
+    /// 0.7.1 人格状态（页面顶部区块）：有情绪 / 挂账的角色。
+    @State private var personaStates: [PersonaStateItem] = []
+    @State private var personaError: String?
 
     private static let pageSize = 20
     /// 筛选未命中时最多自动续翻的页数（防止一次滚到底把整表读光）。
@@ -75,6 +78,8 @@ struct ImpressionsView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: KnockTokens.spacingM) {
                         headerPanel
+
+                        personaPanel
 
                         if let actionError {
                             KnockErrorPanel(
@@ -236,6 +241,74 @@ struct ImpressionsView: View {
                             color: KnockTokens.textTertiary,
                             lineSpacing: 3
                         )
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - 人格状态（P4）
+
+    /// 页面顶部「人格状态」区块：此刻带着情绪的代理人（情绪徽章 + 起因 + 身份关系）。
+    private var personaPanel: some View {
+        KnockPanel {
+            VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
+                HStack(spacing: KnockTokens.spacingM) {
+                    KnockRowGlyph(systemImage: "heart.text.square.fill")
+                    VStack(alignment: .leading, spacing: KnockTokens.spacingXXS) {
+                        KnockText("人格状态", role: .rowTitle, lineLimit: 1)
+                        KnockText(
+                            "代理人此刻带着的情绪，以及还没解开的结。",
+                            role: .caption,
+                            color: KnockTokens.textSecondary,
+                            lineLimit: 2
+                        )
+                    }
+                    Spacer(minLength: 0)
+                }
+
+                if let personaError {
+                    KnockText(personaError, role: .caption, color: KnockTokens.textTertiary, lineSpacing: 2)
+                } else if personaStates.isEmpty {
+                    KnockText("现在没有谁带着情绪", role: .caption, color: KnockTokens.textTertiary, lineLimit: 2)
+                } else {
+                    VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
+                        ForEach(personaStates) { item in
+                            VStack(alignment: .leading, spacing: KnockTokens.spacingXXS) {
+                                HStack(spacing: KnockTokens.spacingXS) {
+                                    KnockText(item.name, role: .rowTitle, lineLimit: 1)
+                                    KnockBadge(text: item.mood, variant: .accent)
+                                    Spacer(minLength: KnockTokens.spacingXS)
+                                    if !item.relation.isEmpty {
+                                        KnockText(
+                                            item.relation,
+                                            role: .caption,
+                                            color: KnockTokens.textTertiary,
+                                            lineLimit: 1
+                                        )
+                                    }
+                                }
+                                if !item.causeText.isEmpty {
+                                    KnockText(
+                                        "起因：\(item.causeText)",
+                                        role: .caption,
+                                        color: KnockTokens.textSecondary,
+                                        lineSpacing: 2
+                                    )
+                                }
+                                if let tension = item.tension, !tension.isEmpty {
+                                    KnockText(
+                                        "张力：\(tension)",
+                                        role: .caption,
+                                        color: KnockTokens.textTertiary,
+                                        lineSpacing: 2
+                                    )
+                                }
+                            }
+                            if item.id != personaStates.last?.id {
+                                KnockDivider()
+                            }
+                        }
                     }
                 }
             }
@@ -624,6 +697,15 @@ struct ImpressionsView: View {
             snapshot = item
         case .failure(let error):
             errorText = error.message
+        }
+        let personaResult = await environment.bridge.loadPersonaOverview()
+        switch personaResult {
+        case .success(let items):
+            personaStates = items
+            personaError = nil
+        case .failure(let error):
+            personaStates = []
+            personaError = "人格状态读取失败：\(error.message)"
         }
         isLoading = false
     }

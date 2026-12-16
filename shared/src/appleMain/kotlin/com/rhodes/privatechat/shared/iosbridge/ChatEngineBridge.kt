@@ -72,6 +72,8 @@ class ChatEngineBridge internal constructor(
     private val sessionProvider: SessionListBridge,
     /** PLF（个人语言指纹）运行时：提示词注入 + 反馈闭环；null = 未接线（零行为变化）。 */
     private val plf: PlfRuntime? = null,
+    /** 0.7.1 人格系统运行时（情绪状态机）；null = 未接线（零行为变化）。 */
+    private val mood: MoodRuntime? = null,
 ) {
     private val lock = Any()
     private val codec = DefaultReplyCodec()
@@ -81,7 +83,11 @@ class ChatEngineBridge internal constructor(
      * 回退并记录，聊天本身不受影响。
      */
     private val promptWiring: PrivatePromptWiring? = runCatching {
-        PrivatePromptWiring(chatRepo, dbWrapper, settingsRepo, plfPrompt = plf ?: com.rhodes.privatechat.shared.domain.plf.PlfPromptPort.NONE)
+        PrivatePromptWiring(
+            chatRepo, dbWrapper, settingsRepo,
+            plfPrompt = plf ?: com.rhodes.privatechat.shared.domain.plf.PlfPromptPort.NONE,
+            moodPrompt = mood ?: com.rhodes.privatechat.shared.domain.chat.MoodPromptPort.NONE,
+        )
     }.onFailure { wiringLog("构造失败，回退 DemoPromptAssembler：${it.message}") }.getOrNull()
 
     /** 真实供应商配置解析（SettingsRepository + Keychain）；每次发送重新解析。 */
@@ -110,6 +116,7 @@ class ChatEngineBridge internal constructor(
         visionAnalyze = { imageForModel -> analyzeVision(imageForModel) },
         imageForModelResolver = { uri -> imageForModelDataUrl(uri) },
         plfFeedback = plf ?: PlfFeedbackPort.NONE,
+        moodReports = mood ?: com.rhodes.privatechat.shared.domain.chat.MoodReportSink.NONE,
     )
 
     private var activeJob: Job? = null

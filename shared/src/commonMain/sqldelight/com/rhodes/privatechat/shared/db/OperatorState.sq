@@ -1,0 +1,85 @@
+-- 角色情绪状态（0.7.1 人格—记忆—印象一体化 P1）。
+--
+-- 每个角色（operatorId）一行「当前状态」。由应用在每次拼 prompt 前按时间衰减算一次；
+-- 模型每轮只上报【情绪】行（强度/起因/挂账），不直接写本表。
+--
+-- moodLabel 枚举：calm / annoyed / arguing / cold / breakdown / mending
+--   calm      = 基线（平静）
+--   annoyed   = 不悦
+--   arguing   = 争执
+--   cold      = 冷战
+--   breakdown = 崩溃
+--   mending   = 缓和（降档专用过渡态）
+-- moodIntensity 0..9（0 = 无情绪）
+-- moodTab 1 = 有未解决原因（挂账）：此期间不衰减；label 变成 calm/mending 时自动清除
+-- moodSetAt 上次设定时间（衰减起点，epoch ms）
+CREATE TABLE IF NOT EXISTS operator_state (
+    operatorId TEXT NOT NULL PRIMARY KEY,
+    moodLabel TEXT NOT NULL DEFAULT 'calm',
+    moodIntensity INTEGER NOT NULL DEFAULT 0,
+    moodCause TEXT NOT NULL DEFAULT '',
+    moodSetAt INTEGER NOT NULL DEFAULT 0,
+    moodTab INTEGER NOT NULL DEFAULT 0,
+    escalationCandidate TEXT NOT NULL DEFAULT 'calm',
+    escalationStreak INTEGER NOT NULL DEFAULT 0,
+    updatedAt INTEGER NOT NULL DEFAULT 0
+);
+
+-- 状态迁移流水（审计 / 回放 / 度量）——只记状态与原因，不写聊天正文
+CREATE TABLE IF NOT EXISTS operator_state_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    operatorId TEXT NOT NULL,
+    at INTEGER NOT NULL DEFAULT 0,
+    kind TEXT NOT NULL DEFAULT 'enter',      -- enter|deescalate|escalate|repair|decay|tab_set|tab_clear
+    fromLabel TEXT NOT NULL DEFAULT '',
+    toLabel TEXT NOT NULL DEFAULT '',
+    intensity INTEGER NOT NULL DEFAULT 0,
+    cause TEXT NOT NULL DEFAULT '',
+    sessionId TEXT NOT NULL DEFAULT '',
+    messageId TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'app'       -- app|model
+);
+
+CREATE INDEX IF NOT EXISTS operator_state_events_owner ON operator_state_events(operatorId, at);
+
+selectState:
+SELECT operatorId, moodLabel, moodIntensity, moodCause, moodSetAt, moodTab,
+       escalationCandidate, escalationStreak, updatedAt
+FROM operator_state
+WHERE operatorId = ?;
+
+selectAllStates:
+SELECT operatorId, moodLabel, moodIntensity, moodCause, moodSetAt, moodTab,
+       escalationCandidate, escalationStreak, updatedAt
+FROM operator_state;
+
+insertState:
+INSERT OR REPLACE INTO operator_state(operatorId, moodLabel, moodIntensity, moodCause, moodSetAt, moodTab,
+                                      escalationCandidate, escalationStreak, updatedAt)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+updateState:
+UPDATE operator_state
+SET moodLabel = ?, moodIntensity = ?, moodCause = ?, moodSetAt = ?, moodTab = ?,
+    escalationCandidate = ?, escalationStreak = ?, updatedAt = ?
+WHERE operatorId = ?;
+
+deleteState:
+DELETE FROM operator_state WHERE operatorId = ?;
+
+insertEvent:
+INSERT INTO operator_state_events(operatorId, at, kind, fromLabel, toLabel, intensity, cause, sessionId, messageId, source)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+selectEvents:
+SELECT id, operatorId, at, kind, fromLabel, toLabel, intensity, cause, sessionId, messageId, source
+FROM operator_state_events
+WHERE operatorId = ?
+ORDER BY id DESC
+LIMIT ?;
+
+deleteEventsBefore:
+DELETE FROM operator_state_events WHERE operatorId = ? AND at < ?;
+
+clearEvents:
+DELETE FROM operator_state_events WHERE operatorId = ?;
