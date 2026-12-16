@@ -15,6 +15,12 @@ import com.rhodes.privatechat.shared.prompt.PromptModuleDefaults
 import com.rhodes.privatechat.shared.prompt.PromptPlaceholderRegistry
 import com.rhodes.privatechat.shared.prompt.PromptRender
 import com.rhodes.privatechat.shared.prompt.PromptTemplates
+import com.rhodes.privatechat.shared.prompt.contract.PrivatePromptContractText
+import com.rhodes.privatechat.shared.prompt.engine.PrivatePromptSegments
+import com.rhodes.privatechat.shared.prompt.engine.PromptAssembler as PromptEngineV2Assembler
+import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblyContext
+import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblyReport
+import com.rhodes.privatechat.shared.prompt.engine.PromptRegistry
 import com.rhodes.privatechat.shared.settings.SettingsRepository
 import kotlinx.coroutines.CancellationException
 import kotlin.time.TimeSource
@@ -69,7 +75,15 @@ class PrivatePromptAssembler(
     private val config: ChatEngineConfig = ChatEngineConfig(),
     /** PLF 个人语言指纹注入端口（默认 [PlfPromptPort.NONE]：关闭时 system 逐字节零变化）。 */
     private val plf: PlfPromptPort = PlfPromptPort.NONE,
+    /** Prompt Engine V2 组装器（私聊段注册表）；仅当 settings.promptEngineV2Enabled=true 时被使用。 */
+    private val engineV2: PromptEngineV2Assembler = PromptEngineV2Assembler(PrivatePromptSegments.registry()),
+    /** 装配报告回调（只含段 id / 计数 / 跳过原因 / hash，不含任何正文、聊天内容或密钥；默认丢弃）。 */
+    private val onAssemblyReport: (PromptAssemblyReport) -> Unit = {},
 ) : PromptAssembler {
+
+    /** 最近一次 V2 装配生成的报告（Legacy 模式下为 null；不含原文内容，可安全打日志/展示）。 */
+    var lastAssemblyReport: PromptAssemblyReport? = null
+        private set
 
     override suspend fun build(request: PromptBuildRequest): List<AiMessage> {
         val session = request.session
@@ -225,14 +239,15 @@ class PrivatePromptAssembler(
         val previousTurnAdvance = continuityState?.turnAdvance.orEmpty().trim().take(40).takeIf { it.isNotBlank() && it != "无" }
         val behavior = settings.getCustomPromptModuleOrNull("behavior", "private", mode)
             ?: PromptModuleDefaults.behavior("private", mode)
-        val foundation = applicationSafetyBoundary() + "\n\n" + behavior
+        val safetyBoundary = applicationSafetyBoundary()
+        val foundation = safetyBoundary + "\n\n" + behavior
         val archiveNoteBlock = archiveNote.takeIf { it.isNotBlank() }?.let {
             "【续写备注】\n$it\n用户本轮明确发言与这条备注冲突时，以用户本轮发言为准。\n"
         }.orEmpty()
         val defaultTagProtocol = buildDefaultTagProtocol(mode, settings)
+        val customProtocolModule = settings.getCustomPromptModuleOrNull("protocol", "private", mode)
         val customTagProtocol = PromptRender.applyTemplate(
-            settings.getCustomPromptModuleOrNull("protocol", "private", mode)
-                ?: PromptModuleDefaults.outputProtocol("private", mode),
+            customProtocolModule ?: PromptModuleDefaults.outputProtocol("private", mode),
             replacements,
         )
         // 修复：自定义模板路径下固定输出协议也必须渲染占位符（否则模型看到 {{DIA_SEG_MIN}} 原始占位符）
@@ -240,7 +255,7 @@ class PrivatePromptAssembler(
             PromptModuleDefaults.outputProtocol("private", mode),
             replacements,
         )
-        val tagProtocol = if (isCustomTemplate) {
+        val legacyTagProtocol = if (isCustomTemplate) {
             "【用户自定义表达补充】\n$customTagProtocol\n\n【应用固定输出协议，必须优先遵守】\n$requiredTagProtocol"
         } else defaultTagProtocol
         val narrationProtocol = PromptModuleDefaults.narrationProtocol(mode)
@@ -261,9 +276,43 @@ class PrivatePromptAssembler(
                 factsPresent = sessionMessages.isNotEmpty(),
             ),
         )
-        val systemContent = (listOf(foundation, protocol, tagProtocol, narrationProtocol, com.rhodes.privatechat.shared.prompt.LanguageModeRule.TEXT) + listOf(plfSuffix))
-            .filter { it.isNotBlank() }
-            .joinToString("\n\n")
+        val languageModeText = com.rhodes.privatechat.shared.prompt.LanguageModeRule.TEXT
+        val useEngineV2 = settings.promptEngineV2Enabled
+        val systemContent: String
+        if (useEngineV2) {
+            // Prompt Engine V2：同一份输入上下文 → 7 个语义段 → PromptAssembler 组装 + Assembly Report。
+            // 输出协议只注入一份统一 OutputContract（10 字段；4 字段旧格式由 Parser 兼容），
+            // 尾部的【输出要求】降为指向该协议的指针。
+            // 只有用户自定义了 protocol 模块时才追加「用户自定义表达补充」；
+            // 否则固定协议本身就是唯一一份，避免把默认协议文本再注入第二遍。
+            val unifiedContract = if (isCustomTemplate && customProtocolModule != null) {
+                PrivatePromptContractText.customTemplateProtocol(customTagProtocol, mode, settings)
+            } else {
+                PrivatePromptContractText.unified(mode, settings)
+            }
+            val assemblyContext = PromptAssemblyContext(
+                type = "private",
+                mode = mode,
+                values = mapOf(
+                    PromptRegistry.ID_APP_FOUNDATION to safetyBoundary,
+                    PrivatePromptSegments.ID_BEHAVIOR_BASE to behavior,
+                    PromptRegistry.ID_PERSONA_IDENTITY to protocol,
+                    PromptRegistry.ID_OUTPUT_CONTRACT to unifiedContract,
+                    PrivatePromptSegments.ID_OUTPUT_NARRATION to narrationProtocol,
+                    PrivatePromptSegments.ID_LANGUAGE_MODE to languageModeText,
+                    PromptRegistry.ID_VOICE_PLF to plfSuffix,
+                ),
+            )
+            val assemblyResult = engineV2.assemble(assemblyContext)
+            lastAssemblyReport = assemblyResult.report
+            onAssemblyReport(assemblyResult.report)
+            systemContent = assemblyResult.text
+        } else {
+            lastAssemblyReport = null
+            systemContent = (listOf(foundation, protocol, legacyTagProtocol, narrationProtocol, languageModeText) + listOf(plfSuffix))
+                .filter { it.isNotBlank() }
+                .joinToString("\n\n")
+        }
 
         // —— 7. 消息序列组装（oracle :3395-3451）——
         val messages = mutableListOf(AiMessage("system", systemContent))
@@ -303,11 +352,18 @@ class PrivatePromptAssembler(
         }
         if (request.userContent.isNotBlank()) {
             messages.add(AiMessage("user", "【用户本轮消息】\n用户：${request.userContent}"))
-            messages.add(AiMessage("user", """
-                【输出要求】
-                第一行必须是【状态】。先依次输出【状态】【心情】【位置】【私聊回合状态】【当前主线】【用户本轮作用】【本轮承接】【本轮新增推进】【主线状态】【未收束事项】，字段只写短词组，不要写成句子。
-                完成上述字段后，才输出${if (mode == "online") "【台词】" else "【旁白】和【台词】"}。
-            """.trimIndent()))
+            messages.add(
+                AiMessage(
+                    "user",
+                    if (useEngineV2) PrivatePromptContractText.TAIL_POINTER else {
+                        """
+                        【输出要求】
+                        第一行必须是【状态】。先依次输出【状态】【心情】【位置】【私聊回合状态】【当前主线】【用户本轮作用】【本轮承接】【本轮新增推进】【主线状态】【未收束事项】，字段只写短词组，不要写成句子。
+                        完成上述字段后，才输出${if (mode == "online") "【台词】" else "【旁白】和【台词】"}。
+                        """.trimIndent()
+                    },
+                ),
+            )
         }
 
         // —— 8. 手动上下文上限裁剪（oracle :3484-3501）——
