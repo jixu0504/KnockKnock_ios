@@ -5,6 +5,8 @@ package com.rhodes.privatechat.shared.domain.chat
 import com.rhodes.privatechat.shared.model.ChatMessage
 import com.rhodes.privatechat.shared.model.OfflineModeResponse
 import com.rhodes.privatechat.shared.model.Segment
+import com.rhodes.privatechat.shared.prompt.contract.OutputContractParser
+import com.rhodes.privatechat.shared.prompt.contract.ParsedOutputAdapter
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -377,13 +379,14 @@ class DefaultReplyCodec : ModelOutputCodec {
         strictJson.decodeFromString(OfflineModeResponse.serializer(), raw)
     }.getOrNull()
 
-    /** 【状态】…【台词】… 标签脚本解析（AIService.parseScriptResponse 的最小等价）。 */
+    /**
+     * 【状态】…【台词】… 标签脚本解析。
+     * 字段解析统一走 [OutputContractParser]（10 字段 + 4 字段旧格式兼容；修掉旧 captureTag 跨行 bug），
+     * 结果经 [ParsedOutputAdapter] 适配回 [OfflineModeResponse]。
+     */
     private fun parseScriptResponse(raw: String): OfflineModeResponse {
         val text = raw.removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
-        val state = captureTag(text, "状态")
-        val emotion = captureTag(text, "心情")
-        val location = captureTag(text, "位置")
-        val continuity = captureTag(text, "本轮简述")
+        val parsed = OutputContractParser.parsePrivate(text)
         val segments = mutableListOf<Segment>()
         Regex("【(旁白|台词|台詞)】(?:[：:])?([\\s\\S]*?)(?=【(?:旁白|台词|台詞)】(?:[：:])?|$)")
             .findAll(text)
@@ -392,20 +395,11 @@ class DefaultReplyCodec : ModelOutputCodec {
                 val content = match.groupValues[2].trim()
                 if (content.isNotBlank()) segments += Segment(type = type, content = content)
             }
-        if (state.isBlank() && emotion.isBlank() && location.isBlank() && segments.isEmpty()) {
+        if (parsed.presentFields.isEmpty() && segments.isEmpty()) {
             return OfflineModeResponse()
         }
-        return OfflineModeResponse(
-            emotion = emotion,
-            state = state,
-            location = location,
-            continuity = continuity,
-            segments = segments,
-        )
+        return ParsedOutputAdapter.toOfflineModeResponse(parsed).copy(segments = segments)
     }
-
-    private fun captureTag(text: String, label: String): String =
-        Regex("【$label】(?:[：:])?([^\\n]*?)(?=【|$)").find(text)?.groupValues?.get(1)?.trim().orEmpty()
 
     private fun looksLikeJson(text: String): Boolean {
         val t = text.trim()
