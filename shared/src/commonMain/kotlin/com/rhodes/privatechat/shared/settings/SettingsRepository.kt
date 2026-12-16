@@ -137,6 +137,11 @@ class SettingsRepository(private val settings: ObservableSettings) {
         get() = getBoolean("debug_log_payloads_enabled", false)
         set(value) = putBoolean("debug_log_payloads_enabled", value)
 
+    /** Prompt Engine V2 总开关（M1-B 基础设施）；默认 false，M1 未全部完成/验收前不得开启。 */
+    var promptEngineV2Enabled: Boolean
+        get() = getBoolean("prompt_engine_v2_enabled", false)
+        set(value) = putBoolean("prompt_engine_v2_enabled", value)
+
     var messageCounter: Int
         get() = getInt("msg_counter", 0)
         set(value) = putInt("msg_counter", value)
