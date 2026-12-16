@@ -119,7 +119,12 @@ object GroupPromptTexts {
         else -> "群内用户正在安静地观察，没有发言。"
     }
 
-    /** oracle :1567-1572 输出检查清单（段数字数由 settings 渲染）。 */
+    /**
+     * oracle :1567-1572 输出检查清单（Legacy 原文，段数字数由 settings 渲染）。
+     * 【M1-D-A】其中的回合状态字段定义与 groupOutputProtocol 重复；V2 去重版见
+     * `prompt/contract/GroupPromptContractText.checklist`（不再复述字段定义，只指向 system 协议）。
+     * 本 Legacy 文本在 M1-D-C 接入 V2 前保持原样。
+     */
     fun outputChecklist(
         mode: String,
         groupNarSegMin: Int,

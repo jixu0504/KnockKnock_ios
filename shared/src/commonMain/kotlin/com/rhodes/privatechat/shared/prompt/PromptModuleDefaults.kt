@@ -296,6 +296,11 @@ object PromptModuleDefaults {
         - 一轮只推进一个话题，禁止同一轮内并列推进两个话题；旧话题即使在背景里出现，也只能是半句带过，不得单独成段。
     """.trimIndent()
 
+    /**
+     * 【M1-D-A】Legacy 群聊输出协议（0.6.0 原文，保留用于 Legacy 回退与对照，Golden 锚点不动）。
+     * 群聊回合状态字段定义的**权威来源已迁至** `prompt/contract/GroupPromptContractText.kt`
+     * （从 OutputContract.GROUP 渲染）；不要在本文本里新增第二份字段定义。
+     */
     private fun groupOutputProtocol(mode: String): String = """
         【群聊回复格式】
         - 不要输出 JSON、Markdown、代码块或标签外解释。
