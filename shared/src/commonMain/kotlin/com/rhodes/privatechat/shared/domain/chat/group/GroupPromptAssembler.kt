@@ -15,6 +15,13 @@ import com.rhodes.privatechat.shared.model.GroupTurnState
 import com.rhodes.privatechat.shared.model.Operator
 import com.rhodes.privatechat.shared.model.trimPromptHistory
 import com.rhodes.privatechat.shared.prompt.PromptModuleDefaults
+import com.rhodes.privatechat.shared.prompt.contract.GroupPromptContractText
+import com.rhodes.privatechat.shared.prompt.engine.GroupPromptSegments
+import com.rhodes.privatechat.shared.prompt.engine.PrivatePromptSegments
+import com.rhodes.privatechat.shared.prompt.engine.PromptAssembler as PromptEngineV2Assembler
+import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblyContext
+import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblyReport
+import com.rhodes.privatechat.shared.prompt.engine.PromptRegistry
 import com.rhodes.privatechat.shared.prompt.PromptRender
 import com.rhodes.privatechat.shared.settings.SettingsRepository
 import kotlinx.coroutines.CancellationException
@@ -185,7 +192,15 @@ class DefaultGroupPromptAssembler(
     private val onStage: (stage: String, outcome: String) -> Unit = { _, _ -> },
     /** PLF 个人语言指纹注入端口（默认 [PlfPromptPort.NONE]：关闭时 system 逐字节零变化）。 */
     private val plf: PlfPromptPort = PlfPromptPort.NONE,
+    /** Prompt Engine V2 组装器（群聊段注册表，不含 output.checklist——它在 Legacy 中是尾部 user 消息）。 */
+    private val engineV2: PromptEngineV2Assembler = PromptEngineV2Assembler(GroupPromptSegments.registry(includeChecklist = false)),
+    /** 装配报告回调（只含段 id / 计数 / 跳过原因 / hash，不含正文或隐私；默认丢弃）。 */
+    private val onAssemblyReport: (PromptAssemblyReport) -> Unit = {},
 ) : GroupPromptAssembler {
+
+    /** 最近一次 V2 装配生成的报告（Legacy 模式为 null；不含原文内容，可安全记录日志）。 */
+    var lastAssemblyReport: PromptAssemblyReport? = null
+        private set
 
     /** 0.4.3 R4：临时群聊成员私聊背景采集（只读；非 tmpgroup_ 会话恒为空）。 */
     private val tempGroupPrivateContextBuilder = TempGroupPrivateContextBuilder(store, extras, settings)
@@ -516,22 +531,39 @@ class DefaultGroupPromptAssembler(
         } ?: requiredGroupProtocol
         // 导演群聊专属：导演本人在场外，任何可见内容都不得描写导演（该约束只对群聊导演模式生效，
         // 私聊导演模式仍由共用 narrationProtocol 处理）。
-        val narrationProtocol = PromptModuleDefaults.narrationProtocol(mode) +
-            if (mode == "director") {
-                """
+        val narrationBase = PromptModuleDefaults.narrationProtocol(mode)
+        val directorNarrationBlock = if (mode == "director") {
+            """
 
-                【导演群聊旁白约束】
-                - 用户是导演，本人不在场景内。旁白不得描写导演的动作、姿势、位置、外貌、表情、情绪或状态，也不得出现任何暗示导演在场的描写。
-                - 成员台词不得对导演说话、提问、请示、邀请参与或等待导演反应；成员只彼此交流并按导演指令行事。
-                - 【发言人】标签下只写角色真正说出口的话；动作、表情、姿态、手势、位置移动、镜头与环境一律写进【旁白】，禁止用括号夹在台词里。导演指令中的括号是舞台提示，禁止照搬成台词格式。
-                - 台词行禁止「引号外夹叙述」：不得写成“A。”他没回头，声音压得平直如尺，“B。”这类把动作/神态插在两句引号之间的形式。台词行里要么整行都是角色说出口的话（可加引号，也可不加），要么把动作神态单独写成上一条【旁白】；确需表达「边动边说」时，用【旁白】写动作、下一段【发言人】写台词。
-                - 若导演指令只给出声音、光线、震动、敲门等现象：允许写「门外有脚步声」「有影子晃过」这类现象本身，但严禁给出任何体貌或量化细节（肩线、重心、喉结、呼吸、步态、身高、疤痕、角度、厘米、毫秒等一律禁止）；不要把这个存在写成在场角色，也不要让它发言或做出可辨识的动作。若历史里已经出现过这类体貌描写，本轮不得沿用或继续扩写，只保留「门外有人／外面有动静」这一层信息。成员可以戒备、询问、后退、开门，但不得替未知来客定性、命名或描述外形。
-                - 除专有名词与代号（如 B-7、HIA、HAND、TOPS、Random Play、W-Engine、Fairy、Eous）外，旁白与台词必须全部使用简体中文，禁止夹杂英文单词、英文缩写或中英混写（例如把「门缝扩大至两指宽」写成「门缝 widening 至两指宽」）。
-                - 台词行只能写角色说出口的话。判断标准：这句话能被人原样念出来、加上引号也不别扭。像「右脚未抬，足弓持续施压」「肩线绷直」这类描述动作、姿态、位置、表情、镜头或身体状态的句子，即使不加括号也一律属于【旁白】，不得出现在台词行里；需要边说边动时，必须拆成一段【旁白】加一段【发言人】，不能混在同一段台词里。
-                - 旁白与台词里都不得使用“用户”“玩家”“对方”“群内用户”“导演”这类系统视角称呼。
+                                【导演群聊旁白约束】
+                                - 用户是导演，本人不在场景内。旁白不得描写导演的动作、姿势、位置、外貌、表情、情绪或状态，也不得出现任何暗示导演在场的描写。
+                                - 成员台词不得对导演说话、提问、请示、邀请参与或等待导演反应；成员只彼此交流并按导演指令行事。
+                                - 【发言人】标签下只写角色真正说出口的话；动作、表情、姿态、手势、位置移动、镜头与环境一律写进【旁白】，禁止用括号夹在台词里。导演指令中的括号是舞台提示，禁止照搬成台词格式。
+                                - 台词行禁止「引号外夹叙述」：不得写成“A。”他没回头，声音压得平直如尺，“B。”这类把动作/神态插在两句引号之间的形式。台词行里要么整行都是角色说出口的话（可加引号，也可不加），要么把动作神态单独写成上一条【旁白】；确需表达「边动边说」时，用【旁白】写动作、下一段【发言人】写台词。
+                                - 若导演指令只给出声音、光线、震动、敲门等现象：允许写「门外有脚步声」「有影子晃过」这类现象本身，但严禁给出任何体貌或量化细节（肩线、重心、喉结、呼吸、步态、身高、疤痕、角度、厘米、毫秒等一律禁止）；不要把这个存在写成在场角色，也不要让它发言或做出可辨识的动作。若历史里已经出现过这类体貌描写，本轮不得沿用或继续扩写，只保留「门外有人／外面有动静」这一层信息。成员可以戒备、询问、后退、开门，但不得替未知来客定性、命名或描述外形。
+                                - 除专有名词与代号（如 B-7、HIA、HAND、TOPS、Random Play、W-Engine、Fairy、Eous）外，旁白与台词必须全部使用简体中文，禁止夹杂英文单词、英文缩写或中英混写（例如把「门缝扩大至两指宽」写成「门缝 widening 至两指宽」）。
+                                - 台词行只能写角色说出口的话。判断标准：这句话能被人原样念出来、加上引号也不别扭。像「右脚未抬，足弓持续施压」「肩线绷直」这类描述动作、姿态、位置、表情、镜头或身体状态的句子，即使不加括号也一律属于【旁白】，不得出现在台词行里；需要边说边动时，必须拆成一段【旁白】加一段【发言人】，不能混在同一段台词里。
+                                - 旁白与台词里都不得使用“用户”“玩家”“对方”“群内用户”“导演”这类系统视角称呼。
                 """.trimIndent()
             } else ""
-
+        val narrationProtocol = narrationBase + directorNarrationBlock
+        // PLF（运行时追加，不进模板）：仅当端口返回非空块时拼接；关闭时等于原 system 逐字节不变。
+        val plfSuffix = plf.systemSuffix(
+            PlfPromptRequest(
+                operatorId = activeMembers.firstOrNull()?.id.orEmpty(),
+                motive = when (mode) {
+                    "online" -> "群聊线上"
+                    "director" -> "导演群聊"
+                    else -> "群聊面对面"
+                },
+                text = requestText,
+                persona = activeMembers.firstOrNull()
+                    ?.let { it.groupPrompt.ifBlank { it.privatePrompt.ifBlank { it.description } } }
+                    .orEmpty(),
+                surface = PlfSurface.GROUP,
+                factsPresent = groupPlotSummary.isNotBlank() || groupSummary.isNotBlank(),
+            ),
+        )
         val rawSystemPrompt = listOf(
             finalSystemPrompt,
             // 0.4.3 临时群聊块插在模板之后、协议之前；非临时群为空串，被 filter 移除（既有群聊零变化）。
@@ -541,30 +573,47 @@ class DefaultGroupPromptAssembler(
             groupProtocol,
             narrationProtocol,
             com.rhodes.privatechat.shared.prompt.LanguageModeRule.TEXT,
-            // PLF（运行时追加，不进模板）：仅当端口返回非空块时拼接；关闭时等于原 system 逐字节不变。
-            plf.systemSuffix(
-                PlfPromptRequest(
-                    operatorId = activeMembers.firstOrNull()?.id.orEmpty(),
-                    motive = when (mode) {
-                        "online" -> "群聊线上"
-                        "director" -> "导演群聊"
-                        else -> "群聊面对面"
-                    },
-                    text = requestText,
-                    persona = activeMembers.firstOrNull()
-                        ?.let { it.groupPrompt.ifBlank { it.privatePrompt.ifBlank { it.description } } }
-                        .orEmpty(),
-                    surface = PlfSurface.GROUP,
-                    factsPresent = groupPlotSummary.isNotBlank() || groupSummary.isNotBlank(),
-                ),
-            ),
+            plfSuffix,
         )
             .filter { it.isNotBlank() }.joinToString("\n\n")
-        // 临时群：把模板/行为模块/旁白协议里「导演不在场」类硬约束替换为条件表述（既有 group_ 不动一字）。
-        val systemWithCustomProtocol = if (isTempGroup) {
-            TempGroupDirectorFrame.sanitize(rawSystemPrompt)
+        // Prompt Engine V2（默认关闭）：同一份输入上下文 → GroupPromptSegments 注册表（system 用其 12 段）→
+        // PromptAssembler + Assembly Report。Legacy 生产代码原样保留在 else 分支。
+        val useEngineV2 = settings.promptEngineV2Enabled
+        val systemWithCustomProtocol: String
+        if (useEngineV2) {
+            val v2Sanitize: (String) -> String = { text -> if (isTempGroup) TempGroupDirectorFrame.sanitize(text) else text }
+            val unifiedGroupText = GroupPromptContractText.unified(mode, settings)
+            val contractText = customGroupProtocol?.let {
+                "【用户自定义表达补充】\n$it\n\n【应用固定输出协议，必须优先遵守】\n$unifiedGroupText"
+            } ?: unifiedGroupText
+            val tempGroupValue = if (isTempGroup) {
+                listOf(tempGroupPrivateContext, TempGroupDirectorFrame.PRESENCE_BLOCK)
+                    .filter { it.isNotBlank() }
+                    .joinToString("\n\n")
+            } else ""
+            val assemblyContext = PromptAssemblyContext(
+                type = "group",
+                mode = mode,
+                values = mapOf(
+                    PromptRegistry.ID_APP_FOUNDATION to v2Sanitize(GroupPromptTexts.safetyBoundary()),
+                    PrivatePromptSegments.ID_BEHAVIOR_BASE to v2Sanitize(editableBehavior),
+                    GroupPromptSegments.ID_SCENE_MODE to v2Sanitize(foundationText + historyBoundaryText),
+                    PromptRegistry.ID_PERSONA_IDENTITY to v2Sanitize(renderedTemplate),
+                    GroupPromptSegments.ID_SCENE_TEMP_GROUP to v2Sanitize(tempGroupValue),
+                    PromptRegistry.ID_VOICE_PLF to v2Sanitize(plfSuffix),
+                    PromptRegistry.ID_OUTPUT_CONTRACT to v2Sanitize(contractText),
+                    PrivatePromptSegments.ID_OUTPUT_NARRATION to v2Sanitize(narrationBase),
+                ),
+                flags = mapOf(GroupPromptSegments.FLAG_IS_TEMP_GROUP to isTempGroup),
+            )
+            val assemblyResult = engineV2.assemble(assemblyContext)
+            lastAssemblyReport = assemblyResult.report
+            onAssemblyReport(assemblyResult.report)
+            systemWithCustomProtocol = assemblyResult.text
         } else {
-            rawSystemPrompt
+            lastAssemblyReport = null
+            // 临时群：把模板/行为模块/旁白协议里「导演不在场」类硬约束替换为条件表述（既有 group_ 不动一字）。
+            systemWithCustomProtocol = if (isTempGroup) TempGroupDirectorFrame.sanitize(rawSystemPrompt) else rawSystemPrompt
         }
 
         // === 历史（oracle :1494-1513） ===
@@ -653,17 +702,26 @@ class DefaultGroupPromptAssembler(
         } else {
             apiMessages.add(AiMessage("user", runtimeContext))
         }
-        apiMessages.add(AiMessage("user", GroupPromptTexts.outputChecklist(
-            mode = mode,
-            groupNarSegMin = settings.groupNarSegMin,
-            groupNarSegMax = settings.groupNarSegMax,
-            groupNarMin = settings.groupNarMin,
-            groupNarMax = settings.groupNarMax,
-            groupMsgMin = settings.groupMsgMin,
-            groupMsgMax = settings.groupMsgMax,
-            groupSpeechMin = settings.groupSpeechMin,
-            groupSpeechMax = settings.groupSpeechMax,
-        )))
+        apiMessages.add(
+            AiMessage(
+                "user",
+                if (useEngineV2) {
+                    GroupPromptContractText.checklist(mode, settings)
+                } else {
+                    GroupPromptTexts.outputChecklist(
+                        mode = mode,
+                        groupNarSegMin = settings.groupNarSegMin,
+                        groupNarSegMax = settings.groupNarSegMax,
+                        groupNarMin = settings.groupNarMin,
+                        groupNarMax = settings.groupNarMax,
+                        groupMsgMin = settings.groupMsgMin,
+                        groupMsgMax = settings.groupMsgMax,
+                        groupSpeechMin = settings.groupSpeechMin,
+                        groupSpeechMax = settings.groupSpeechMax,
+                    )
+                },
+            ),
+        )
         return GroupPromptBuildResult(
             apiMessages = apiMessages,
             session = session,
