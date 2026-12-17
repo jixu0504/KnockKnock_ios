@@ -35,6 +35,7 @@ struct BetaV2DiagnosticsView: View {
                             notBetaNotice
                         }
                         statusGroup
+                        runStatusGroup
                         switchGroup
                         rollbackGroup
                         reportGroup
@@ -96,6 +97,68 @@ struct BetaV2DiagnosticsView: View {
                 }
             }
         }
+    }
+
+    /// R4：一眼看清当前 Prompt Engine 运行状态（部署开关 + 最近一轮实际走的引擎 + 内存样本统计）。
+    private var runStatusGroup: some View {
+        SettingsKnockGroup(
+            "运行状态总览",
+            systemImage: "waveform.path.ecg",
+            footer: "反映本机 Beta 当前设置与内存中的最近样本（重启后样本清空，设置不丢）；正式版没有本页，也不会写入这些 Beta 统计。"
+        ) {
+            KnockPanel {
+                VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
+                    HStack(alignment: .top, spacing: KnockTokens.spacingS) {
+                        KnockText("当前生效引擎", role: .caption, color: KnockTokens.textSecondary)
+                        Spacer(minLength: KnockTokens.spacingS)
+                        KnockText(store.effectiveV2Enabled ? "Prompt Engine V2" : "Legacy（原组装）", role: .captionStrong)
+                            .foregroundStyle(store.effectiveV2Enabled ? KnockTokens.electric : KnockTokens.textPrimary)
+                    }
+                    KnockDivider()
+                    statusRow("最近一轮实际引擎", latestEngineLabel)
+                    KnockDivider()
+                    statusRow("内存样本统计", "V2 报告 \(v2ReportCount) · V2 样本 \(v2PerfCount) · Legacy 样本 \(legacyPerfCount)")
+                    if let r = latestReport {
+                        KnockDivider()
+                        KnockText("最近 V2 回合", role: .captionStrong)
+                        KnockText(
+                            "\(r.surface) · \(r.mode)\(r.isAuto ? " (auto)" : "")\(r.isTempGroup ? " (temp)" : "") · \(r.turnTag) · \(r.durationUs ?? -1)us · estTokens=\(r.totalEstimatedTokens) · trimmed=\(r.trimmedCount)",
+                            role: .mono,
+                            color: KnockTokens.textTertiary
+                        )
+                    }
+                    if let p = latestPerf {
+                        KnockDivider()
+                        KnockText("最近一次构建样本", role: .captionStrong)
+                        KnockText(
+                            "\(p.engine) · \(p.surface) · \(p.mode)\(p.isAuto ? " (auto)" : "")\(p.isTempGroup ? " (temp)" : "") · \(p.turnTag) · build=\(p.promptBuildUs)us · pre=\(p.personaPreUs)us · estTokens=\(p.estimatedTokens)",
+                            role: .mono,
+                            color: KnockTokens.textTertiary
+                        )
+                    }
+                    if latestReport == nil && latestPerf == nil {
+                        KnockDivider()
+                        KnockText("暂无运行样本：在 Beta 发送一条消息后回到本页点刷新。", role: .caption, color: KnockTokens.textSecondary)
+                    }
+                }
+            }
+        }
+    }
+
+    private var latestReport: BetaPromptReportDiagnostic? { reports.last }
+    private var latestPerf: BetaPromptPerfSample? { perfSamples.last }
+    private var v2ReportCount: Int { reports.filter { $0.engine == "prompt-engine-v2" }.count }
+    private var v2PerfCount: Int { perfSamples.filter { $0.engine == "prompt-engine-v2" }.count }
+    private var legacyPerfCount: Int { perfSamples.filter { $0.engine == "legacy" }.count }
+
+    private var latestEngineLabel: String {
+        if let p = latestPerf {
+            return p.engine == "prompt-engine-v2" ? "Prompt Engine V2" : "Legacy（原组装）"
+        }
+        if let r = latestReport {
+            return r.engine == "prompt-engine-v2" ? "Prompt Engine V2" : "Legacy（原组装）"
+        }
+        return store.effectiveV2Enabled ? "V2（尚无本轮样本）" : "Legacy（尚无本轮样本）"
     }
 
     private var switchGroup: some View {

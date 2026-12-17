@@ -407,7 +407,9 @@ struct SettingsView: View {
         SettingsKnockGroup("Beta 实验", systemImage: "flask") {
             KnockListRow(
                 title: "提示词引擎 V2",
-                subtitle: "Beta 专用 · 默认关闭 · 可立即回退 Legacy",
+                subtitle: environment.betaV2.effectiveV2Enabled
+                    ? "Beta 实验 · 当前生效：V2 · 查看运行状态"
+                    : "Beta 实验 · 当前生效：Legacy · 查看运行状态",
                 systemImage: "wand.and.stars"
             ) {
                 router.settingsPath.append(Route.settingsBetaV2)
