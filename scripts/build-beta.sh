@@ -56,7 +56,7 @@ for arg in "$@"; do
       sed -n '2,18p' "${BASH_SOURCE[0]}"
       exit 0
       ;;
-    *) die "未知参数：$arg（仅支持 --install / --help）" ;;
+    *) die "未知参数：${arg}（仅支持 --install / --help）" ;;
   esac
 done
 
@@ -134,14 +134,16 @@ if [[ -z "${DEVELOPMENT_TEAM:-}" ]]; then
 fi
 echo "✅ team: ${DEVELOPMENT_TEAM:-<工程内配置>}"
 
-echo "== 3/5 检查 Shared.framework（iosArm64 release） =="
-if [[ ! -d "$FRAMEWORK_DIR/Shared.framework" ]]; then
-  echo "… 缺少 framework，使用 Gradle 构建（约 1–3 分钟）"
-  ( cd "$ROOT" && JAVA_HOME="$JDK_HOME" "$GRADLE_BIN" --no-daemon --console=plain :shared:linkReleaseFrameworkIosArm64 )
+echo "== 3/5 构建/校验 Shared.framework（iosArm64 release） =="
+if [[ ! -x "$GRADLE_BIN" ]]; then
+  die "未找到 Gradle：$GRADLE_BIN（可用 GRADLE_BIN=... 指定）"
 fi
+# 始终调用 Gradle link 任务（增量；若已最新会快速 UP-TO-DATE），避免复用过期 framework 导致 Schema/逻辑落后于源码。
+( cd "$ROOT" && JAVA_HOME="$JDK_HOME" "$GRADLE_BIN" --no-daemon --console=plain :shared:linkReleaseFrameworkIosArm64 )
+[[ -d "$FRAMEWORK_DIR/Shared.framework" ]] || die "缺少 framework：$FRAMEWORK_DIR/Shared.framework"
 echo "✅ framework: $FRAMEWORK_DIR/Shared.framework"
 
-echo "== 4/5 xcodebuild（独立 DerivedData: $DERIVED） =="
+echo "== 4/5 xcodebuild（独立 DerivedData: ${DERIVED}） =="
 XCODE_ARGS=(
   build
   -project "$PROJECT"
@@ -158,7 +160,7 @@ fi
 
 APP_PATH="$DERIVED/Build/Products/${CONFIGURATION}-iphoneos/$APP_NAME"
 [[ -d "$APP_PATH" ]] || die "Beta 构建产物未找到：$APP_PATH"
-[[ "$(basename "$APP_PATH")" == "$APP_NAME" ]] || die "构建产物名不是 $APP_NAME：$APP_PATH"
+[[ "$(basename "$APP_PATH")" == "$APP_NAME" ]] || die "构建产物名不是 ${APP_NAME}：${APP_PATH}"
 [[ "$APP_PATH" != *"/KnockKnock.app" ]] || die "误命中正式版产物 KnockKnock.app"
 
 PLIST="$APP_PATH/Info.plist"

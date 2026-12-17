@@ -24,7 +24,9 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
 MY_UID="$(id -u)"
 
-KEY_TABLES="chat_messages chat_sessions memories memory_items character_state character_state_events behavior_decisions reply_turns impressions moments gift_records knowledge_bases plf_samples"
+KEY_TABLES="chat_messages chat_sessions memories memory_items reply_turns impressions moments gift_records knowledge_bases plf_samples"
+# M2-B/M2-D 新增表：schema>=36 必须存在；旧版备份（如 schema 35）允许缺失并如实记录。
+M2_KEY_TABLES="character_state character_state_events behavior_decisions"
 
 usage() {
   cat <<'EOF'
@@ -165,6 +167,16 @@ collect_key_counts() {
     c="$(sqlite_scalar "$db" "SELECT COUNT(*) FROM \"$t\";" "$stage")"
     case "$c" in ''|*[!0-9]*) fail "key_count_invalid:${stage}:${t}" ;; esac
     out="${out}${t}=${c},"
+  done
+  for t in $M2_KEY_TABLES; do
+    exists="$(sqlite_scalar "$db" "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='$t';" "$stage")"
+    if [ "$exists" = "1" ]; then
+      c="$(sqlite_scalar "$db" "SELECT COUNT(*) FROM \"$t\";" "$stage")"
+      case "$c" in ''|*[!0-9]*) fail "key_count_invalid:${stage}:${t}" ;; esac
+      out="${out}${t}=${c},"
+    else
+      [ "$EXPECTED_UV" -lt 36 ] || fail "key_table_missing:${stage}:${t}"
+    fi
   done
   printf '%s' "$out"
 }
