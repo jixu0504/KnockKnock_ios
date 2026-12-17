@@ -36,6 +36,7 @@ struct BetaV2DiagnosticsView: View {
                         }
                         statusGroup
                         runStatusGroup
+                        introGroup
                         switchGroup
                         rollbackGroup
                         reportGroup
@@ -161,37 +162,90 @@ struct BetaV2DiagnosticsView: View {
         return store.effectiveV2Enabled ? "V2（尚无本轮样本）" : "Legacy（尚无本轮样本）"
     }
 
+    /// 面向用户的白话说明（Beta 页内；正式版不展示）。
+    private var introGroup: some View {
+        SettingsKnockGroup("V2 会做什么（白话说明）", systemImage: "sparkles") {
+            KnockPanel {
+                VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
+                    KnockText(
+                        "把 V2 想成回复前的一张「整理台」：它先把你和角色的关系、角色当下的心情和状态、长期印象、角色说话习惯、记忆与知识、以及这一轮希望怎么回复，分门别类整理好，再交给模型。",
+                        role: .body,
+                        color: KnockTokens.textSecondary,
+                        lineSpacing: 3
+                    )
+                    KnockText(
+                        "这样角色更不容易忘记设定、串台或忽略格式要求；它不会删改你的聊天记录，也不会替你说话。想回到原来的方式，随时点「立即回退 Legacy」即可。",
+                        role: .body,
+                        color: KnockTokens.textSecondary,
+                        lineSpacing: 3
+                    )
+                }
+            }
+        }
+    }
+
     private var switchGroup: some View {
         SettingsKnockGroup(
             "显式开关（默认关闭）",
             systemImage: "switch.2",
-            footer: "默认 false；只有在本页手动开启后才会把 prompt_engine_v2_enabled 同步为 true。重启后按本开关恢复，不会自动开启。"
+            footer: "默认关闭；只有在本页手动开启后才会把 prompt_engine_v2_enabled 同步为 true。重启后按本开关恢复，不会自动开启。"
         ) {
             KnockPanel {
-                SettingsKnockToggleRow(
-                    title: "启用 Prompt Engine V2（Beta 实验）",
-                    detail: store.isBeta
-                        ? "开启后本轮及后续请求走 V2 组装；关闭立即回退 Legacy。"
-                        : "仅敲敲β可用，当前构建已锁定为关闭。",
-                    footnote: "beta_prompt_engine_v2_enabled = \(store.betaOptIn ? "true" : "false")",
-                    isOn: Binding(
-                        get: { store.betaOptIn && store.isBeta },
-                        set: { newValue in
-                            store.setBetaV2Enabled(newValue)
-                            SelfTestLog.add("betaV2 toggle requested=\(newValue) \(store.diagnosticsLine)")
-                        }
-                    )
-                )
-                .disabled(!store.isBeta)
-                KnockDivider()
-                // 备用显式按钮：部分设备/系统版本上自绘 Toggle 的命中区可能不响应，提供普通 Button 同一策略入口。
-                Button(store.effectiveV2Enabled ? "关闭 V2（回退 Legacy）" : "开启 V2（Beta 实验）") {
-                    let target = !store.effectiveV2Enabled
+                Button {
+                    guard store.isBeta else { return }
+                    let target = !(store.betaOptIn && store.isBeta)
                     store.setBetaV2Enabled(target)
-                    SelfTestLog.add("betaV2 button requested=\(target) \(store.diagnosticsLine)")
+                    SelfTestLog.add("betaV2 row-toggle requested=\(target) \(store.diagnosticsLine)")
+                } label: {
+                    HStack(spacing: KnockTokens.spacingM) {
+                        VStack(alignment: .leading, spacing: KnockTokens.spacingXXS) {
+                            KnockText("启用 Prompt Engine V2（Beta 实验）", role: .rowTitle)
+                            KnockText(
+                                store.isBeta
+                                    ? "开启后本轮及后续请求走 V2 整理；关闭后立即回到原来的回复方式。"
+                                    : "仅敲敲β可用，当前构建已锁定为关闭。",
+                                role: .caption,
+                                color: KnockTokens.textSecondary,
+                                lineSpacing: 2
+                            )
+                            KnockText(
+                                "beta_prompt_engine_v2_enabled = \(store.betaOptIn ? "true" : "false")",
+                                role: .mono,
+                                color: KnockTokens.textTertiary,
+                                lineLimit: 1
+                            )
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .multilineTextAlignment(.leading)
+                        Spacer(minLength: KnockTokens.spacingS)
+                        // 普通 Button 自绘开关（整行可点，避免 ToggleStyle 在某些系统版本上的命中问题）
+                        ZStack(alignment: (store.betaOptIn && store.isBeta) ? .trailing : .leading) {
+                            Capsule(style: .continuous)
+                                .fill((store.betaOptIn && store.isBeta) ? KnockTokens.electric : KnockTokens.searchField)
+                                .overlay(
+                                    Capsule(style: .continuous)
+                                        .strokeBorder(
+                                            (store.betaOptIn && store.isBeta) ? KnockTokens.electricRing : KnockTokens.strokeSecondary,
+                                            lineWidth: KnockTokens.strokeWidth
+                                        )
+                                )
+                            Circle()
+                                .fill((store.betaOptIn && store.isBeta) ? KnockTokens.onElectric : KnockTokens.textSecondary)
+                                .padding(3)
+                        }
+                        .frame(width: 52, height: 30)
+                        .animation(.easeOut(duration: 0.16), value: store.betaOptIn)
+                        .accessibilityHidden(true)
+                    }
+                    .contentShape(Rectangle())
+                    .frame(minHeight: 44)
                 }
-                .buttonStyle(KnockSecondaryButtonStyle())
+                .buttonStyle(.plain)
                 .disabled(!store.isBeta)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("启用 Prompt Engine V2（Beta 实验）")
+                .accessibilityValue((store.betaOptIn && store.isBeta) ? "开" : "关")
+                .accessibilityHint("双击切换")
             }
         }
     }
