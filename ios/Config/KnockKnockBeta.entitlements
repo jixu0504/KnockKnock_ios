@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!--
+	Beta 仅声明自己的 Keychain access group，不包含正式版（com.xsbcjx.knockknock）的 group，
+	也不声明任何 App Group，保证 Keychain 与共享容器均与正式版隔离。
+	说明：若使用免费个人团队且该显式 access group 无法通过签名校验，可移除本 key/value，
+	让系统按 Beta Bundle ID（com.xsbcjx.knockknock.beta）默认隔离；不要改为正式版 group。
+	-->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)com.xsbcjx.knockknock.beta</string>
+	</array>
+</dict>
+</plist>

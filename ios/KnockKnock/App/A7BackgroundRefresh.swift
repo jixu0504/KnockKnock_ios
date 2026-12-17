@@ -19,8 +19,15 @@ import BackgroundTasks
 // macOS：`BGTaskScheduler` 不存在（AppKit 没有后台刷新通道），`register()` / `schedule()`
 // 只记一行日志后返回；前台 tick 与启动/回前台 catch-up 走同一条路径，A7 语义不变。
 enum A7BackgroundRefresh {
+    /// 当前安装的 Bundle ID 决定后台任务命名空间：
+    /// - 正式版 `com.xsbcjx.knockknock` → `com.xsbcjx.knockknock.a7.refresh`
+    /// - Beta 版 `com.xsbcjx.knockknock.beta` → `com.xsbcjx.knockknock.beta.a7.refresh`
+    /// 必须与对应 Info.plist / Info-Beta.plist 的 `BGTaskSchedulerPermittedIdentifiers` 完全一致，
+    /// 否则 `BGTaskScheduler.register` 会失败（注册被拒、后台刷新静默失效）。
+    static let bundleIdentifier = Bundle.main.bundleIdentifier ?? "com.xsbcjx.knockknock"
+
     /// Info.plist `BGTaskSchedulerPermittedIdentifiers` 必须包含该标识符。
-    static let taskIdentifier = "com.xsbcjx.knockknock.a7.refresh"
+    static let taskIdentifier = "\(bundleIdentifier).a7.refresh"
 
     /// App 启动时调用（必须在 `applicationDidFinishLaunching` 前/早期注册）。
     static func register() {

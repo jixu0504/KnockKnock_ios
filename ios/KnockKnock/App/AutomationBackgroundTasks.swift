@@ -90,9 +90,16 @@ enum AutomationDiagnosticsLoader {
 // MARK: - BGTask 调度
 
 enum AutomationBackgroundTasks {
+    /// 当前安装的 Bundle ID 决定后台任务命名空间（正式版 / Beta 各自独立）：
+    /// 正式版 → `com.xsbcjx.knockknock.automation.{plan,deliver}`；
+    /// Beta 版 → `com.xsbcjx.knockknock.beta.automation.{plan,deliver}`。
+    /// 必须与对应 Info.plist / Info-Beta.plist 的 `BGTaskSchedulerPermittedIdentifiers` 一致，
+    /// 否则 `BGTaskScheduler.register` 会失败。
+    static let bundleIdentifier = Bundle.main.bundleIdentifier ?? "com.xsbcjx.knockknock"
+
     /// Info.plist `BGTaskSchedulerPermittedIdentifiers` 必须同时包含这两个标识符。
-    static let planIdentifier = "com.xsbcjx.knockknock.automation.plan"
-    static let deliverIdentifier = "com.xsbcjx.knockknock.automation.deliver"
+    static let planIdentifier = "\(bundleIdentifier).automation.plan"
+    static let deliverIdentifier = "\(bundleIdentifier).automation.deliver"
 
     /// plan 任务每次结束后重排的兜底间隔（15 分钟；真正的投递靠 deliver 任务）。
     private static let planRescheduleInterval: TimeInterval = 15 * 60
