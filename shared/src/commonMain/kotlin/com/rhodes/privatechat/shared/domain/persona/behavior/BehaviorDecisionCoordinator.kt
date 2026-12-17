@@ -58,6 +58,8 @@ class BehaviorDecisionCoordinator(
     private val resolver: CharacterDefinitionResolver = CharacterDefinitionResolver(db),
     private val decisionIdGenerator: () -> String = { BehaviorDecisionRepository.defaultDecisionId() },
     private val semanticLayerStatusValidator: (String) -> Boolean = { it in SemanticLayerStatus.ALL },
+    /** 正式版 V2：是否附加每轮对话的基础精力/社交电量消耗（默认 false，历史/单测行为零变化）。 */
+    private val applyChatStateDynamics: Boolean = false,
 ) {
 
     data class Request(
@@ -225,9 +227,13 @@ class BehaviorDecisionCoordinator(
             val draft = engineOutput.draft
 
             // M2-F-03：session-only 模式下仅保留 session scope 提案；global 提案不评估/不记录/不应用。
-            val effectiveProposals = if (request.sessionOnly) {
+            val baseProposals = if (request.sessionOnly) {
                 draft.proposals.filter { ProposalFacets.scopeOf(it.facet) == com.rhodes.privatechat.shared.domain.persona.state.StateScope.SESSION }
             } else draft.proposals
+            // 正式版 V2：附加每轮聊天基础消耗（仅在非 session-only/global 状态路径；Legacy 不受影响）。
+            val effectiveProposals = if (applyChatStateDynamics && !request.sessionOnly) {
+                baseProposals + ChatStateDynamics.baselineProposals(request.phase)
+            } else baseProposals
 
             // ---- 6) 重新执行 StateUpdater（基于最新 base 重新校验/合并/换算 delta/dry-run）----
             val updaterOutcome = StateUpdater.validate(

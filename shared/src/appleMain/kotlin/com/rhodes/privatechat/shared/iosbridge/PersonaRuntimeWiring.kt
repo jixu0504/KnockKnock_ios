@@ -43,6 +43,7 @@ internal class PersonaRuntimeWiring(
         db = db,
         stateRepository = stateRepository,
         decisionRepository = decisionRepository,
+        applyChatStateDynamics = true,
     )
     val builder: PersonaContextBuilder = PersonaContextBuilder(
         definitionResolver = CharacterDefinitionResolver(db),

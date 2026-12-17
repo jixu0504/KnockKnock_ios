@@ -166,7 +166,11 @@ internal class PrivatePromptWiring(
 
     /** M2-E 生产接线：Coordinator + Builder + Hooks + Prompt Provider。 */
     val personaWiring: PersonaRuntimeWiring? = runCatching {
-        PersonaRuntimeWiring(dbWrapper.database, personaOptionalSources)
+        PersonaRuntimeWiring(
+            dbWrapper.database,
+            personaOptionalSources,
+            signalProvider = com.rhodes.privatechat.shared.domain.persona.context.DeterministicSignalProvider(),
+        )
     }.getOrNull()
 
     /** T15 私聊提示词组装器（四层 system + 参考资料边界块 + 历史 + 用户消息）。 */
