@@ -31,6 +31,7 @@ object BuiltInBehaviorRules {
         PlayfulTeasingRule,
         HighTensionGuardedRule,
         LowEnergyRestraintRule,
+        LowSocialBatteryBoundaryRule,
         DefinitionBaselineRule,
         NeutralBaselineRule,
     )
@@ -281,6 +282,41 @@ object BuiltInBehaviorRules {
                 proposals = emptyList(),
                 confidence = 1.0,
                 reason = "energy=$e in (0.15,0.35)",
+            )
+        }
+    }
+
+    /**
+     * 45 · 社交电量偏低：低于 0.45 → 收敛主动性与表达、社交边界收紧；低于 0.25 → 明显想独处/少社交。
+     * 只调整行为字段，不额外改数值（数值由规则消耗/恢复与时间衰减驱动）。
+     */
+    object LowSocialBatteryBoundaryRule : BehaviorRule {
+        override val id = "low_social_battery_boundary"
+        override val version = 1
+        override val priority = 45
+        override val allowedFacets: Set<String> = emptySet()
+        override fun evaluate(input: BehaviorRuleInput): RuleEvaluation {
+            val s = input.globalState.socialBattery
+            if (s >= 0.45) return RuleEvaluation.NotMatched
+            val content = if (s < 0.25) {
+                PartialDecisionContent(
+                    interactionStyle = "guarded",
+                    initiative = "low",
+                    emotionalExpression = "restrained",
+                    socialBoundary = "closed",
+                )
+            } else {
+                PartialDecisionContent(
+                    initiative = "low",
+                    emotionalExpression = "restrained",
+                    socialBoundary = "cautious",
+                )
+            }
+            return RuleEvaluation.Matched(
+                content = content,
+                proposals = emptyList(),
+                confidence = 1.0,
+                reason = "social_battery=$s low",
             )
         }
     }

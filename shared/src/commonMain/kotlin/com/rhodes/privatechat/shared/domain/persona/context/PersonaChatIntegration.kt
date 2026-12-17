@@ -2,6 +2,7 @@ package com.rhodes.privatechat.shared.domain.persona.context
 
 import com.rhodes.privatechat.shared.domain.persona.behavior.BehaviorDecisionCoordinator
 import com.rhodes.privatechat.shared.domain.persona.behavior.BehaviorSignal
+import com.rhodes.privatechat.shared.domain.persona.behavior.ChatStateDynamics
 import com.rhodes.privatechat.shared.domain.persona.behavior.DecisionPhase
 import com.rhodes.privatechat.shared.domain.persona.behavior.SemanticLayerStatus
 import kotlinx.coroutines.CancellationException
@@ -141,6 +142,11 @@ class DefaultPersonaBehaviorHooks(
             } else {
                 signals = emptyList()
             }
+            val cost = if (event.phase == DecisionPhase.PRE) {
+                ChatStateDynamics.preCost(event.userText, event.nowMs)
+            } else {
+                ChatStateDynamics.postCost(event.userText, event.assistantText, event.nowMs)
+            }
             val outcome = coordinator.decide(
                 BehaviorDecisionCoordinator.Request(
                     characterId = event.characterId,
@@ -156,6 +162,9 @@ class DefaultPersonaBehaviorHooks(
                     remainingBudgetMs = {
                         preMark?.let { effectivePreBudget - it.elapsedNow().inWholeMilliseconds } ?: Long.MAX_VALUE
                     },
+                    ambientEnergyDelta = cost.energyDelta,
+                    ambientSocialDelta = cost.socialDelta,
+                    ambientReason = cost.reason,
                 ),
             )
             if (outcome is BehaviorDecisionCoordinator.Outcome.Skipped && outcome.reason == "pre_budget_exhausted") {

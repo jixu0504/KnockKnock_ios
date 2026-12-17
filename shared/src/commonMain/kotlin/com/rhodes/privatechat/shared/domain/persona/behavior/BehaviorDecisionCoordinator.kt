@@ -89,6 +89,10 @@ class BehaviorDecisionCoordinator(
          * 只在安全边界检查（开始状态事务前 / 开始新一轮重算前）；不中断已开始的单 scope 事务，避免半写。
          */
         val remainingBudgetMs: () -> Long = { Long.MAX_VALUE },
+        /** 正式版 V2：hooks 根据消息长度/时段/休息语义计算的本轮具体精力/社交电量变化；null 使用固定回退值。 */
+        val ambientEnergyDelta: Double? = null,
+        val ambientSocialDelta: Double? = null,
+        val ambientReason: String = "chat_turn_cost",
     )
 
     /** 单个 scope 的失败信息（用于 PartiallyCompleted 汇总）。 */
@@ -232,7 +236,12 @@ class BehaviorDecisionCoordinator(
             } else draft.proposals
             // 正式版 V2：附加每轮聊天基础消耗（仅在非 session-only/global 状态路径；Legacy 不受影响）。
             val effectiveProposals = if (applyChatStateDynamics && !request.sessionOnly) {
-                baseProposals + ChatStateDynamics.baselineProposals(request.phase)
+                val dynamic = if (request.ambientEnergyDelta != null || request.ambientSocialDelta != null) {
+                    ChatStateDynamics.proposals(
+                        request.phase, request.ambientEnergyDelta, request.ambientSocialDelta, request.ambientReason,
+                    )
+                } else ChatStateDynamics.baselineProposals(request.phase)
+                baseProposals + dynamic
             } else baseProposals
 
             // ---- 6) 重新执行 StateUpdater（基于最新 base 重新校验/合并/换算 delta/dry-run）----
