@@ -179,6 +179,15 @@ final class AppGraphClient {
         graph.groups().promptAssemblyDiagnosticsJson()
     }
 
+    /// R3：Legacy/V2 双侧 Prompt 构建性能样本（单调微秒；无正文）。
+    func promptPerfDiagnosticsJson() -> String {
+        graph.chatEngine().promptPerfDiagnosticsJson()
+    }
+
+    func clearPromptPerfTrace() {
+        graph.chatEngine().clearPromptPerfTrace()
+    }
+
     /// 清空内存中的诊断报告（不影响聊天/数据库）。
     func clearPromptAssemblyReports() {
         graph.chatEngine().clearPromptAssemblyReports()

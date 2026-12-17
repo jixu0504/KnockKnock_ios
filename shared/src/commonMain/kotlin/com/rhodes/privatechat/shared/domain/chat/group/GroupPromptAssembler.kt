@@ -30,9 +30,12 @@ import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblyContext
 import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblyCorrelation
 import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblyReport
 import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblySink
+import com.rhodes.privatechat.shared.prompt.engine.PromptPerfSample
+import com.rhodes.privatechat.shared.prompt.engine.PromptPerfTrace
 import com.rhodes.privatechat.shared.prompt.engine.PromptRegistry
 import com.rhodes.privatechat.shared.prompt.engine.publishPromptAssemblyReport
 import com.rhodes.privatechat.shared.prompt.PromptRender
+import kotlin.time.TimeSource
 import com.rhodes.privatechat.shared.settings.SettingsRepository
 import kotlinx.coroutines.CancellationException
 
@@ -427,6 +430,9 @@ class DefaultGroupPromptAssembler(
         val isTempGroup = plan.isTempGroup
         val session = plan.session
         val activeMembers = plan.activeMembers
+        val perfStartedAt = TimeSource.Monotonic.markNow()
+        var personaPreUs: Long? = null
+        var segmentAssemblyUs: Long? = null
 
         val groupTurnState = required("群聊连续性读取", "group_turn_state_read", config.turnStateReadMs) {
             settings.getGroupTurnState(groupId)
@@ -719,9 +725,12 @@ class DefaultGroupPromptAssembler(
                     userText = request.requestText,
                 )
                 try {
-                    withChatStageTimeout("group", "persona_context_read", 5_000L) {
+                    val preStartedAt = TimeSource.Monotonic.markNow()
+                    val builtContexts = withChatStageTimeout("group", "persona_context_read", 5_000L) {
                         personaContextProvider.build(groupRequest)
                     }.contexts
+                    personaPreUs = preStartedAt.elapsedNow().inWholeMicroseconds
+                    builtContexts
                 } catch (error: kotlinx.coroutines.CancellationException) {
                     throw error
                 } catch (_: Exception) {
@@ -770,6 +779,7 @@ class DefaultGroupPromptAssembler(
             val assemblyResult = if (personaWired) personaAssembler.assemble(assemblyContext) else engineV2.assemble(assemblyContext)
             val report = assemblyResult.report.copy(memberReport = memberBudgetReport)
             lastAssemblyReport = report
+            segmentAssemblyUs = report.assemblyDurationUs
             onAssemblyReport(report)
             publishPromptAssemblyReport(assemblySink, report)
             systemWithCustomProtocol = assemblyResult.text
@@ -885,6 +895,23 @@ class DefaultGroupPromptAssembler(
                     )
                 },
             ),
+        )
+        PromptPerfTrace.record(
+            PromptPerfSample(
+                engine = if (useEngineV2) "prompt-engine-v2" else "legacy",
+                surface = "group",
+                mode = mode,
+                isAuto = isAuto,
+                isTempGroup = isTempGroup,
+                sessionId = groupId,
+                turnId = request.turnId.ifBlank { plan.turnId },
+                promptBuildUs = perfStartedAt.elapsedNow().inWholeMicroseconds,
+                segmentAssemblyUs = segmentAssemblyUs,
+                personaPreUs = personaPreUs,
+                systemChars = systemWithCustomProtocol.length,
+                totalChars = apiMessages.sumOf { it.content.length },
+                estimatedTokens = apiMessages.sumOf { estimateTokens(it.content) },
+            )
         )
         return GroupPromptBuildResult(
             apiMessages = apiMessages,

@@ -105,7 +105,7 @@ class PromptAssemblyReportStoreTest {
                 PromptSegmentReport("group.member.context", PromptCategory.PERSONA, 65, false, "persona", true, 900, 300, 200, maxChars = 1100),
             ),
             totalChars = 1020, totalEstimatedTokens = 340, warnings = listOf("optional_trimmed"),
-            contentHash = "deadbeefcafebabe", assemblyDurationMs = 17L, correlation = c,
+            contentHash = "deadbeefcafebabe", assemblyDurationMs = 17L, assemblyDurationUs = 17_000L, correlation = c,
             memberReport = GroupMemberBudgetReport(
                 budgetChars = 1100, headerChars = 60, memberCount = 2, rawChars = 3000, finalChars = 1100, trimmedChars = 1900,
                 reason = GroupMemberBudgetReport.REASON_MEMBER_BUDGET_APPLIED,
@@ -121,7 +121,7 @@ class PromptAssemblyReportStoreTest {
         val hashChar = "m_" + PromptAssemblyReport.fnv1a64Hex("阿米娅").take(8)
         for (expected in listOf(
             "\"surface\":\"group\"", "\"mode\":\"offline\"", "\"templateMode\":\"auto\"",
-            "\"isAuto\":true", "\"isTempGroup\":true", "\"durationMs\":17", "\"totalChars\":1020",
+            "\"isAuto\":true", "\"isTempGroup\":true", "\"durationMs\":17", "\"durationUs\":17000", "\"totalChars\":1020",
             "\"totalEstimatedTokens\":340", "\"contentHash\":\"deadbeefcafebabe\"",
             "\"id\":\"memory.context\"", "\"skipReason\":\"budget_exceeded\"", "\"trimmedChars\":200",
             "\"warnings\":[\"optional_trimmed\"]", "\"budgetChars\":1100", "\"memberCount\":2",

@@ -90,6 +90,12 @@ class ChatEngineBridge internal constructor(
     /** R2：Beta 诊断用脱敏 PromptAssemblyReport JSON（私聊生产 sink；无正文/完整标识）。 */
     fun promptAssemblyDiagnosticsJson(): String = promptWiring?.promptAssemblyDiagnosticsJson() ?: "[]"
 
+    fun promptPerfDiagnosticsJson(): String = com.rhodes.privatechat.shared.prompt.engine.PromptPerfTrace.diagnosticsJson()
+
+    fun clearPromptPerfTrace() {
+        com.rhodes.privatechat.shared.prompt.engine.PromptPerfTrace.clear()
+    }
+
     fun clearPromptAssemblyReports() {
         promptWiring?.clearPromptAssemblyReports()
     }

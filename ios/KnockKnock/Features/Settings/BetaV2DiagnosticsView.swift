@@ -17,6 +17,8 @@ struct BetaV2DiagnosticsView: View {
     @State private var scrollOffset: CGFloat = 0
     @State private var reports: [BetaPromptReportDiagnostic] = []
     @State private var reportStatus: String = ""
+    @State private var perfSamples: [BetaPromptPerfSample] = []
+    @State private var perfStatus: String = ""
 
     private var store: BetaPromptEngineV2Store { environment.betaV2 }
 
@@ -36,6 +38,7 @@ struct BetaV2DiagnosticsView: View {
                         switchGroup
                         rollbackGroup
                         reportGroup
+                        perfGroup
                         footerGroup
                     }
                     .padding(.horizontal, KnockTokens.screenPadding)
@@ -57,6 +60,7 @@ struct BetaV2DiagnosticsView: View {
             // 进入页面再次按策略对齐（正式版恒 false；Beta 按显式开关恢复）。
             store.enforcePolicy(reason: "diagnostics-open")
             reloadReports()
+            reloadPerf()
         }
     }
 
@@ -200,7 +204,7 @@ struct BetaV2DiagnosticsView: View {
                 role: .captionStrong
             )
             KnockText(
-                "engine=\(report.engine) duration=\(report.durationMs)ms chars=\(report.totalChars) estTokens=\(report.totalEstimatedTokens) "
+                "engine=\(report.engine) duration=\(report.durationUs ?? -1)us chars=\(report.totalChars) estTokens=\(report.totalEstimatedTokens) "
                     + "segments \(report.includedCount)+/\(report.skippedCount)- trimmed=\(report.trimmedCount) hash=\(report.contentHash.prefix(8))",
                 role: .mono,
                 color: KnockTokens.textTertiary
@@ -233,8 +237,67 @@ struct BetaV2DiagnosticsView: View {
         }
     }
 
+    /// M2-F-08-R3：Legacy/V2 双侧 Prompt 构建性能样本（微秒原始值；无正文）。
+    private var perfGroup: some View {
+        SettingsKnockGroup(
+            "构建性能样本（Legacy / V2）",
+            systemImage: "stopwatch",
+            footer: "生产组装器每次成功构建后记录（Legacy 与 V2 都记录）：单调时钟微秒耗时（promptBuildUs=完整构建 / segmentAssemblyUs=V2 段组装 / personaPreUs=Persona pre）、system/total 字符与估算 token。session/turn 仅短哈希；不含正文、记忆、密钥、路径；不联网。模型请求与整轮耗时未在此采集。"
+        ) {
+            KnockPanel {
+                VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
+                    HStack(spacing: KnockTokens.spacingS) {
+                        Button("刷新性能样本") { reloadPerf() }
+                            .buttonStyle(KnockSecondaryButtonStyle())
+                        Button("清空性能样本") {
+                            BetaPromptAssemblyDiagnosticsClient.clearPerf()
+                            reloadPerf()
+                            perfStatus = "已清空内存性能样本（不影响聊天与数据库）"
+                        }
+                        .buttonStyle(KnockSecondaryButtonStyle())
+                        Button("导出性能 JSON") {
+                            if let name = BetaPromptAssemblyDiagnosticsClient.exportPerfToDocuments() {
+                                perfStatus = "已导出到 Documents/\(name)"
+                            } else {
+                                perfStatus = "导出失败（无样本或无 Documents 权限）"
+                            }
+                        }
+                        .buttonStyle(KnockSecondaryButtonStyle())
+                    }
+                    if !perfStatus.isEmpty {
+                        KnockText(perfStatus, role: .caption, color: KnockTokens.textSecondary)
+                    }
+                    if perfSamples.isEmpty {
+                        KnockText("暂无性能样本：在 Beta 发送一轮消息后回到本页刷新。", role: .caption, color: KnockTokens.textSecondary)
+                    } else {
+                        KnockText("共 \(perfSamples.count) 条构建样本（显示最近 \(min(perfSamples.count, 10)) 条）", role: .captionStrong)
+                        ForEach(Array(perfSamples.reversed().prefix(10))) { sample in
+                            VStack(alignment: .leading, spacing: 2) {
+                                KnockText(
+                                    "\(sample.engine) · \(sample.surface) · \(sample.mode)\(sample.isAuto ? " (auto)" : "")\(sample.isTempGroup ? " (temp)" : "") · \(sample.turnTag)",
+                                    role: .captionStrong
+                                )
+                                KnockText(
+                                    "build=\(sample.promptBuildUs)us segment=\(sample.segmentAssemblyUs)us pre=\(sample.personaPreUs)us "
+                                        + "systemChars=\(sample.systemChars) totalChars=\(sample.totalChars) estTokens=\(sample.estimatedTokens)",
+                                    role: .mono,
+                                    color: KnockTokens.textTertiary
+                                )
+                            }
+                            KnockDivider()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private func reloadReports() {
         reports = BetaPromptAssemblyDiagnosticsClient.load()
+    }
+
+    private func reloadPerf() {
+        perfSamples = BetaPromptAssemblyDiagnosticsClient.loadPerf()
     }
 
     private var footerGroup: some View {

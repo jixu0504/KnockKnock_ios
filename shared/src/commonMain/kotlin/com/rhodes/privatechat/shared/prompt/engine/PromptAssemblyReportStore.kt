@@ -76,6 +76,7 @@ class PromptAssemblyReportStore(private val maxReports: Int = 64) : PromptAssemb
                     put("isAuto", c?.isAuto ?: false)
                     put("isTempGroup", c?.isTempGroup ?: false)
                     put("durationMs", r.assemblyDurationMs ?: -1L)
+                    put("durationUs", r.assemblyDurationUs ?: -1L)
                     put("totalChars", r.totalChars)
                     put("totalEstimatedTokens", r.totalEstimatedTokens)
                     put("contentHash", r.contentHash)

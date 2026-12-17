@@ -107,6 +107,12 @@ class GroupChatBridge internal constructor(
     fun promptAssemblyDiagnosticsJson(): String =
         (promptAssemblySink as? PromptAssemblyReportStore)?.diagnosticsJson() ?: "[]"
 
+    fun promptPerfDiagnosticsJson(): String = com.rhodes.privatechat.shared.prompt.engine.PromptPerfTrace.diagnosticsJson()
+
+    fun clearPromptPerfTrace() {
+        com.rhodes.privatechat.shared.prompt.engine.PromptPerfTrace.clear()
+    }
+
     fun clearPromptAssemblyReports() {
         (promptAssemblySink as? PromptAssemblyReportStore)?.clear()
     }

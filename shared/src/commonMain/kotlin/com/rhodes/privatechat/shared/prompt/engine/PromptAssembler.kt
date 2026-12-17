@@ -119,6 +119,7 @@ class PromptAssembler(
             warnings = warnings,
             contentHash = PromptAssemblyReport.fnv1a64Hex(text),
             assemblyDurationMs = startedAt.elapsedNow().inWholeMilliseconds,
+            assemblyDurationUs = startedAt.elapsedNow().inWholeMicroseconds,
             correlation = context.correlation,
         )
         return PromptAssemblyResult(text, states.values.toList(), report)

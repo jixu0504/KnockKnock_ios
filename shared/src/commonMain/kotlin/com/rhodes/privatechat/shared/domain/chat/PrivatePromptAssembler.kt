@@ -26,6 +26,8 @@ import com.rhodes.privatechat.shared.prompt.engine.PromptAssembler as PromptEngi
 import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblyContext
 import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblyCorrelation
 import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblySink
+import com.rhodes.privatechat.shared.prompt.engine.PromptPerfSample
+import com.rhodes.privatechat.shared.prompt.engine.PromptPerfTrace
 import com.rhodes.privatechat.shared.prompt.engine.publishPromptAssemblyReport
 import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblyReport
 import com.rhodes.privatechat.shared.prompt.engine.PromptRegistry
@@ -115,6 +117,9 @@ class PrivatePromptAssembler(
         val mode = request.mode
         val onStage = request.onStage
         val promptStartedAt = TimeSource.Monotonic.markNow()
+        val perfStartedAt = TimeSource.Monotonic.markNow()
+        var personaPreUs: Long? = null
+        var segmentAssemblyUs: Long? = null
         var optionalContextStartedAtMs = 0L
         fun remainingPromptBudgetMs(): Long {
             if (optionalContextStartedAtMs == 0L) optionalContextStartedAtMs = clock.nowMillis()
@@ -328,7 +333,10 @@ class PrivatePromptAssembler(
                     mode = mode,
                 )
                 try {
-                    withChatStageTimeout("private", "persona_context_read", 5_000L) { personaContextProvider.build(personaRequest) }
+                    val preStartedAt = TimeSource.Monotonic.markNow()
+                    val built = withChatStageTimeout("private", "persona_context_read", 5_000L) { personaContextProvider.build(personaRequest) }
+                    personaPreUs = preStartedAt.elapsedNow().inWholeMicroseconds
+                    built
                 } catch (error: kotlinx.coroutines.CancellationException) {
                     throw error
                 } catch (_: Exception) {
@@ -364,6 +372,7 @@ class PrivatePromptAssembler(
             val assemblyResult = if (personaWired) personaAssembler.assemble(assemblyContext) else engineV2.assemble(assemblyContext)
             val report = assemblyResult.report
             lastAssemblyReport = report
+            segmentAssemblyUs = report.assemblyDurationUs
             onAssemblyReport(report)
             publishPromptAssemblyReport(assemblySink, report)
             systemContent = assemblyResult.text
@@ -437,6 +446,23 @@ class PrivatePromptAssembler(
         }
         onStage("prompt_token_trim_done")
         onStage("prompt_template_assemble_done")
+        PromptPerfTrace.record(
+            PromptPerfSample(
+                engine = if (useEngineV2) "prompt-engine-v2" else "legacy",
+                surface = "private",
+                mode = mode,
+                isAuto = false,
+                isTempGroup = false,
+                sessionId = session.id,
+                turnId = request.turnId,
+                promptBuildUs = perfStartedAt.elapsedNow().inWholeMicroseconds,
+                segmentAssemblyUs = segmentAssemblyUs,
+                personaPreUs = personaPreUs,
+                systemChars = systemContent.length,
+                totalChars = messages.sumOf { it.content.length },
+                estimatedTokens = messages.sumOf { estimateTokens(it.content) },
+            )
+        )
         return messages
     }
 

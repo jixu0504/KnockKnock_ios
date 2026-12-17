@@ -55,6 +55,7 @@ struct BetaPromptReportDiagnostic: Codable, Identifiable, Hashable {
     let isAuto: Bool
     let isTempGroup: Bool
     let durationMs: Int64
+    let durationUs: Int64?
     let totalChars: Int
     let totalEstimatedTokens: Int
     let contentHash: String
@@ -70,6 +71,24 @@ struct BetaPromptReportDiagnostic: Codable, Identifiable, Hashable {
     var skippedSegments: [BetaPromptSegmentDiagnostic] {
         segments.filter { !$0.included || $0.trimmedChars > 0 }
     }
+}
+
+struct BetaPromptPerfSample: Codable, Identifiable, Hashable {
+    let engine: String
+    let surface: String
+    let mode: String
+    let isAuto: Bool
+    let isTempGroup: Bool
+    let sessionTag: String
+    let turnTag: String
+    let promptBuildUs: Int64
+    let segmentAssemblyUs: Int64
+    let personaPreUs: Int64
+    let systemChars: Int
+    let totalChars: Int
+    let estimatedTokens: Int
+
+    var id: String { "\(engine)-\(surface)-\(turnTag)-\(promptBuildUs)" }
 }
 
 @MainActor
@@ -96,6 +115,31 @@ enum BetaPromptAssemblyDiagnosticsClient {
         let url = docs.appendingPathComponent(name)
         do {
             try data.write(to: url, options: .atomic)
+            return name
+        } catch {
+            return nil
+        }
+    }
+
+    static func loadPerf() -> [BetaPromptPerfSample] {
+        guard let data = AppGraphClient.shared.promptPerfDiagnosticsJson().data(using: .utf8) else { return [] }
+        return (try? JSONDecoder().decode([BetaPromptPerfSample].self, from: data)) ?? []
+    }
+
+    static func clearPerf() {
+        AppGraphClient.shared.clearPromptPerfTrace()
+    }
+
+    /// 导出 Legacy/V2 双侧性能样本（微秒原始值）到 Beta Documents；返回文件名。
+    static func exportPerfToDocuments() -> String? {
+        let samples = loadPerf()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        guard let data = try? encoder.encode(samples) else { return nil }
+        guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return nil }
+        let name = "prompt-perf-samples-\(samples.count).json"
+        do {
+            try data.write(to: docs.appendingPathComponent(name), options: .atomic)
             return name
         } catch {
             return nil
