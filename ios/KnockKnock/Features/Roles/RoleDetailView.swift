@@ -34,6 +34,8 @@ struct RoleDetailView: View {
     @State private var showRoleEditor = false
     /// T57：关系网编辑入口（角色详情「关系网 · 管理」→ RelationsView）
     @State private var showRelations = false
+    /// 提示词引擎 V2 当前角色运行状态（情绪/精力/心情/状态动作/社交电量）
+    @State private var runtimeStatus: CharacterRuntimeStatusItem?
 
     /// 关系网卡片锚点（T57 `--t57-role-detail-scroll` 截图钩子用）
     static let relationsAnchor = "role-detail-relations"
@@ -63,7 +65,7 @@ struct RoleDetailView: View {
                                 if !role.hasSession {
                                     emptySessionCard(role)
                                 }
-                                levelCard(role)
+                                runtimeStatusCard(role)
                                 impressionCard(role)
                                 descriptionCard(role)
                                 relationsCard(role).id(Self.relationsAnchor)
@@ -191,7 +193,7 @@ struct RoleDetailView: View {
         }
     }
 
-    /// 标签 Chips：关系 / 性别 / 等级（未选中 = 行底 + 次描边 + 主文字）。
+    /// 标签 Chips：关系 / 性别（未选中 = 行底 + 次描边 + 主文字）。
     /// 用横向滚动兜底：Dynamic Type 大字号 / 长关系名不会把 Chip 压成省略号。
     private func infoChipRow(_ role: RoleItem) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -200,42 +202,108 @@ struct RoleDetailView: View {
                 if !role.gender.isEmpty {
                     KnockChip(title: role.gender, systemImage: "person.fill")
                 }
-                KnockChip(title: role.levelText, systemImage: "heart.fill")
             }
             .padding(.vertical, 1)
         }
         .fixedSize(horizontal: false, vertical: true)
-        .accessibilityLabel("关系 \(role.relationLabel)，\(role.gender.isEmpty ? "性别未设定" : role.gender)，\(role.levelText)")
+        .accessibilityLabel("关系 \(role.relationLabel)，\(role.gender.isEmpty ? "性别未设定" : role.gender)")
     }
 
-    // MARK: - 等级 / 关系
+    // MARK: - 提示词引擎 V2 角色状态（替换原好感等级卡）
 
-    private func levelCard(_ role: RoleItem) -> some View {
-        KnockPanel {
+    private func runtimeStatusCard(_ role: RoleItem) -> some View {
+        let status = runtimeStatus
+        let emotion = status?.emotion ?? (role.emotion.isEmpty ? "平静" : role.emotion)
+        let energy = status?.energyPercent ?? 80
+        let energyLabel = status?.energyLabel ?? defaultEnergyLabel(energy)
+        let fallbackAction = [role.activity, role.location]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+        let action = status?.action ?? (fallbackAction.isEmpty ? "待机中" : fallbackAction)
+        let social = status?.socialBatteryPercent ?? 80
+        let socialLabel = status?.socialBatteryLabel ?? defaultSocialLabel(social)
+        let mood = status?.mood ?? emotion
+        return KnockPanel {
             VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
                 HStack(spacing: KnockTokens.spacingS) {
-                    KnockGroupTitle(title: "好感等级", systemImage: "heart.fill")
-                    Spacer(minLength: KnockTokens.spacingS)
-                    KnockText("\(role.levelText) · \(role.favorLabel)", role: .caption, color: KnockTokens.textSecondary, lineLimit: 1)
-                    KnockText("好感 \(role.level)/100", role: .mono, color: KnockTokens.electric, lineLimit: 1)
-                }
-
-                KnockProgressBar(progress: Double(role.level) / 100, height: 6)
-
-                KnockText("好感仅用于展示等级，不影响角色说话与互动。", role: .caption, color: KnockTokens.textTertiary, lineSpacing: 2)
-
-                HStack(spacing: KnockTokens.spacingS) {
-                    KnockText("与你的关系：\(role.relationLabel)", role: .caption, color: KnockTokens.textSecondary, lineLimit: 1)
+                    KnockGroupTitle(title: "角色状态", systemImage: "waveform.path.ecg")
                     Spacer(minLength: KnockTokens.spacingS)
                     KnockText(
-                        role.hasSession ? "已有会话 · \(role.modeText)" : "尚未开始对话",
+                        status?.hasState == true ? "提示词引擎 V2 · 实时状态" : "提示词引擎 V2 · 初始状态",
                         role: .caption,
                         color: KnockTokens.textTertiary,
                         lineLimit: 1
                     )
+                    Button("刷新") {
+                        loadRuntimeStatus(operatorId: role.id)
+                    }
+                    .buttonStyle(KnockSecondaryButtonStyle())
                 }
+
+                statusRow("情绪", emotion)
+                KnockDivider()
+                VStack(alignment: .leading, spacing: KnockTokens.spacingXS) {
+                    statusRow("精力", "\(energy)% · \(energyLabel)")
+                    KnockProgressBar(progress: Double(energy) / 100, height: 6)
+                }
+                KnockDivider()
+                statusRow("心情", mood)
+                KnockDivider()
+                statusRow("状态 / 动作", action)
+                KnockDivider()
+                VStack(alignment: .leading, spacing: KnockTokens.spacingXS) {
+                    statusRow("社交电量", "\(social)% · \(socialLabel)")
+                    KnockProgressBar(progress: Double(social) / 100, height: 6)
+                }
+
+                KnockText(
+                    status?.hasState == true
+                        ? "这些状态由提示词引擎 V2 在对话中维护，会影响角色当下的回复方式；内容仅保存在本机。"
+                        : "这是初始默认状态；开始对话后会随聊天内容、时长和休息逐渐变化。",
+                    role: .caption,
+                    color: KnockTokens.textTertiary,
+                    lineSpacing: 2
+                )
             }
         }
+    }
+
+    private func statusRow(_ key: String, _ value: String) -> some View {
+        HStack(alignment: .top, spacing: KnockTokens.spacingS) {
+            KnockText(key, role: .caption, color: KnockTokens.textSecondary)
+            Spacer(minLength: KnockTokens.spacingS)
+            KnockText(value, role: .captionStrong)
+                .multilineTextAlignment(.trailing)
+        }
+    }
+
+    private func defaultEnergyLabel(_ percent: Int) -> String {
+        switch percent {
+        case 75...: return "充沛"
+        case 50..<75: return "正常"
+        case 25..<50: return "有点累"
+        default: return "很疲惫"
+        }
+    }
+
+    private func defaultSocialLabel(_ percent: Int) -> String {
+        switch percent {
+        case 75...: return "想交流"
+        case 50..<75: return "正常"
+        case 25..<50: return "想安静一会儿"
+        default: return "需要独处"
+        }
+    }
+
+    private func loadRuntimeStatus(operatorId: String) {
+        let json = AppGraphClient.shared.characterRuntimeStatesJson()
+        guard let data = json.data(using: .utf8),
+              let items = try? JSONDecoder().decode([CharacterRuntimeStatusItem].self, from: data) else {
+            runtimeStatus = nil
+            return
+        }
+        runtimeStatus = items.first { $0.characterId == operatorId }
     }
 
     // MARK: - 印象（长期印象 L3；无记忆时回退人设简介）
@@ -472,6 +540,7 @@ struct RoleDetailView: View {
                 } else {
                     relations = []
                 }
+                loadRuntimeStatus(operatorId: item.id)
                 SelfTestLog.add("role relations count=\(relations.count) role=\(item.id)")
             }
         case .failure(let error):

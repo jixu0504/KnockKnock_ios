@@ -20,7 +20,7 @@ PROJECT="$ROOT/ios/KnockKnock.xcodeproj"
 FRAMEWORK_DIR="$ROOT/shared/build/bin/iosArm64/releaseFramework"
 DERIVED="$ROOT/.build-device"
 JDK_HOME="${JDK_HOME:-$HOME/jdks/jdk-21.0.13.1+2/Contents/Home}"
-GRADLE_BIN="${GRADLE_BIN:-$HOME/.gradle/wrapper/dists/gradle-8.10.2-all/ezxzryhqdbf6stsda8vkgso9x/gradle-8.10.2/bin/gradle}"
+GRADLE_BIN="${GRADLE_BIN:-$HOME/gradle-8.10.2/bin/gradle}"
 
 echo "== 1/5 检查物理设备 =="
 DEVICE_JSON="$(xcrun devicectl list devices --json-output - 2>/dev/null || true)"
@@ -51,11 +51,10 @@ if [[ -z "${DEVELOPMENT_TEAM:-}" ]]; then
 fi
 echo "✅ team: ${DEVELOPMENT_TEAM:-<工程内配置>}"
 
-echo "== 3/5 检查 Shared.framework（iosArm64 release） =="
-if [[ ! -d "$FRAMEWORK_DIR/Shared.framework" ]]; then
-  echo "… 缺少 framework，使用 Gradle 构建（约 1–3 分钟）"
-  ( cd "$ROOT" && JAVA_HOME="$JDK_HOME" "$GRADLE_BIN" --no-daemon --console=plain :shared:linkReleaseFrameworkIosArm64 )
-fi
+echo "== 3/5 构建/校验 Shared.framework（iosArm64 release） =="
+# 始终调用 Gradle link（增量），避免复用旧 framework 导致正式包落后于当前源码。
+( cd "$ROOT" && JAVA_HOME="$JDK_HOME" "$GRADLE_BIN" --no-daemon --console=plain :shared:linkReleaseFrameworkIosArm64 )
+[[ -d "$FRAMEWORK_DIR/Shared.framework" ]] || { echo "❌ 缺少 framework: $FRAMEWORK_DIR/Shared.framework"; exit 1; }
 echo "✅ framework: $FRAMEWORK_DIR/Shared.framework"
 
 echo "== 4/5 xcodebuild =="
@@ -72,6 +71,14 @@ xcodebuild build \
 
 APP_PATH="$DERIVED/Build/Products/Debug-iphoneos/KnockKnock.app"
 [[ -d "$APP_PATH" ]] || { echo "❌ 构建产物未找到: $APP_PATH"; exit 1; }
+BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP_PATH/Info.plist")"
+DISPLAY_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$APP_PATH/Info.plist" 2>/dev/null || true)"
+VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP_PATH/Info.plist")($(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP_PATH/Info.plist"))"
+if [[ "$BUNDLE_ID" != "com.xsbcjx.knockknock" ]]; then
+  echo "❌ 产物 Bundle ID 不是正式版: $BUNDLE_ID"
+  exit 1
+fi
+echo "✅ 正式版产物: $BUNDLE_ID · ${DISPLAY_NAME} · $VERSION"
 
 echo "== 5/5 安装并启动 =="
 if [[ -n "${DEVICE_UDID:-}" ]]; then
