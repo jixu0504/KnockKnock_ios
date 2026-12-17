@@ -65,6 +65,9 @@ struct SettingsView: View {
                         environmentGroup
                         navigationGroup
                             .id(Self.routeRowsAnchor)
+                        if environment.betaV2.isBeta {
+                            betaV2Group
+                        }
                         memoryGroup
                         // P6 同步分组（禁用态占位：设备名只读 / 目录未接入 / 立即同步禁用）
                         SyncSettingsSection()
@@ -398,6 +401,19 @@ struct SettingsView: View {
     }
 
     // MARK: 二级路由（胶囊行）
+
+    /// M2-F-08-R1-04：敲敲β 专属入口（正式版 bundle id 下整个分组不渲染）。
+    private var betaV2Group: some View {
+        SettingsKnockGroup("Beta 实验", systemImage: "flask") {
+            KnockListRow(
+                title: "提示词引擎 V2",
+                subtitle: "Beta 专用 · 默认关闭 · 可立即回退 Legacy",
+                systemImage: "wand.and.stars"
+            ) {
+                router.settingsPath.append(Route.settingsBetaV2)
+            }
+        }
+    }
 
     private var navigationGroup: some View {
         VStack(alignment: .leading, spacing: KnockTokens.spacingXL) {

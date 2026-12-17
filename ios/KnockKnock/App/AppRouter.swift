@@ -95,6 +95,8 @@ enum Route: Hashable {
     case settingsAutoContentDiagnostics
     /// PLF-C 个人语言指纹（0.6.x）：总开关 / 场景开关 / 画像概览 / 样本 / 特征证据 / 负面偏好 / 高级参数
     case settingsPlf
+    /// M2-F-08-R1-04：敲敲β 专用 Prompt Engine V2 显式开关 / 回滚诊断页（正式版不可达）
+    case settingsBetaV2
     /// 其余路由占位（Phase 3 逐步替换为正式页面）
     case placeholder(title: String, detail: String)
 
@@ -122,6 +124,7 @@ enum Route: Hashable {
         case .settingsAutoContent: return "settingsAutoContent"
         case .settingsAutoContentDiagnostics: return "settingsAutoContentDiagnostics"
         case .settingsPlf: return "settingsPlf"
+        case .settingsBetaV2: return "settingsBetaV2"
         case .placeholder(let title, _): return "placeholder(\(title))"
         }
     }
@@ -235,25 +238,21 @@ final class AppRouter: ObservableObject {
 
     // MARK: 深链
 
-    /// 处理 rhodes:// 深链；返回是否命中已注册路由。
+    /// 处理 knock/rhodes 深链（敲敲β 额外接受 knockbeta/knockknockbeta）；返回是否命中已注册路由。
     @discardableResult
     func handle(url: URL) -> Bool {
-        // 同时接受新 scheme `knock` 与旧 `rhodes`（Info.plist 已改名 knock；旧链接保持兼容）
-        guard let scheme = url.scheme?.lowercased(), scheme == "knock" || scheme == "rhodes" else {
+        // M2-F-08-R1-04：scheme 白名单按 bundle id 隔离，host/path 解析统一走纯函数 DeepLinkPolicy。
+        // 正式版只接受 knock / rhodes（行为不变）；仅敲敲β 额外接受 knockbeta / knockknockbeta。
+        let bundleId = Bundle.main.bundleIdentifier
+        guard let target = DeepLinkPolicy.parse(url: url, bundleId: bundleId) else {
             return false
         }
-        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        let host = (components?.host ?? "").lowercased()
-        var segments = url.pathComponents.filter { $0 != "/" }
-        // 兼容 rhodes://chat?sessionId=xxx 形式
-        if segments.isEmpty,
-           let queryValue = components?.queryItems?.first(where: { $0.name == "sessionId" || $0.name == "id" })?.value {
-            segments = [queryValue]
-        }
-        components = nil
+        let scheme = target.scheme
+        let host = target.host
+        let segments = target.segments
 
         lastHandledLink = url.absoluteString
-        SelfTestLog.add("deeplink url=\(url.absoluteString) host=\(host) segments=\(segments)")
+        SelfTestLog.add("deeplink url=\(url.absoluteString) scheme=\(scheme) host=\(host) segments=\(segments)")
 
         switch host {
         case "chat":
@@ -344,6 +343,16 @@ final class AppRouter: ObservableObject {
             // PLF-C：个人语言指纹
             case "plf", "language-fingerprint", "personal-language-fingerprint":
                 settingsPath.append(Route.settingsPlf)
+            // M2-F-08-R1-04：Beta V2 诊断页（仅敲敲β 可达；正式版维持原占位行为）
+            case "beta-v2", "betav2", "beta-v2-diagnostics", "prompt-engine-v2":
+                if BetaV2Policy.canEnableV2(bundleId: bundleId) {
+                    settingsPath.append(Route.settingsBetaV2)
+                } else {
+                    settingsPath.append(Route.placeholder(
+                        title: "设置 / \(segments.first ?? "beta-v2")",
+                        detail: "该设置项正在准备中，敬请期待。"
+                    ))
+                }
             case .some(let section):
                 settingsPath.append(Route.placeholder(
                     title: "设置 / \(section)",

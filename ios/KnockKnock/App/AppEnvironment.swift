@@ -15,6 +15,8 @@ final class AppEnvironment: ObservableObject {
 
     let bridge: AppGraphClient
     let settings: SettingsStore
+    /// M2-F-08-R1-04：Beta 专用 Prompt Engine V2 开关（启动即强制对齐；正式版恒关闭）。
+    let betaV2: BetaPromptEngineV2Store
 
     @Published private(set) var ready = false
     @Published private(set) var seedMessage = ""
@@ -26,12 +28,16 @@ final class AppEnvironment: ObservableObject {
     private init() {
         bridge = AppGraphClient.shared
         settings = SettingsStore(bridge: AppGraphClient.shared)
+        betaV2 = BetaPromptEngineV2Store(bridge: AppGraphClient.shared)
     }
 
     /// 幂等启动：加载会话/记忆计数，必要时播种演示数据（仅首次为空时）
     func start() async {
         guard !didStart else { return }
         didStart = true
+
+        // M2-F-08-R1-04：启动强制对齐 V2 开关策略（正式版残留 true → 强制 false；Beta 按显式开关，默认 false）。
+        betaV2.enforcePolicy(reason: "app-start")
 
         // 版本升级新增预设角色：每次启动做一次轻量播种（幂等，仅补缺失项）。
         let presets = await bridge.ensurePresets()

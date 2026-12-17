@@ -81,6 +81,10 @@ struct RouteView: View {
             // PLF-C：个人语言指纹（总开关/场景开关 · 画像概览 · 样本 · 特征证据 · 负面偏好 · 高级参数）
             PlfSettingsView()
 
+        case .settingsBetaV2:
+            // M2-F-08-R1-04：敲敲β 专用 Prompt Engine V2 显式开关 / 回滚诊断页
+            BetaV2DiagnosticsView()
+
         case .settingsProviders:
             ProviderSettingsView()
 

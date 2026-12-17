@@ -64,6 +64,7 @@ private struct RootShell: View {
         RootTabView()
             .environmentObject(environment)
             .environmentObject(environment.settings)
+            .environmentObject(environment.betaV2)
             .environmentObject(router)
             .onOpenURL { url in
                 _ = router.handle(url: url)

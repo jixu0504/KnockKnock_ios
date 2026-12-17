@@ -415,6 +415,14 @@ final class AppGraphClient {
         graph.settings().putBoolean(key: key, value: value)
     }
 
+    /// 读取 Boolean 设置原始值；未落盘返回 nil（区分「从未写入」与显式 false）。
+    /// M2-F-08-R1-04：Beta V2 开关需要区分缺失与显式关闭，同时读写仍走 shared SettingsBridge
+    /// （与 `prompt_engine_v2_enabled` / `beta_prompt_engine_v2_enabled` 同源 NSUserDefaults）。
+    func optionalBoolSetting(key: String) -> Bool? {
+        guard UserDefaults.standard.object(forKey: key) != nil else { return nil }
+        return graph.settings().getBoolean(key: key)
+    }
+
     // MARK: 记忆隐私（settings 键，与 MemoryBridge.setPrivacyFlag 同源）
 
     /// 跨角色关系回忆（`private_recall_relationship_memory`，shared 默认开启）。

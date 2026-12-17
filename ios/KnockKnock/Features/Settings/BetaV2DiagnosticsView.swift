@@ -1,0 +1,157 @@
+//
+//  BetaV2DiagnosticsView.swift
+//  M2-F-08-R1-04：敲敲β 专用「提示词引擎 V2（Beta）」诊断 / 开关页。
+//
+//  仅敲敲β（com.xsbcjx.knockknock.beta）可见/可用：
+//  - 默认关闭（beta_prompt_engine_v2_enabled 缺失 = false），不会自动开启；
+//  - 打开开关：写 Beta 自有键 true，并同步 shared 读取键 prompt_engine_v2_enabled=true；
+//  - 关闭 / 「立即回退 Legacy」：写 false 并同步 shared 键 false，回到 Legacy 组装；
+//  - 正式版永远不会进入本页（SettingsView 入口与 AppRouter 深链均按 bundle id 过滤）。
+//
+
+import SwiftUI
+
+struct BetaV2DiagnosticsView: View {
+    @EnvironmentObject private var environment: AppEnvironment
+    @Environment(\.dismiss) private var dismiss
+    @State private var scrollOffset: CGFloat = 0
+
+    private var store: BetaPromptEngineV2Store { environment.betaV2 }
+
+    var body: some View {
+        ZStack {
+            AmbientBackground(parallax: scrollOffset, showsStandee: false)
+
+            VStack(spacing: 0) {
+                KnockHeader(title: "提示词引擎 V2", showsBack: true, onBack: { dismiss() })
+
+                ScrollView {
+                    VStack(spacing: KnockTokens.spacingXL) {
+                        if !store.isBeta {
+                            notBetaNotice
+                        }
+                        statusGroup
+                        switchGroup
+                        rollbackGroup
+                        footerGroup
+                    }
+                    .padding(.horizontal, KnockTokens.screenPadding)
+                    .padding(.top, KnockTokens.spacingM)
+                    .padding(.bottom, KnockTokens.spacingXXL)
+                }
+                .scrollIndicators(.hidden)
+                .settingsKnockScrollEdgeHidden()
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    geometry.contentOffset.y
+                } action: { _, newValue in
+                    scrollOffset = newValue
+                }
+            }
+        }
+        .navigationTitle("提示词引擎 V2")
+        .settingsKnockNavigationChrome()
+        .task {
+            // 进入页面再次按策略对齐（正式版恒 false；Beta 按显式开关恢复）。
+            store.enforcePolicy(reason: "diagnostics-open")
+        }
+    }
+
+    private var notBetaNotice: some View {
+        KnockPanel {
+            VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
+                KnockText("当前不是敲敲β", role: .rowTitle)
+                KnockText(
+                    "Prompt Engine V2 只能在敲敲β中显式开启；当前构建已强制保持 Legacy（prompt_engine_v2_enabled=false）。",
+                    role: .caption,
+                    color: KnockTokens.textSecondary,
+                    lineSpacing: 2
+                )
+            }
+        }
+    }
+
+    private var statusGroup: some View {
+        SettingsKnockGroup("当前状态", systemImage: "info.circle") {
+            KnockPanel {
+                VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
+                    statusRow("构建类型", store.variantLabel)
+                    KnockDivider()
+                    statusRow("Bundle ID", store.bundleId ?? "nil")
+                    KnockDivider()
+                    statusRow("Beta 显式开关键", BetaV2Policy.betaOptInKey)
+                    KnockDivider()
+                    statusRow("shared 读取键", BetaV2Policy.sharedFlagKey)
+                    KnockDivider()
+                    statusRow("生效状态", store.effectiveV2Enabled ? "V2（已显式开启）" : "Legacy（默认 / 已回退）")
+                    KnockDivider()
+                    KnockText(store.diagnosticsLine, role: .mono, color: KnockTokens.textTertiary)
+                }
+            }
+        }
+    }
+
+    private var switchGroup: some View {
+        SettingsKnockGroup(
+            "显式开关（默认关闭）",
+            systemImage: "switch.2",
+            footer: "默认 false；只有在本页手动开启后才会把 prompt_engine_v2_enabled 同步为 true。重启后按本开关恢复，不会自动开启。"
+        ) {
+            KnockPanel {
+                SettingsKnockToggleRow(
+                    title: "启用 Prompt Engine V2（Beta 实验）",
+                    detail: store.isBeta
+                        ? "开启后本轮及后续请求走 V2 组装；关闭立即回退 Legacy。"
+                        : "仅敲敲β可用，当前构建已锁定为关闭。",
+                    footnote: "beta_prompt_engine_v2_enabled = \(store.betaOptIn ? "true" : "false")",
+                    isOn: Binding(
+                        get: { store.betaOptIn && store.isBeta },
+                        set: { newValue in
+                            store.setBetaV2Enabled(newValue)
+                            SelfTestLog.add("betaV2 toggle requested=\(newValue) \(store.diagnosticsLine)")
+                        }
+                    )
+                )
+                .disabled(!store.isBeta)
+            }
+        }
+    }
+
+    private var rollbackGroup: some View {
+        SettingsKnockGroup("回滚", systemImage: "arrow.uturn.backward") {
+            KnockPanel {
+                VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
+                    KnockText(
+                        "立即回退 Legacy：把 Beta 显式开关与 shared 读取键同时写为 false；已完成的对话不受影响，后续请求回到原有组装路径。",
+                        role: .caption,
+                        color: KnockTokens.textSecondary,
+                        lineSpacing: 2
+                    )
+                    Button("立即回退 Legacy") {
+                        store.rollbackToLegacy()
+                        SelfTestLog.add("betaV2 rollback \(store.diagnosticsLine)")
+                    }
+                    .buttonStyle(KnockSecondaryButtonStyle())
+                }
+            }
+        }
+    }
+
+    private var footerGroup: some View {
+        KnockText(
+            "隔离说明：正式版（\(BetaV2Policy.productionBundleID)）永远不能开启 V2，启动与回滚都会把 shared 键强制对齐为 false，且不会写入任何 Beta 专用键；Beta 使用独立的 app 沙盒偏好，不读写正式版容器。",
+            role: .caption,
+            color: KnockTokens.textTertiary,
+            lineSpacing: 2
+        )
+        .padding(.horizontal, KnockTokens.spacingXS)
+    }
+
+    private func statusRow(_ key: String, _ value: String) -> some View {
+        HStack(alignment: .top, spacing: KnockTokens.spacingS) {
+            KnockText(key, role: .caption, color: KnockTokens.textSecondary)
+            Spacer(minLength: KnockTokens.spacingS)
+            KnockText(value, role: .captionStrong)
+                .multilineTextAlignment(.trailing)
+        }
+    }
+}
