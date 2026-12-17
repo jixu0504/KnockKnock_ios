@@ -11,6 +11,10 @@ import com.rhodes.privatechat.shared.domain.chat.UserProfileView
 import com.rhodes.privatechat.shared.domain.persona.context.PersonaKnowledgeSource
 import com.rhodes.privatechat.shared.domain.persona.context.PersonaMemorySource
 import com.rhodes.privatechat.shared.domain.persona.context.PersonaOptionalBlock
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaContextDataClass
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaContextSourceRequest
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaContextSurface
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaContextVisibility
 import com.rhodes.privatechat.shared.domain.persona.context.PersonaOptionalSources
 import com.rhodes.privatechat.shared.domain.persona.context.PersonaPlfSource
 import com.rhodes.privatechat.shared.domain.plf.PlfPromptPort
@@ -93,22 +97,50 @@ internal class PrivatePromptWiring(
 
     /** M2-E：可选 Persona 上下文来源（Memory V2 / impressions / PLF / Knowledge 复用既有服务；仅读）。 */
     private val personaOptionalSources: PersonaOptionalSources = PersonaOptionalSources(
-        memory = PersonaMemorySource { operatorId, _, query -> loadPersonaMemory(operatorId, query) },
+        memory = PersonaMemorySource { request ->
+            if (request.surface != PersonaContextSurface.PRIVATE) null
+            else loadPersonaMemory(request)
+        },
         impressions = operaImpressionsSource(dbWrapper.database),
-        plf = PersonaPlfSource { operatorId, surface, mode, query ->
+        plf = PersonaPlfSource { request ->
+            // M2-F-02：群聊/临时群不复用私聊 PLF 查询；仅 private surface 可读取私聊 PLF。
+            if (request.surface != PersonaContextSurface.PRIVATE) return@PersonaPlfSource null
             runCatching {
                 plfPrompt.systemSuffix(
                     com.rhodes.privatechat.shared.domain.plf.PlfPromptRequest(
-                        operatorId = operatorId,
-                        motive = mode,
-                        text = query,
-                        surface = if (surface == "group") com.rhodes.privatechat.shared.domain.plf.PlfSurface.GROUP else com.rhodes.privatechat.shared.domain.plf.PlfSurface.PRIVATE,
+                        operatorId = request.characterId,
+                        motive = request.mode,
+                        text = request.queryText,
+                        surface = com.rhodes.privatechat.shared.domain.plf.PlfSurface.PRIVATE,
                     ),
-                ).takeIf { it.isNotBlank() }?.let { PersonaOptionalBlock(it) }
+                ).takeIf { it.isNotBlank() }?.let {
+                    PersonaOptionalBlock(
+                        text = it,
+                        ownerCharacterId = request.characterId,
+                        sessionId = request.sessionId,
+                        dataClass = PersonaContextDataClass.PRIVATE_USER_CHARACTER,
+                        visibility = PersonaContextVisibility.PRIVATE,
+                        sourceSurface = request.surface,
+                    )
+                }
             }.getOrNull()
         },
-        knowledge = PersonaKnowledgeSource { operatorId, query ->
-            runCatching { buildKnowledgeContext(operatorId, query).takeIf { it.isNotBlank() && it != "无" }?.let { PersonaOptionalBlock(it) } }.getOrNull()
+        knowledge = PersonaKnowledgeSource { request ->
+            if (request.surface != PersonaContextSurface.PRIVATE) null
+            else runCatching {
+                buildKnowledgeContext(request.characterId, request.queryText)
+                    .takeIf { it.isNotBlank() && it != "无" }
+                    ?.let {
+                        PersonaOptionalBlock(
+                            text = it,
+                            ownerCharacterId = request.characterId,
+                            sessionId = request.sessionId,
+                            dataClass = PersonaContextDataClass.PRIVATE_USER_CHARACTER,
+                            visibility = PersonaContextVisibility.PRIVATE,
+                            sourceSurface = request.surface,
+                        )
+                    }
+            }.getOrNull()
         },
     )
 
@@ -130,8 +162,10 @@ internal class PrivatePromptWiring(
     )
 
     /** M2-E：Memory V2 复用（仅聚合为 PersonaContext 的记忆块/来源追溯；Prompt 仍走既有通道，不重复注入）。 */
-    private suspend fun loadPersonaMemory(operatorId: String, query: String): PersonaOptionalBlock? {
+    private suspend fun loadPersonaMemory(request: PersonaContextSourceRequest): PersonaOptionalBlock? {
         val parts = ArrayList<String>()
+        val operatorId = request.characterId
+        val query = request.queryText
         runCatching {
             if (memoryAllowed("PRIVATE_CHAT")) memoryV2.buildPrivateStableImpression(operatorId).takeIf { it.isNotBlank() }?.let { parts += it }
         }
@@ -148,7 +182,14 @@ internal class PrivatePromptWiring(
             if (memoryAllowed("RELATIONSHIP")) memoryV2.buildRelationshipPrivateMemoryContext(operatorId, query).takeIf { it.isNotBlank() }?.let { parts += it }
         }
         if (parts.isEmpty()) return null
-        return PersonaOptionalBlock(parts.joinToString("\n"))
+        return PersonaOptionalBlock(
+            text = parts.joinToString("\n"),
+            ownerCharacterId = request.characterId,
+            sessionId = request.sessionId,
+            dataClass = PersonaContextDataClass.PRIVATE_USER_CHARACTER,
+            visibility = PersonaContextVisibility.PRIVATE,
+            sourceSurface = request.surface,
+        )
     }
 
     /** 当前接线状态（供自检/日志显示，不含任何密钥/隐私内容）。 */

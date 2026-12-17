@@ -2,7 +2,10 @@
 
 package com.rhodes.privatechat.shared.domain.persona.context
 
+import com.rhodes.privatechat.shared.data.ImpressionRepository
 import com.rhodes.privatechat.shared.db.RhodesDatabase
+import com.rhodes.privatechat.shared.domain.memory.ImpressionDraft
+import com.rhodes.privatechat.shared.iosbridge.operaImpressionsSource
 import com.rhodes.privatechat.shared.domain.persona.behavior.BehaviorDecisionContent
 import com.rhodes.privatechat.shared.domain.persona.behavior.BehaviorDecisionRecord
 import com.rhodes.privatechat.shared.domain.persona.behavior.BehaviorDecisionRepository
@@ -95,9 +98,10 @@ class PersonaContextBuilderSqlTest {
         query: String = "你好",
         now: Long = t0,
         surface: String = PersonaContextRequest.SURFACE_PRIVATE,
+        groupMemberIds: Set<String> = emptySet(),
     ) = PersonaContextRequest(
         characterId = characterId, sessionId = sessionId, turnId = turnId, phase = phase,
-        nowMs = now, queryText = query, surface = surface, mode = "online",
+        nowMs = now, queryText = query, surface = surface, mode = "online", groupMemberIds = groupMemberIds,
     )
 
     private fun activateStructured(cid: String = "c1"): Long {
@@ -356,10 +360,10 @@ class PersonaContextBuilderSqlTest {
             PersonaImpressionItem(2, "用户", "讨厌", "吵闹", "preference", 0.7, "frozen", t0),
         )
         val sources = PersonaOptionalSources(
-            memory = PersonaMemorySource { _, _, _ -> PersonaOptionalBlock("【长期记忆】用户曾在雨天送伞") },
+            memory = PersonaMemorySource { request -> PersonaOptionalBlock("【长期记忆】用户曾在雨天送伞", ownerCharacterId = request.characterId, sessionId = request.sessionId, dataClass = PersonaContextDataClass.PRIVATE_USER_CHARACTER, visibility = PersonaContextVisibility.PRIVATE, sourceSurface = request.surface) },
             impressions = PersonaImpressionSource { listOf(impressions[2], impressions[0], impressions[1]) },
-            plf = PersonaPlfSource { _, _, _, _ -> PersonaOptionalBlock("PLF 语言指纹块") },
-            knowledge = PersonaKnowledgeSource { _, _ -> PersonaOptionalBlock("【知识库】罗德岛舰船资料") },
+            plf = PersonaPlfSource { request -> PersonaOptionalBlock("PLF 语言指纹块", ownerCharacterId = request.characterId, sessionId = request.sessionId, dataClass = PersonaContextDataClass.PRIVATE_USER_CHARACTER, visibility = PersonaContextVisibility.PRIVATE, sourceSurface = request.surface) },
+            knowledge = PersonaKnowledgeSource { request -> PersonaOptionalBlock("【知识库】罗德岛舰船资料", ownerCharacterId = request.characterId, sessionId = request.sessionId, dataClass = PersonaContextDataClass.PRIVATE_USER_CHARACTER, visibility = PersonaContextVisibility.PRIVATE, sourceSurface = request.surface) },
         )
         val b = builder(sources)
         val ctx1 = b.build(req())
@@ -390,10 +394,10 @@ class PersonaContextBuilderSqlTest {
     @Test
     fun unavailableOptionalSourcesDegradeIndependentlyWithoutFailing() = runBlocking {
         val sources = PersonaOptionalSources(
-            memory = PersonaMemorySource { _, _, _ -> throw IllegalStateException("memory db down /secret/path") },
+            memory = PersonaMemorySource { _ -> throw IllegalStateException("memory db down /secret/path") },
             impressions = PersonaImpressionSource { _ -> throw IllegalStateException("impressions down") },
-            plf = PersonaPlfSource { _, _, _, _ -> throw IllegalStateException("plf down") },
-            knowledge = PersonaKnowledgeSource { _, _ -> throw IllegalStateException("knowledge down") },
+            plf = PersonaPlfSource { _ -> throw IllegalStateException("plf down") },
+            knowledge = PersonaKnowledgeSource { _ -> throw IllegalStateException("knowledge down") },
         )
         val ctx = builder(sources).build(req())
         assertTrue(ctx.definitionSource == PersonaContext.DEFINITION_LEGACY_FALLBACK)
@@ -410,9 +414,9 @@ class PersonaContextBuilderSqlTest {
     @Test
     fun expiredOptionalBlocksAreExcludedAndOversizedContentTruncated() = runBlocking {
         val sources = PersonaOptionalSources(
-            memory = PersonaMemorySource { _, _, _ -> PersonaOptionalBlock("过期记忆", expiresAtMs = t0 - 1) },
-            knowledge = PersonaKnowledgeSource { _, _ -> PersonaOptionalBlock("有效知识 " + "很长".repeat(1000), expiresAtMs = t0 + 60_000) },
-            plf = PersonaPlfSource { _, _, _, _ -> PersonaOptionalBlock("PLF " + "x".repeat(2000)) },
+            memory = PersonaMemorySource { request -> PersonaOptionalBlock("过期记忆", expiresAtMs = t0 - 1, ownerCharacterId = request.characterId, sessionId = request.sessionId, dataClass = PersonaContextDataClass.PRIVATE_USER_CHARACTER, visibility = PersonaContextVisibility.PRIVATE, sourceSurface = request.surface) },
+            knowledge = PersonaKnowledgeSource { request -> PersonaOptionalBlock("有效知识 " + "很长".repeat(1000), expiresAtMs = t0 + 60_000, ownerCharacterId = request.characterId, sessionId = request.sessionId, dataClass = PersonaContextDataClass.PRIVATE_USER_CHARACTER, visibility = PersonaContextVisibility.PRIVATE, sourceSurface = request.surface) },
+            plf = PersonaPlfSource { request -> PersonaOptionalBlock("PLF " + "x".repeat(2000), ownerCharacterId = request.characterId, sessionId = request.sessionId, dataClass = PersonaContextDataClass.PRIVATE_USER_CHARACTER, visibility = PersonaContextVisibility.PRIVATE, sourceSurface = request.surface) },
         )
         val ctx = builder(sources).build(req())
         assertTrue(ctx.memories.isEmpty(), "过期记忆被过滤")
@@ -461,6 +465,55 @@ class PersonaContextBuilderSqlTest {
         assertTrue(imp.length <= 80 && imp.endsWith("…"), "超长印象被截断：len=${imp.length}")
     }
 
+    @Test
+    fun optionalSourcesFailClosedForUnknownSurfaceAndPrivateGroupContext() = runBlocking {
+        var calls = 0
+        val sources = PersonaOptionalSources(
+            memory = PersonaMemorySource { request ->
+                calls++
+                PersonaOptionalBlock(
+                    text = "私聊内容",
+                    ownerCharacterId = request.characterId,
+                    sessionId = request.sessionId,
+                    dataClass = PersonaContextDataClass.PRIVATE_USER_CHARACTER,
+                    visibility = PersonaContextVisibility.PRIVATE,
+                    sourceSurface = request.surface,
+                )
+            },
+        )
+        val unknown = builder(sources).build(req(surface = "unknown"))
+        assertTrue(unknown.memories.isEmpty())
+        assertEquals(0, calls, "未知 surface 不得查询可选来源")
+
+        val group = builder(sources).build(req(sessionId = "group_a", surface = PersonaContextRequest.SURFACE_GROUP, groupMemberIds = setOf("c1")))
+        assertTrue(group.memories.isEmpty(), "群聊不得注入 private_user_character")
+        assertEquals(1, calls, "群聊仍可查询来源，但必须在 Builder 结果校验时拒绝私密块")
+        assertTrue(group.diagnostics.contains("memory_visibility_denied"))
+    }
+
+    @Test
+    fun publicGroupBlockRequiresExplicitMetadataAndMatchingScope() = runBlocking {
+        val sources = PersonaOptionalSources(
+            memory = PersonaMemorySource { request ->
+                PersonaOptionalBlock(
+                    text = "公开群摘要",
+                    ownerCharacterId = request.characterId,
+                    sessionId = request.sessionId,
+                    dataClass = PersonaContextDataClass.PUBLIC_GROUP_CONTEXT,
+                    visibility = PersonaContextVisibility.PUBLIC_GROUP,
+                    sourceSurface = request.surface,
+                )
+            },
+        )
+        val ctx = builder(sources).build(req(
+            sessionId = "group_a",
+            surface = PersonaContextRequest.SURFACE_GROUP,
+            groupMemberIds = setOf("c1"),
+        ))
+        assertEquals("公开群摘要", ctx.memories.single().text)
+        assertTrue(ctx.diagnostics.none { it == "memory_visibility_denied" })
+    }
+
     // ---------- Group adapter isolation ----------
 
     @Test
@@ -468,10 +521,10 @@ class PersonaContextBuilderSqlTest {
         activateStructured("c1")
         insertDecision("d_c1_group", sessionId = "group_test", turnId = "group:group_test:7", scope = DecisionScope.SESSION)
         val sources = PersonaOptionalSources(
-            memory = PersonaMemorySource { operatorId, _, _ -> PersonaOptionalBlock(if (operatorId == "c1") "仅甲的记忆" else "仅乙的记忆") },
-            impressions = PersonaImpressionSource { operatorId ->
-                if (operatorId == "c1") listOf(PersonaImpressionItem(1, "用户", "称呼", "叫甲", "interaction", 0.9, "active", t0))
-                else listOf(PersonaImpressionItem(2, "用户", "称呼", "叫乙", "preference", 0.9, "active", t0))
+            memory = PersonaMemorySource { request -> PersonaOptionalBlock(if (request.characterId == "c1") "仅甲的记忆" else "仅乙的记忆", ownerCharacterId = request.characterId, sessionId = request.sessionId, dataClass = PersonaContextDataClass.PUBLIC_GROUP_CONTEXT, visibility = PersonaContextVisibility.SAFE_TO_SHARE, sourceSurface = request.surface) },
+            impressions = PersonaImpressionSource { request ->
+                if (request.characterId == "c1") listOf(PersonaImpressionItem(1, "用户", "称呼", "叫甲", "interaction", 0.9, "active", t0, characterId = request.characterId))
+                else listOf(PersonaImpressionItem(2, "用户", "称呼", "叫乙", "preference", 0.9, "active", t0, characterId = request.characterId))
             },
         )
         val adapter = GroupPersonaContextAdapter(builder(sources))
@@ -521,7 +574,7 @@ class PersonaContextBuilderSqlTest {
     @Test
     fun segmentsNeverContainRawDiagnosticsOrDbStructureOrInternalErrors() = runBlocking {
         val ctx = builder(PersonaOptionalSources(
-            memory = PersonaMemorySource { _, _, _ -> throw RuntimeException("SQLITE_ERROR: no such table: character_state /Users/private/path") },
+            memory = PersonaMemorySource { _ -> throw RuntimeException("SQLITE_ERROR: no such table: character_state /Users/private/path") },
         )).build(req())
         val joined = PersonaContextRenderer.privateSegmentValues(ctx).values.joinToString("\n")
         assertFalse(joined.contains("SQLITE"), joined)
@@ -531,4 +584,301 @@ class PersonaContextBuilderSqlTest {
         assertFalse(joined.contains("LEGACY_PRIVATE_RAW"), joined)
         assertTrue(ctx.diagnostics.any { it.startsWith("memory_read_failed") })
     }
+
+    // ---------- M2-F-02：跨场景可见性 / 成员隔离 / 来源查询策略 ----------
+
+    private fun privateBlock(
+        text: String,
+        request: PersonaContextRequest,
+        visibility: String = PersonaContextVisibility.PRIVATE,
+        dataClass: String = PersonaContextDataClass.PRIVATE_USER_CHARACTER,
+        owner: String = request.characterId,
+        session: String = request.sessionId,
+        surface: String = request.surface,
+    ) = PersonaOptionalBlock(
+        text = text,
+        ownerCharacterId = owner,
+        sessionId = session,
+        dataClass = dataClass,
+        visibility = visibility,
+        sourceSurface = surface,
+    )
+
+    @Test
+    fun relationshipAccessIsPrivateOnlyAndNeverQueriesForGroupOrTemporary() = runBlocking {
+        var calls = 0
+        val relation = PersonaRelationshipSource {
+            calls++
+            PersonaRelationshipSummary(relationLabel = "搭档", intimacy = 42)
+        }
+        val b = PersonaContextBuilder(
+            definitionResolver = defResolver,
+            stateRepository = stateRepo,
+            decisionRepository = decisionRepo,
+            relationshipSource = relation,
+            optionalSources = PersonaOptionalSources.NONE,
+        )
+        val priv = b.build(req(sessionId = "session_c1"))
+        assertEquals("搭档", priv.relationship?.relationLabel)
+        assertEquals(1, calls, "private 允许读取关系")
+
+        val group = b.build(req(sessionId = "group_a", surface = PersonaContextRequest.SURFACE_GROUP, groupMemberIds = setOf("c1")))
+        assertNull(group.relationship, "group 不得带出全局私聊关系")
+        assertEquals(1, calls, "group 不应调用关系来源")
+
+        val temp = b.build(req(sessionId = "tmpgroup_x", surface = PersonaContextRequest.SURFACE_TEMPORARY_GROUP, groupMemberIds = setOf("c1")))
+        assertNull(temp.relationship, "temporary_group 不得带出全局私聊关系")
+        assertEquals(1, calls, "temporary_group 不应调用关系来源")
+
+        // 生产 Db 来源自身也 fail-closed：非 private 请求直接返回 null。
+        val dbSource = DbPersonaRelationshipSource(db)
+        val base = PersonaContextSourceRequest("c1", "session_c1", "t1", DecisionPhase.PRE, PersonaContextSurface.PRIVATE, "online", "你好")
+        assertNotNull(dbSource.load(base))
+        assertNull(dbSource.load(base.copy(surface = PersonaContextSurface.GROUP, sessionId = "group_a", groupMemberIds = setOf("c1"))))
+        assertNull(dbSource.load(base.copy(surface = PersonaContextSurface.TEMPORARY_GROUP, sessionId = "tmpgroup_x", groupMemberIds = setOf("c1"))))
+        assertNull(dbSource.load(base.copy(surface = "unknown")))
+    }
+
+    @Test
+    fun groupAndTemporaryOptionalSourcesRejectWrongScopeMetadataAndPrivateBlocks() = runBlocking {
+        val groupReq = req(
+            characterId = "c1", sessionId = "group_a", surface = PersonaContextRequest.SURFACE_GROUP,
+            groupMemberIds = setOf("c1", "c2"),
+        )
+        var nextBlock: PersonaOptionalBlock? = null
+        val sources = PersonaOptionalSources(
+            memory = PersonaMemorySource { nextBlock },
+            plf = PersonaPlfSource { nextBlock },
+            knowledge = PersonaKnowledgeSource { nextBlock },
+        )
+        val b = builder(sources)
+
+        val groupPublic = privateBlock(
+            "公开群摘要", groupReq,
+            visibility = PersonaContextVisibility.SAFE_TO_SHARE,
+            dataClass = PersonaContextDataClass.PUBLIC_GROUP_CONTEXT,
+        )
+        val malformed = listOf(
+            "cross_member" to groupPublic.copy(ownerCharacterId = "c2"),
+            "wrong_session" to groupPublic.copy(sessionId = "group_b"),
+            "wrong_surface" to groupPublic.copy(sourceSurface = PersonaContextSurface.PRIVATE),
+            "private_block" to privateBlock("私聊秘密", groupReq),
+            "wrong_class" to groupPublic.copy(dataClass = PersonaContextDataClass.MEMBER_SCOPED_PRIVATE),
+            "unknown_visibility" to groupPublic.copy(visibility = PersonaContextVisibility.UNKNOWN),
+            "missing_metadata" to PersonaOptionalBlock("缺元数据秘密"),
+        )
+        for ((name, block) in malformed) {
+            nextBlock = block
+            val ctx = b.build(groupReq)
+            assertTrue(ctx.memories.isEmpty(), "$name: 群聊不得注入不合法 memory: ${ctx.memories}")
+            assertNull(ctx.plfContext, "$name: 群聊不得注入不合法 plf")
+            assertNull(ctx.knowledgeContext, "$name: 群聊不得注入不合法 knowledge")
+            assertTrue(ctx.diagnostics.contains("memory_visibility_denied"), "$name: 应记录 memory_visibility_denied")
+            assertTrue(ctx.diagnostics.contains("plf_visibility_denied"), "$name: 应记录 plf_visibility_denied")
+            assertTrue(ctx.diagnostics.contains("knowledge_visibility_denied"), "$name: 应记录 knowledge_visibility_denied")
+            assertFalse(
+                listOfNotNull(
+                    ctx.memories.firstOrNull()?.text, ctx.plfContext?.text, ctx.knowledgeContext?.text,
+                ).any { it.contains("私聊秘密") || it.contains("缺元数据秘密") },
+                "$name: 拒绝内容不得出现在 Context",
+            )
+        }
+
+        // 合规的 group 公开块（safe_to_share / public_group 均可）进入 Context。
+        nextBlock = groupPublic
+        val okGroup = b.build(groupReq)
+        assertEquals("公开群摘要", okGroup.memories.single().text)
+        assertEquals("公开群摘要", okGroup.plfContext?.text)
+        assertEquals("公开群摘要", okGroup.knowledgeContext?.text)
+        assertTrue(okGroup.diagnostics.none { it.endsWith("_visibility_denied") })
+
+        val tempReq = req(
+            characterId = "c1", sessionId = "tmpgroup_x", surface = PersonaContextRequest.SURFACE_TEMPORARY_GROUP,
+            groupMemberIds = setOf("c1"),
+        )
+        // 临时群：默认拒绝 private 与 safe_to_share，只接受显式 public_group + public_group_context。
+        for ((name, block) in listOf(
+            "temp_private" to privateBlock("私聊秘密", tempReq),
+            "temp_safe_to_share" to privateBlock(
+                "可分享摘要", tempReq,
+                visibility = PersonaContextVisibility.SAFE_TO_SHARE,
+                dataClass = PersonaContextDataClass.PUBLIC_GROUP_CONTEXT,
+            ),
+            "temp_wrong_session" to privateBlock(
+                "公开摘要", tempReq,
+                visibility = PersonaContextVisibility.PUBLIC_GROUP,
+                dataClass = PersonaContextDataClass.PUBLIC_GROUP_CONTEXT,
+            ).copy(sessionId = "group_other"),
+        )) {
+            nextBlock = block
+            val ctx = b.build(tempReq)
+            assertTrue(ctx.memories.isEmpty(), "$name: 临时群不得注入该块：${ctx.memories}")
+            assertNull(ctx.plfContext, name)
+            assertNull(ctx.knowledgeContext, name)
+            assertTrue(ctx.diagnostics.contains("memory_visibility_denied"), name)
+        }
+        nextBlock = privateBlock(
+            "公开临时摘要", tempReq,
+            visibility = PersonaContextVisibility.PUBLIC_GROUP,
+            dataClass = PersonaContextDataClass.PUBLIC_GROUP_CONTEXT,
+        )
+        val okTemp = b.build(tempReq)
+        assertEquals("公开临时摘要", okTemp.memories.single().text)
+        assertEquals("公开临时摘要", okTemp.plfContext?.text)
+        assertEquals("公开临时摘要", okTemp.knowledgeContext?.text)
+    }
+
+    @Test
+    fun optionalQueriesFailClosedForUnknownSurfaceAndNonMembers() = runBlocking {
+        var memoryCalls = 0
+        var impressionCalls = 0
+        var plfCalls = 0
+        var knowledgeCalls = 0
+        var relationshipCalls = 0
+        val sources = PersonaOptionalSources(
+            memory = PersonaMemorySource { memoryCalls++; null },
+            impressions = PersonaImpressionSource { impressionCalls++; emptyList() },
+            plf = PersonaPlfSource { plfCalls++; null },
+            knowledge = PersonaKnowledgeSource { knowledgeCalls++; null },
+        )
+        val b = PersonaContextBuilder(
+            definitionResolver = defResolver,
+            stateRepository = stateRepo,
+            decisionRepository = decisionRepo,
+            relationshipSource = PersonaRelationshipSource { relationshipCalls++; PersonaRelationshipSummary("搭档", 1) },
+            optionalSources = sources,
+        )
+        val cases = listOf(
+            "unknown" to req(
+                sessionId = "group_unknown", surface = "unknown", groupMemberIds = setOf("c1"),
+            ),
+            "group_non_member" to req(
+                sessionId = "group_a", surface = PersonaContextRequest.SURFACE_GROUP, groupMemberIds = setOf("c2"),
+            ),
+            "temp_non_member" to req(
+                sessionId = "tmpgroup_x", surface = PersonaContextRequest.SURFACE_TEMPORARY_GROUP, groupMemberIds = setOf("c2"),
+            ),
+            "group_empty_members" to req(
+                sessionId = "group_a", surface = PersonaContextRequest.SURFACE_GROUP, groupMemberIds = emptySet(),
+            ),
+        )
+        for ((name, request) in cases) {
+            val ctx = b.build(request)
+            assertTrue(ctx.memories.isEmpty(), name)
+            assertTrue(ctx.impressions.isEmpty(), name)
+            assertNull(ctx.plfContext, name)
+            assertNull(ctx.knowledgeContext, name)
+            assertNull(ctx.relationship, name)
+        }
+        assertEquals(0, memoryCalls, "未知场景/非成员不得查询 memory")
+        assertEquals(0, impressionCalls, "未知场景/非成员不得查询 impressions")
+        assertEquals(0, plfCalls, "未知场景/非成员不得查询 PLF")
+        assertEquals(0, knowledgeCalls, "未知场景/非成员不得查询 knowledge")
+        assertEquals(0, relationshipCalls, "group/temp/unknown 不得查询关系")
+    }
+
+    @Test
+    fun temporaryGroupAdapterUsesTemporarySurfaceAndNeverLeaksPrivateBlocksOrCrossMemberImpressions() = runBlocking {
+        activateStructured("c1")
+        val captured = ArrayList<PersonaContextSourceRequest>()
+        val sources = PersonaOptionalSources(
+            memory = PersonaMemorySource { r ->
+                captured += r
+                privateBlock("私聊记忆原文", req(characterId = r.characterId, sessionId = r.sessionId, surface = r.surface))
+            },
+            plf = PersonaPlfSource { r -> privateBlock("私聊 PLF", req(characterId = r.characterId, sessionId = r.sessionId, surface = r.surface)) },
+            knowledge = PersonaKnowledgeSource { r -> privateBlock("私聊知识", req(characterId = r.characterId, sessionId = r.sessionId, surface = r.surface)) },
+            impressions = PersonaImpressionSource { r ->
+                captured += r
+                listOf(
+                    PersonaImpressionItem(1, "用户", "称呼", "叫甲", "interaction", 0.9, "active", t0, characterId = "c1"),
+                    PersonaImpressionItem(2, "用户", "称呼", "叫乙", "interaction", 0.9, "active", t0, characterId = "c2"),
+                    PersonaImpressionItem(3, "用户", "称呼", "旧无归属", "interaction", 0.9, "active", t0, characterId = ""),
+                )
+            },
+        )
+        val adapter = GroupPersonaContextAdapter(builder(sources))
+        val request = GroupPersonaPromptRequest(
+            groupId = "tmpgroup_abc", turnId = "tmpgroup:tmpgroup_abc:1", phase = DecisionPhase.PRE, nowMs = t0,
+            mode = "online", isAuto = false, isTempGroup = true,
+            members = listOf(GroupPersonaMember("c2", "角色乙"), GroupPersonaMember("c1", "角色甲")),
+            userText = "临时相遇",
+        )
+        val result = adapter.build(request)
+        assertEquals(listOf("c1", "c2"), result.contexts.map { it.characterId })
+        val c1 = result.contexts.first { it.characterId == "c1" }
+        val c2 = result.contexts.first { it.characterId == "c2" }
+        assertEquals(PersonaContextRequest.SURFACE_TEMPORARY_GROUP, c1.surface)
+        assertEquals("tmpgroup_abc", c1.sessionId)
+        assertTrue(captured.isNotEmpty() && captured.all { it.surface == PersonaContextSurface.TEMPORARY_GROUP }, "群适配器必须传递 temporary_group surface：$captured")
+        assertTrue(captured.filter { it.groupMemberIds.isNotEmpty() }.all { it.groupMemberIds == setOf("c1", "c2") }, "请求必须携带当前群成员集合")
+        for (ctx in listOf(c1, c2)) {
+            assertTrue(ctx.memories.isEmpty(), "临时群不得注入私聊 memory：${ctx.memories}")
+            assertNull(ctx.plfContext, "临时群不得注入私聊 PLF")
+            assertNull(ctx.knowledgeContext, "临时群不得注入私聊 knowledge")
+            assertTrue(ctx.diagnostics.contains("memory_visibility_denied"))
+            assertTrue(ctx.diagnostics.contains("plf_visibility_denied"))
+            assertTrue(ctx.diagnostics.contains("knowledge_visibility_denied"))
+        }
+        assertEquals(listOf("叫甲"), c1.impressions.map { it.value }, "c1 只保留明确归属 c1 的印象（group/temp 拒绝空白旧行）")
+        assertEquals(listOf("叫乙"), c2.impressions.map { it.value }, "c2 只保留明确归属 c2 的印象")
+        val segment = PersonaContextRenderer.groupMemberSegmentValue(result.contexts)
+        assertFalse(segment.contains("私聊记忆原文") || segment.contains("私聊 PLF") || segment.contains("私聊知识"), "临时群成员段不得出现私聊可选来源文本")
+        val c1Block = segment.substringAfter("成员 c1：").substringBefore("成员 c2：")
+        val c2Block = segment.substringAfter("成员 c2：")
+        assertTrue(c1Block.contains("叫甲") && !c1Block.contains("叫乙"), "成员印象按成员隔离：c1=$c1Block")
+        assertTrue(c2Block.contains("叫乙") && !c2Block.contains("叫甲"), "成员印象按成员隔离：c2=$c2Block")
+    }
+
+    @Test
+    fun impressionsQueryFiltersByOwnerAndCharacterWithLegacyBlankCompatibility() = runBlocking {
+        val repo = ImpressionRepository(db)
+        fun draft(factKey: String, ownerId: String, characterId: String, value: String) = ImpressionDraft(
+            ownerType = "operator", ownerId = ownerId, characterId = characterId,
+            layer = "ongoing", subject = "用户", predicate = "对角色", value = value,
+            polarity = "positive", factKey = factKey, confidence = 0.8, tone = "positive",
+            evidenceCount = 1, firstSeenAt = t0, lastConfirmedAt = t0,
+        )
+        repo.upsert(draft("f:c1:own", "c1", "c1", "甲印象"), t0)
+        repo.upsert(draft("f:c1:blank", "c1", "", "旧版印象"), t0)
+        repo.upsert(draft("f:c1:cross", "c1", "c2", "乙脏数据"), t0)
+        repo.upsert(draft("f:c2:own", "c2", "c2", "乙自己的印象"), t0)
+
+        val source = operaImpressionsSource(db)
+        val privateReq = req(characterId = "c1", sessionId = "session_c1")
+        val privateFromSource = source.load(privateReq.sourceRequest()).map { it.value }.toSet()
+        assertEquals(setOf("甲印象", "旧版印象"), privateFromSource, "查询层精确过滤 owner+characterId，并兼容旧行 characterId=''")
+
+        val privateCtx = builder(PersonaOptionalSources(impressions = source)).build(privateReq)
+        assertEquals(setOf("甲印象", "旧版印象"), privateCtx.impressions.map { it.value }.toSet())
+
+        val groupReq = req(
+            characterId = "c1", sessionId = "group_a", surface = PersonaContextRequest.SURFACE_GROUP,
+            groupMemberIds = setOf("c1", "c2"),
+        )
+        val groupCtx = builder(PersonaOptionalSources(impressions = source)).build(groupReq)
+        assertEquals(setOf("甲印象"), groupCtx.impressions.map { it.value }.toSet(), "群聊只保留明确归属当前成员的印象（不含跨角色脏数据与未归属旧行）")
+
+        val tempReq = req(
+            characterId = "c1", sessionId = "tmpgroup_x", surface = PersonaContextRequest.SURFACE_TEMPORARY_GROUP,
+            groupMemberIds = setOf("c1"),
+        )
+        val tempCtx = builder(PersonaOptionalSources(impressions = source)).build(tempReq)
+        assertEquals(setOf("甲印象"), tempCtx.impressions.map { it.value }.toSet())
+
+        // 非成员 / 未知 surface 时来源与 Builder 均不查询。
+        assertTrue(source.load(groupReq.sourceRequest().copy(groupMemberIds = setOf("c2"))).isEmpty(), "非成员请求来源层 fail-closed")
+        assertTrue(source.load(privateReq.sourceRequest().copy(surface = "unknown")).isEmpty())
+        // Builder 对群/临时群拒绝空白 characterId 与跨成员条目（即便自定义来源未过滤）。
+        val rawSource = PersonaImpressionSource { _ ->
+            listOf(
+                PersonaImpressionItem(1, "用户", "称呼", "归属自己", "interaction", 0.9, "active", t0, characterId = "c1"),
+                PersonaImpressionItem(2, "用户", "称呼", "跨成员", "interaction", 0.9, "active", t0, characterId = "c2"),
+                PersonaImpressionItem(3, "用户", "称呼", "空白归属", "interaction", 0.9, "active", t0, characterId = ""),
+            )
+        }
+        val g2 = builder(PersonaOptionalSources(impressions = rawSource)).build(groupReq)
+        assertEquals(listOf("归属自己"), g2.impressions.map { it.value })
+    }
+
 }

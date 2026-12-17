@@ -203,8 +203,9 @@ class GroupPersonaContextAdapter(
                         phase = request.phase,
                         nowMs = request.nowMs,
                         queryText = request.userText,
-                        surface = PersonaContextRequest.SURFACE_GROUP,
+                        surface = if (request.isTempGroup) PersonaContextRequest.SURFACE_TEMPORARY_GROUP else PersonaContextRequest.SURFACE_GROUP,
                         mode = request.mode,
+                        groupMemberIds = ordered.map { it.operatorId }.toSet(),
                     ),
                 )
                 contexts += ctx

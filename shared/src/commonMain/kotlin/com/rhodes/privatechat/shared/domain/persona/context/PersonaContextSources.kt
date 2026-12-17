@@ -24,7 +24,7 @@ import com.rhodes.privatechat.shared.domain.persona.state.CharacterStateReposito
  */
 
 fun interface PersonaRelationshipSource {
-    suspend fun load(characterId: String): PersonaRelationshipSummary?
+    suspend fun load(request: PersonaContextSourceRequest): PersonaRelationshipSummary?
 
     companion object {
         val NONE: PersonaRelationshipSource = PersonaRelationshipSource { null }
@@ -33,8 +33,10 @@ fun interface PersonaRelationshipSource {
 
 /** 关系只读来源：operators.userRelation / operators.intimacy（不新增表、不写回）。 */
 class DbPersonaRelationshipSource(private val db: RhodesDatabase) : PersonaRelationshipSource {
-    override suspend fun load(characterId: String): PersonaRelationshipSummary? {
-        val row = db.operatorsQueries.getOperator(characterId).executeAsOneOrNull() ?: return null
+    override suspend fun load(request: PersonaContextSourceRequest): PersonaRelationshipSummary? {
+        if (request.characterId.isBlank() || !PersonaContextSurface.isKnown(request.surface)) return null
+        if (request.surface != PersonaContextSurface.PRIVATE) return null
+        val row = db.operatorsQueries.getOperator(request.characterId).executeAsOneOrNull() ?: return null
         val label = row.userRelation.trim()
         if (label.isBlank() && row.intimacy == null) return null
         return PersonaRelationshipSummary(relationLabel = label, intimacy = row.intimacy)
@@ -42,30 +44,30 @@ class DbPersonaRelationshipSource(private val db: RhodesDatabase) : PersonaRelat
 }
 
 fun interface PersonaMemorySource {
-    suspend fun load(characterId: String, sessionId: String, query: String): PersonaOptionalBlock?
+    suspend fun load(request: PersonaContextSourceRequest): PersonaOptionalBlock?
     companion object {
-        val NONE: PersonaMemorySource = PersonaMemorySource { _, _, _ -> null }
+        val NONE: PersonaMemorySource = PersonaMemorySource { null }
     }
 }
 
 fun interface PersonaImpressionSource {
-    suspend fun load(characterId: String): List<PersonaImpressionItem>
+    suspend fun load(request: PersonaContextSourceRequest): List<PersonaImpressionItem>
     companion object {
         val NONE: PersonaImpressionSource = PersonaImpressionSource { emptyList() }
     }
 }
 
 fun interface PersonaPlfSource {
-    suspend fun load(characterId: String, surface: String, mode: String, query: String): PersonaOptionalBlock?
+    suspend fun load(request: PersonaContextSourceRequest): PersonaOptionalBlock?
     companion object {
-        val NONE: PersonaPlfSource = PersonaPlfSource { _, _, _, _ -> null }
+        val NONE: PersonaPlfSource = PersonaPlfSource { null }
     }
 }
 
 fun interface PersonaKnowledgeSource {
-    suspend fun load(characterId: String, query: String): PersonaOptionalBlock?
+    suspend fun load(request: PersonaContextSourceRequest): PersonaOptionalBlock?
     companion object {
-        val NONE: PersonaKnowledgeSource = PersonaKnowledgeSource { _, _ -> null }
+        val NONE: PersonaKnowledgeSource = PersonaKnowledgeSource { null }
     }
 }
 
@@ -247,18 +249,22 @@ class PersonaContextBuilder(
             provenance += PersonaContextProvenance("behavior.${request.phase}", PersonaSourceStatus.FAILED, e::class.simpleName ?: "error")
         }
 
-        // ---- 4) Relationship（只读）----
+        // ---- 4) Relationship（只读；仅 private surface 可读，group/temporary 跳过）----
         var relationship: PersonaRelationshipSummary? = null
         try {
-            relationship = relationshipSource.load(request.characterId)?.let { rel ->
-                val label = rel.relationLabel.trim()
-                if (label.isBlank()) null else rel
+            if (PersonaContextAccessPolicy.allowsRelationship(request.surface)) {
+                relationship = relationshipSource.load(request.sourceRequest())?.let { rel ->
+                    val label = rel.relationLabel.trim()
+                    if (label.isBlank()) null else rel
+                }
+                provenance += PersonaContextProvenance(
+                    "relationship",
+                    if (relationship == null) PersonaSourceStatus.EMPTY else PersonaSourceStatus.OK,
+                    "",
+                )
+            } else {
+                provenance += PersonaContextProvenance("relationship", PersonaSourceStatus.SKIPPED, "surface_not_allowed")
             }
-            provenance += PersonaContextProvenance(
-                "relationship",
-                if (relationship == null) PersonaSourceStatus.EMPTY else PersonaSourceStatus.OK,
-                "",
-            )
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -266,19 +272,30 @@ class PersonaContextBuilder(
             provenance += PersonaContextProvenance("relationship", PersonaSourceStatus.FAILED, e::class.simpleName ?: "error")
         }
 
-        // ---- 5) 可选来源：各自独立降级 ----
+        // ---- 5) 可选来源：各自独立降级；未知场景/非成员/权限元数据 fail-closed（M2-F-02）----
+        val sourceRequest = request.sourceRequest()
+        val allowOptionalQuery = PersonaContextAccessPolicy.allowsOptionalQuery(request)
         val memories = ArrayList<PersonaOptionalBlock>()
         try {
-            val block = optionalSources.memory.load(request.characterId, request.sessionId, request.queryText)
-            when {
-                block == null || block.text.isBlank() -> provenance += PersonaContextProvenance("memory", PersonaSourceStatus.EMPTY)
-                block.isExpiredAt(nowMs) -> {
-                    diagnostics += "memory_expired"
-                    provenance += PersonaContextProvenance("memory", PersonaSourceStatus.EXPIRED)
-                }
-                else -> {
-                    memories += block.copy(text = block.text.trim().take(MAX_MEMORY_CHARS))
-                    provenance += PersonaContextProvenance("memory", PersonaSourceStatus.OK)
+            if (!allowOptionalQuery) {
+                provenance += PersonaContextProvenance("memory", PersonaSourceStatus.SKIPPED, "query_not_allowed")
+            } else {
+                val block = optionalSources.memory.load(sourceRequest)
+                when {
+                    block == null || block.text.isBlank() -> provenance += PersonaContextProvenance("memory", PersonaSourceStatus.EMPTY)
+                    block.isExpiredAt(nowMs) -> {
+                        diagnostics += "memory_expired"
+                        provenance += PersonaContextProvenance("memory", PersonaSourceStatus.EXPIRED)
+                    }
+                    else -> {
+                        if (PersonaContextAccessPolicy.allowsOptionalBlock(request, block)) {
+                            memories += block.copy(text = block.text.trim().take(MAX_MEMORY_CHARS))
+                            provenance += PersonaContextProvenance("memory", PersonaSourceStatus.OK)
+                        } else {
+                            diagnostics += "memory_visibility_denied"
+                            provenance += PersonaContextProvenance("memory", PersonaSourceStatus.REJECTED, "visibility")
+                        }
+                    }
                 }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -290,20 +307,25 @@ class PersonaContextBuilder(
 
         var impressions: List<PersonaImpressionItem> = emptyList()
         try {
-            val raw = optionalSources.impressions.load(request.characterId)
-            val seen = HashSet<String>()
-            impressions = raw.asSequence()
-                .filter { it.status != IMPRESSION_REJECTED }
-                .filter { it.value.isNotBlank() && it.subject.isNotBlank() && it.predicate.isNotBlank() }
-                .sortedWith(compareBy({ it.layer }, { -it.confidence }, { it.subject }, { it.predicate }, { it.value }, { it.id }))
-                .filter { item -> seen.add("${item.subject}|${item.predicate}|${item.value}") }
-                .take(maxImpressions.coerceAtLeast(0))
-                .toList()
-            provenance += PersonaContextProvenance(
-                "impressions",
-                if (impressions.isEmpty()) PersonaSourceStatus.EMPTY else PersonaSourceStatus.OK,
-                "items=${impressions.size}",
-            )
+            if (!allowOptionalQuery) {
+                provenance += PersonaContextProvenance("impressions", PersonaSourceStatus.SKIPPED, "query_not_allowed")
+            } else {
+                val raw = optionalSources.impressions.load(sourceRequest)
+                val seen = HashSet<String>()
+                impressions = raw.asSequence()
+                    .filter { PersonaContextAccessPolicy.allowsImpressionsItem(request, it) }
+                    .filter { it.status != IMPRESSION_REJECTED }
+                    .filter { it.value.isNotBlank() && it.subject.isNotBlank() && it.predicate.isNotBlank() }
+                    .sortedWith(compareBy({ it.layer }, { -it.confidence }, { it.subject }, { it.predicate }, { it.value }, { it.id }))
+                    .filter { item -> seen.add("${item.subject}|${item.predicate}|${item.value}") }
+                    .take(maxImpressions.coerceAtLeast(0))
+                    .toList()
+                provenance += PersonaContextProvenance(
+                    "impressions",
+                    if (impressions.isEmpty()) PersonaSourceStatus.EMPTY else PersonaSourceStatus.OK,
+                    "items=${impressions.size}",
+                )
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -313,16 +335,25 @@ class PersonaContextBuilder(
 
         var plf: PersonaOptionalBlock? = null
         try {
-            val block = optionalSources.plf.load(request.characterId, request.surface, request.mode, request.queryText)
-            when {
-                block == null || block.text.isBlank() -> provenance += PersonaContextProvenance("plf", PersonaSourceStatus.EMPTY)
-                block.isExpiredAt(nowMs) -> {
-                    diagnostics += "plf_expired"
-                    provenance += PersonaContextProvenance("plf", PersonaSourceStatus.EXPIRED)
-                }
-                else -> {
-                    plf = block.copy(text = block.text.trim().take(MAX_PLF_CHARS))
-                    provenance += PersonaContextProvenance("plf", PersonaSourceStatus.OK)
+            if (!allowOptionalQuery) {
+                provenance += PersonaContextProvenance("plf", PersonaSourceStatus.SKIPPED, "query_not_allowed")
+            } else {
+                val block = optionalSources.plf.load(sourceRequest)
+                when {
+                    block == null || block.text.isBlank() -> provenance += PersonaContextProvenance("plf", PersonaSourceStatus.EMPTY)
+                    block.isExpiredAt(nowMs) -> {
+                        diagnostics += "plf_expired"
+                        provenance += PersonaContextProvenance("plf", PersonaSourceStatus.EXPIRED)
+                    }
+                    else -> {
+                        if (PersonaContextAccessPolicy.allowsOptionalBlock(request, block)) {
+                            plf = block.copy(text = block.text.trim().take(MAX_PLF_CHARS))
+                            provenance += PersonaContextProvenance("plf", PersonaSourceStatus.OK)
+                        } else {
+                            diagnostics += "plf_visibility_denied"
+                            provenance += PersonaContextProvenance("plf", PersonaSourceStatus.REJECTED, "visibility")
+                        }
+                    }
                 }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -334,16 +365,25 @@ class PersonaContextBuilder(
 
         var knowledge: PersonaOptionalBlock? = null
         try {
-            val block = optionalSources.knowledge.load(request.characterId, request.queryText)
-            when {
-                block == null || block.text.isBlank() || block.text.trim() == "无" -> provenance += PersonaContextProvenance("knowledge", PersonaSourceStatus.EMPTY)
-                block.isExpiredAt(nowMs) -> {
-                    diagnostics += "knowledge_expired"
-                    provenance += PersonaContextProvenance("knowledge", PersonaSourceStatus.EXPIRED)
-                }
-                else -> {
-                    knowledge = block.copy(text = block.text.trim().take(MAX_KNOWLEDGE_CHARS))
-                    provenance += PersonaContextProvenance("knowledge", PersonaSourceStatus.OK)
+            if (!allowOptionalQuery) {
+                provenance += PersonaContextProvenance("knowledge", PersonaSourceStatus.SKIPPED, "query_not_allowed")
+            } else {
+                val block = optionalSources.knowledge.load(sourceRequest)
+                when {
+                    block == null || block.text.isBlank() || block.text.trim() == "无" -> provenance += PersonaContextProvenance("knowledge", PersonaSourceStatus.EMPTY)
+                    block.isExpiredAt(nowMs) -> {
+                        diagnostics += "knowledge_expired"
+                        provenance += PersonaContextProvenance("knowledge", PersonaSourceStatus.EXPIRED)
+                    }
+                    else -> {
+                        if (PersonaContextAccessPolicy.allowsOptionalBlock(request, block)) {
+                            knowledge = block.copy(text = block.text.trim().take(MAX_KNOWLEDGE_CHARS))
+                            provenance += PersonaContextProvenance("knowledge", PersonaSourceStatus.OK)
+                        } else {
+                            diagnostics += "knowledge_visibility_denied"
+                            provenance += PersonaContextProvenance("knowledge", PersonaSourceStatus.REJECTED, "visibility")
+                        }
+                    }
                 }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {

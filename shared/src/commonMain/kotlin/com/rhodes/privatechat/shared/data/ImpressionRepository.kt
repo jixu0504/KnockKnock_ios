@@ -115,12 +115,13 @@ class ImpressionRepository(private val db: RhodesDatabase) {
     suspend fun listForCharacter(
         ownerType: String,
         ownerId: String,
+        characterId: String,
         status: String = ACTIVE,
         limit: Int = DEFAULT_LIMIT,
         offset: Int = 0,
     ): List<Impression> = withContext(Dispatchers.Default) {
         if (limit <= 0) return@withContext emptyList()
-        queries.listForCharacter(ownerType, ownerId, status, limit.toLong(), offset.coerceAtLeast(0).toLong())
+        queries.listForCharacter(ownerType, ownerId, characterId, status, limit.toLong(), offset.coerceAtLeast(0).toLong())
             .executeAsList()
             .map { row ->
                 Impression(

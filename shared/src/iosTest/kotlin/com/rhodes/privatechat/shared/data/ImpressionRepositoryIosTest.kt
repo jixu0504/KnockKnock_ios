@@ -86,7 +86,7 @@ class ImpressionRepositoryIosTest {
         )
         assertEquals(first, second, "同 factKey 复用同一行 id")
 
-        val rows = repository.listForCharacter("operator", "op1")
+        val rows = repository.listForCharacter("operator", "op1", characterId = "char1")
         assertEquals(1, rows.size, "同 factKey 只保留一行")
         val row = rows.single()
         assertEquals(3, row.evidenceCount, "证据数累加 1 + 2")
@@ -102,8 +102,8 @@ class ImpressionRepositoryIosTest {
         val otherOwner = repository.upsert(draft().copy(ownerId = "op2"), now + 2_000)
         assertTrue(otherOwner != first && otherOwner > 0, "另一 owner 是新行")
         repository.upsert(draft(factKey = "fact:positive:用户|own|猫"), now + 3_000)
-        assertEquals(2, repository.listForCharacter("operator", "op1").size)
-        assertEquals(1, repository.listForCharacter("operator", "op2").size)
+        assertEquals(2, repository.listForCharacter("operator", "op1", characterId = "char1").size)
+        assertEquals(1, repository.listForCharacter("operator", "op2", characterId = "op2").size)
     }
 
     @Test
@@ -112,21 +112,21 @@ class ImpressionRepositoryIosTest {
         repository.upsert(draft(factKey = "fact:positive:用户|own|猫", layer = "long_term"), now + 1_000)
         repository.upsert(draft(factKey = "fact:negative:用户|dislike|香菜", layer = "interaction"), now + 2_000)
 
-        val all = repository.listForCharacter("operator", "op1", limit = 10)
+        val all = repository.listForCharacter("operator", "op1", characterId = "op1", limit = 10)
         assertEquals(
             listOf("fact:positive:用户|own|猫", "fact:positive:用户|prefer|川菜", "fact:negative:用户|dislike|香菜"),
             all.map { it.factKey },
             "long_term → ongoing → interaction",
         )
 
-        assertEquals(1, repository.listForCharacter("operator", "op1", limit = 1).size)
+        assertEquals(1, repository.listForCharacter("operator", "op1", characterId = "op1", limit = 1).size)
         assertEquals(
             listOf("fact:positive:用户|prefer|川菜", "fact:negative:用户|dislike|香菜"),
-            repository.listForCharacter("operator", "op1", limit = 2, offset = 1).map { it.factKey },
+            repository.listForCharacter("operator", "op1", characterId = "op1", limit = 2, offset = 1).map { it.factKey },
             "offset 跨页不重不漏",
         )
-        assertEquals(emptyList(), repository.listForCharacter("operator", "op1", limit = 0))
-        assertEquals(emptyList(), repository.listForCharacter("operator", "op1", limit = 5, offset = 10))
+        assertEquals(emptyList(), repository.listForCharacter("operator", "op1", characterId = "op1", limit = 0))
+        assertEquals(emptyList(), repository.listForCharacter("operator", "op1", characterId = "op1", limit = 5, offset = 10))
     }
 
     @Test

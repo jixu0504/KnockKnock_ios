@@ -56,7 +56,7 @@ listForCharacter:
 SELECT id, ownerType, ownerId, characterId, layer, subject, predicate, value AS valueText, polarity, factKey,
        confidence, tone, evidenceCount, firstSeenAt, lastConfirmedAt, status, updatedAt
 FROM impressions
-WHERE ownerType = ? AND ownerId = ? AND status = ?
+WHERE ownerType = ? AND ownerId = ? AND (characterId = ? OR characterId = '') AND status = ?
 ORDER BY CASE layer WHEN 'long_term' THEN 0 WHEN 'ongoing' THEN 1 ELSE 2 END,
          updatedAt DESC, id DESC
 LIMIT ? OFFSET ?;

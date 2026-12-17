@@ -10,6 +10,8 @@ import com.rhodes.privatechat.shared.domain.persona.context.GroupPersonaContextA
 import com.rhodes.privatechat.shared.domain.persona.context.GroupPersonaPromptContextProvider
 import com.rhodes.privatechat.shared.domain.persona.context.PersonaBehaviorHooks
 import com.rhodes.privatechat.shared.domain.persona.context.PersonaContextBuilder
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaContextAccessPolicy
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaContextSurface
 import com.rhodes.privatechat.shared.domain.persona.context.PersonaImpressionItem
 import com.rhodes.privatechat.shared.domain.persona.context.PersonaImpressionSource
 import com.rhodes.privatechat.shared.domain.persona.context.PersonaOptionalSources
@@ -64,14 +66,16 @@ internal class PersonaRuntimeWiring(
  * 复用既有 impressions 表：ownerType="operator", ownerId=operatorId；仅有效集（active + frozen），
  * rejected 不进入（Builder/Renderer 再次过滤）。
  */
-internal fun operaImpressionsSource(db: RhodesDatabase): PersonaImpressionSource = PersonaImpressionSource { operatorId ->
-    if (operatorId.isBlank()) return@PersonaImpressionSource emptyList()
+internal fun operaImpressionsSource(db: RhodesDatabase): PersonaImpressionSource = PersonaImpressionSource { request ->
+    if (request.characterId.isBlank() || !PersonaContextSurface.isKnown(request.surface)) return@PersonaImpressionSource emptyList()
+    if (!PersonaContextAccessPolicy.allowsOptionalQuery(request)) return@PersonaImpressionSource emptyList()
     val repo = ImpressionRepository(db)
-    val active = repo.listForCharacter(ownerType = "operator", ownerId = operatorId, status = "active", limit = 20)
-    val frozen = repo.listForCharacter(ownerType = "operator", ownerId = operatorId, status = "frozen", limit = 20)
+    val active = repo.listForCharacter(ownerType = "operator", ownerId = request.characterId, characterId = request.characterId, status = "active", limit = 20)
+    val frozen = repo.listForCharacter(ownerType = "operator", ownerId = request.characterId, characterId = request.characterId, status = "frozen", limit = 20)
     (active + frozen).map { row ->
         PersonaImpressionItem(
             id = row.id,
+            characterId = row.characterId,
             subject = row.subject,
             predicate = row.predicate,
             value = row.value,

@@ -21,6 +21,105 @@ import com.rhodes.privatechat.shared.domain.persona.state.EmotionEntry
  */
 
 /** 构建 PersonaContext 的最小请求。 */
+object PersonaContextSurface {
+    const val PRIVATE = "private"
+    const val GROUP = "group"
+    const val TEMPORARY_GROUP = "temporary_group"
+
+    fun isKnown(value: String): Boolean = value == PRIVATE || value == GROUP || value == TEMPORARY_GROUP
+}
+
+object PersonaContextDataClass {
+    const val CHARACTER_INTERNAL = "character_internal"
+    const val PRIVATE_USER_CHARACTER = "private_user_character"
+    const val MEMBER_SCOPED_PRIVATE = "member_scoped_private"
+    const val PUBLIC_GROUP_CONTEXT = "public_group_context"
+}
+
+object PersonaContextVisibility {
+    const val PRIVATE = "private"
+    const val SAFE_TO_SHARE = "safe_to_share"
+    const val PUBLIC_GROUP = "public_group"
+    const val UNKNOWN = "unknown"
+}
+
+/**
+ * M2-F-02 · Persona Context 跨场景访问策略（默认 fail-closed）。
+ *
+ * 规则（与 M2-F-01 技术债审计一致，全部由 Builder/来源共同执行）：
+ * - surface 必须是已知值（private / group / temporary_group）；未知值不查询任何可选来源。
+ * - Relationship 仅 private 可读；group / temporary_group 跳过，避免把全局私聊关系带入群聊。
+ * - Memory / PLF / Knowledge / impressions 查询：
+ *     private 允许；group / temporary_group 仅当 characterId 属于当前 groupMemberIds 时允许。
+ * - 可选文本块除了元数据声明（ownerCharacterId / sessionId / sourceSurface / dataClass / visibility）必须与请求完全匹配外：
+ *     private  → visibility=private 且 dataClass=private_user_character；
+ *     group    → visibility ∈ {safe_to_share, public_group} 且 dataClass=public_group_context；
+ *     temporary_group → visibility=public_group 且 dataClass=public_group_context（仅显式公开群摘要，默认不注入任何私聊文本）。
+ * - impressions：生产 SQL 已在查询层按 owner + characterId 精确过滤（兼容旧行 characterId='' 仅限 owner 归属）；
+ *   group / temporary_group 在 Builder 再要求条目显式 characterId 等于当前成员（不允许旧空白行或无归属条目）。
+ */
+object PersonaContextAccessPolicy {
+    fun allowsRelationship(surface: String): Boolean = surface == PersonaContextSurface.PRIVATE
+
+    fun allowsOptionalQuery(request: PersonaContextRequest): Boolean {
+        if (request.characterId.isBlank() || !PersonaContextSurface.isKnown(request.surface)) return false
+        return when (request.surface) {
+            PersonaContextSurface.PRIVATE -> true
+            PersonaContextSurface.GROUP, PersonaContextSurface.TEMPORARY_GROUP -> request.groupMemberIds.contains(request.characterId)
+            else -> false
+        }
+    }
+
+    fun allowsOptionalQuery(request: PersonaContextSourceRequest): Boolean {
+        if (request.characterId.isBlank() || !PersonaContextSurface.isKnown(request.surface)) return false
+        return when (request.surface) {
+            PersonaContextSurface.PRIVATE -> true
+            PersonaContextSurface.GROUP, PersonaContextSurface.TEMPORARY_GROUP -> request.groupMemberIds.contains(request.characterId)
+            else -> false
+        }
+    }
+
+    fun allowsOptionalBlock(request: PersonaContextRequest, block: PersonaOptionalBlock): Boolean {
+        if (!allowsOptionalQuery(request)) return false
+        if (block.text.isBlank()) return false
+        if (block.ownerCharacterId != request.characterId) return false
+        if (block.sessionId != request.sessionId) return false
+        if (block.sourceSurface != request.surface) return false
+        return when (request.surface) {
+            PersonaContextSurface.PRIVATE ->
+                block.visibility == PersonaContextVisibility.PRIVATE &&
+                    block.dataClass == PersonaContextDataClass.PRIVATE_USER_CHARACTER
+            PersonaContextSurface.GROUP ->
+                block.visibility in setOf(PersonaContextVisibility.SAFE_TO_SHARE, PersonaContextVisibility.PUBLIC_GROUP) &&
+                    block.dataClass == PersonaContextDataClass.PUBLIC_GROUP_CONTEXT
+            PersonaContextSurface.TEMPORARY_GROUP ->
+                block.visibility == PersonaContextVisibility.PUBLIC_GROUP &&
+                    block.dataClass == PersonaContextDataClass.PUBLIC_GROUP_CONTEXT
+            else -> false
+        }
+    }
+
+    fun allowsImpressionsItem(request: PersonaContextRequest, item: PersonaImpressionItem): Boolean {
+        if (!allowsOptionalQuery(request)) return false
+        return when (request.surface) {
+            PersonaContextSurface.PRIVATE -> item.characterId.isBlank() || item.characterId == request.characterId
+            else -> item.characterId == request.characterId
+        }
+    }
+}
+
+/** 可选上下文来源的统一、不可变访问请求。 */
+data class PersonaContextSourceRequest(
+    val characterId: String,
+    val sessionId: String,
+    val turnId: String,
+    val phase: String,
+    val surface: String,
+    val mode: String,
+    val queryText: String,
+    val groupMemberIds: Set<String> = emptySet(),
+)
+
 data class PersonaContextRequest(
     val characterId: String,
     /** 角色会话 ID：私聊 = chat session id（session_xxx）；群聊 = 群 ID（group_xxx）。空串表示无会话状态。 */
@@ -36,10 +135,24 @@ data class PersonaContextRequest(
     val surface: String = SURFACE_PRIVATE,
     /** 私聊模式或群聊模式（online/offline/director）；用于 PLF 召回/诊断。 */
     val mode: String = "",
+    /** 群聊成员身份集合；私聊为空。 */
+    val groupMemberIds: Set<String> = emptySet(),
 ) {
+    fun sourceRequest(): PersonaContextSourceRequest = PersonaContextSourceRequest(
+        characterId = characterId,
+        sessionId = sessionId,
+        turnId = turnId,
+        phase = phase,
+        surface = surface,
+        mode = mode,
+        queryText = queryText,
+        groupMemberIds = groupMemberIds,
+    )
+
     companion object {
-        const val SURFACE_PRIVATE = "private"
-        const val SURFACE_GROUP = "group"
+        const val SURFACE_PRIVATE = PersonaContextSurface.PRIVATE
+        const val SURFACE_GROUP = PersonaContextSurface.GROUP
+        const val SURFACE_TEMPORARY_GROUP = PersonaContextSurface.TEMPORARY_GROUP
     }
 }
 
@@ -109,12 +222,18 @@ data class PersonaImpressionItem(
     val confidence: Double,
     val status: String,
     val updatedAt: Long,
+    val characterId: String = "",
 )
 
 /** 可选来源返回的文本块，可携带过期时间。 */
 data class PersonaOptionalBlock(
     val text: String,
     val expiresAtMs: Long? = null,
+    val ownerCharacterId: String = "",
+    val sessionId: String = "",
+    val dataClass: String = PersonaContextDataClass.PRIVATE_USER_CHARACTER,
+    val visibility: String = PersonaContextVisibility.UNKNOWN,
+    val sourceSurface: String = "",
 )
 
 /** 来源状态（用于 Context Provenance / Diagnostics）。 */
