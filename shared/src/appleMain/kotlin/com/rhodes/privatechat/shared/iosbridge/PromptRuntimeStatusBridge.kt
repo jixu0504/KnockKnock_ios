@@ -31,8 +31,23 @@ class PromptRuntimeStatusBridge(
 
     fun characterStatesJson(): String {
         val now = clock.nowMillis()
+        val sessions = runCatching { kotlinx.coroutines.runBlocking { chatRepo.getAllSessionsSync() } }.getOrDefault(emptyList())
+        val chatCountByOperator = HashMap<String, Int>()
+        val lastChatByOperator = HashMap<String, Long>()
+        for (session in sessions) {
+            val opId = session.operatorId
+            if (opId.isBlank() || opId == "user" || opId.startsWith("group_")) continue
+            val count = runCatching { kotlinx.coroutines.runBlocking { chatRepo.getMessagesSync(session.id).size } }.getOrDefault(0)
+            chatCountByOperator[opId] = (chatCountByOperator[opId] ?: 0) + count
+            lastChatByOperator[opId] = maxOf(lastChatByOperator[opId] ?: 0L, session.lastTime)
+        }
         val operators = runCatching { kotlinx.coroutines.runBlocking { chatRepo.getAllOperatorsSync() } }.getOrDefault(emptyList())
             .filter { it.id != "user" && !it.id.startsWith("group_") }
+            .sortedWith(
+                compareByDescending<com.rhodes.privatechat.shared.model.Operator> { chatCountByOperator[it.id] ?: 0 }
+                    .thenByDescending { lastChatByOperator[it.id] ?: 0L }
+                    .thenBy { it.name }
+            )
         val arr = buildJsonArray {
             for (op in operators) {
                 val global = runCatching { stateRepository.readGlobal(op.id, now) }.getOrNull()
@@ -63,6 +78,8 @@ class PromptRuntimeStatusBridge(
                     put("action", action)
                     put("hasState", snapshotExists)
                     put("updatedAt", state?.updatedAt ?: 0L)
+                    put("chatCount", chatCountByOperator[op.id] ?: 0)
+                    put("lastChatAt", lastChatByOperator[op.id] ?: 0L)
                 })
             }
         }

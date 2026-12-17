@@ -23,6 +23,8 @@ struct CharacterRuntimeStatusItem: Codable, Identifiable, Hashable {
     let action: String
     let hasState: Bool
     let updatedAt: Int64
+    let chatCount: Int
+    let lastChatAt: Int64
 
     var id: String { characterId }
 }
@@ -34,6 +36,8 @@ struct PromptEngineV2StatusView: View {
     @State private var loadError: String = ""
     @State private var scrollOffset: CGFloat = 0
     @State private var lastRefreshedAt: Date?
+    @State private var expandedCharacterIds: Set<String> = []
+    @State private var didInitExpansion = false
 
     var body: some View {
         ZStack {
@@ -158,14 +162,25 @@ struct PromptEngineV2StatusView: View {
             footer: "情绪、精力、心情与状态/动作来自本机角色运行状态；还没触发过状态记录的角色会显示角色资料里的默认情绪/活动。这里只展示状态标签，不展示聊天正文或记忆正文。"
         ) {
             VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
-                HStack {
-                    KnockText(lastRefreshedAt.map { "上次刷新：\(Self.timeText($0))" } ?? "下拉或点刷新查看最新状态", role: .caption, color: KnockTokens.textSecondary)
-                    Spacer()
+                HStack(spacing: KnockTokens.spacingS) {
+                    KnockText(lastRefreshedAt.map { "上次刷新：\(Self.timeText($0))" } ?? "默认展开最常聊天的 2 个角色", role: .caption, color: KnockTokens.textSecondary)
+                    Spacer(minLength: KnockTokens.spacingS)
+                    Button(expandedCharacterIds.count == characters.count && !characters.isEmpty ? "全部收起" : "展开全部") {
+                        if expandedCharacterIds.count == characters.count {
+                            expandedCharacterIds = []
+                        } else {
+                            expandedCharacterIds = Set(characters.map { $0.characterId })
+                        }
+                    }
+                    .buttonStyle(KnockSecondaryButtonStyle())
                     Button("刷新") {
                         v2.refresh()
                         reloadCharacters()
                     }
                     .buttonStyle(KnockSecondaryButtonStyle())
+                }
+                if !characters.isEmpty {
+                    KnockText("默认只展开最常聊天的 2 个角色，其余角色卡折叠；点角色卡可展开/收起。", role: .caption, color: KnockTokens.textTertiary)
                 }
                 if !loadError.isEmpty {
                     KnockErrorPanel(title: "角色状态读取失败", message: loadError) {
@@ -185,25 +200,52 @@ struct PromptEngineV2StatusView: View {
     }
 
     private func characterCard(_ item: CharacterRuntimeStatusItem) -> some View {
-        KnockPanel {
+        let expanded = expandedCharacterIds.contains(item.characterId)
+        return KnockPanel {
             VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
-                HStack(spacing: KnockTokens.spacingS) {
-                    KnockRowGlyph(systemImage: "person.fill", tint: KnockTokens.electric, size: 36)
-                    VStack(alignment: .leading, spacing: 2) {
-                        KnockText(item.name, role: .rowTitle, lineLimit: 1)
-                        KnockText(item.hasState ? "已有状态记录" : "默认状态（等待互动更新）", role: .caption, color: KnockTokens.textTertiary, lineLimit: 1)
+                Button {
+                    if expanded {
+                        expandedCharacterIds.remove(item.characterId)
+                    } else {
+                        expandedCharacterIds.insert(item.characterId)
                     }
-                    Spacer(minLength: KnockTokens.spacingS)
-                    KnockBadge(text: item.mood, variant: .neutral)
+                } label: {
+                    HStack(spacing: KnockTokens.spacingS) {
+                        KnockRowGlyph(systemImage: "person.fill", tint: KnockTokens.electric, size: 36)
+                        VStack(alignment: .leading, spacing: 2) {
+                            KnockText(item.name, role: .rowTitle, lineLimit: 1)
+                            KnockText(
+                                "聊天 \(item.chatCount) 条 · \(item.hasState ? "已有状态记录" : "默认状态（等待互动更新）")",
+                                role: .caption,
+                                color: KnockTokens.textTertiary,
+                                lineLimit: 1
+                            )
+                        }
+                        Spacer(minLength: KnockTokens.spacingS)
+                        KnockBadge(text: item.mood, variant: .neutral)
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 11, weight: .heavy))
+                            .foregroundStyle(KnockTokens.textTertiary)
+                            .accessibilityHidden(true)
+                    }
+                    .contentShape(Rectangle())
+                    .frame(minHeight: 44)
                 }
-                KnockDivider()
-                stateLine("情绪", item.emotion)
-                stateLine("精力", "\(item.energyPercent)% · \(item.energyLabel)")
-                ProgressView(value: Double(item.energyPercent), total: 100)
-                    .tint(KnockTokens.electric)
-                stateLine("心情", item.mood)
-                stateLine("状态 / 动作", item.action)
-                stateLine("社交电量", "\(item.socialBatteryPercent)% · \(item.socialBatteryLabel)")
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(item.name) 角色状态卡")
+                .accessibilityValue(expanded ? "已展开" : "已折叠")
+                .accessibilityHint("双击展开或收起")
+
+                if expanded {
+                    KnockDivider()
+                    stateLine("情绪", item.emotion)
+                    stateLine("精力", "\(item.energyPercent)% · \(item.energyLabel)")
+                    ProgressView(value: Double(item.energyPercent), total: 100)
+                        .tint(KnockTokens.electric)
+                    stateLine("心情", item.mood)
+                    stateLine("状态 / 动作", item.action)
+                    stateLine("社交电量", "\(item.socialBatteryPercent)% · \(item.socialBatteryLabel)")
+                }
             }
         }
     }
@@ -245,7 +287,19 @@ struct PromptEngineV2StatusView: View {
         }
         do {
             let decoded = try JSONDecoder().decode([CharacterRuntimeStatusItem].self, from: data)
-            characters = decoded
+            let sorted = decoded.sorted {
+                if $0.chatCount != $1.chatCount { return $0.chatCount > $1.chatCount }
+                if $0.lastChatAt != $1.lastChatAt { return $0.lastChatAt > $1.lastChatAt }
+                return $0.name < $1.name
+            }
+            characters = sorted
+            if !didInitExpansion {
+                expandedCharacterIds = Set(sorted.prefix(2).map { $0.characterId })
+                didInitExpansion = true
+            } else {
+                let validIds = Set(sorted.map { $0.characterId })
+                expandedCharacterIds = expandedCharacterIds.intersection(validIds)
+            }
             loadError = ""
             lastRefreshedAt = Date()
         } catch {
