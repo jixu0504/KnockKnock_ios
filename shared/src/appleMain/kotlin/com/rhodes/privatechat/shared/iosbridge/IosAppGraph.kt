@@ -129,6 +129,8 @@ class IosAppGraph internal constructor() {
     private val memoryBridge = MemoryBridge(chatRepo, settingsRepo, workScope, mainScope)
     private val historyBridge = MessageHistoryBridge(chatRepo, workScope, mainScope)
     private val roleBridge = RoleBridge(chatRepo, workScope, mainScope)
+    // R4：正式版「提示词引擎 V2」状态页（角色情绪/精力/心情/状态动作，只读汇总）
+    private val promptRuntimeStatusBridge = PromptRuntimeStatusBridge(chatRepo, dbWrapper.database)
     // T49：角色人设编辑（新建/编辑/头像/提示词槽位/删除）。
     private val operatorBridge = OperatorBridge(chatRepo, settingsRepo, workScope, mainScope)
     // T57：关系网编辑（relationships 表单向语义 + oracle 互补关系映射）。
@@ -486,6 +488,9 @@ class IosAppGraph internal constructor() {
 
     /** 角色 / 关系网 / 开始聊天（真实 operators + chat_sessions + relationships + memories；T36）。 */
     fun roles(): RoleBridge = roleBridge
+
+    /** R4：提示词引擎 V2 运行状态（每个角色当前情绪/精力/心情/状态动作；只读）。 */
+    fun promptRuntimeStatus(): PromptRuntimeStatusBridge = promptRuntimeStatusBridge
 
     /** 角色人设编辑（T49：新建/编辑/内置头像/相册头像/提示词槽位/删除）。 */
     fun operators(): OperatorBridge = operatorBridge

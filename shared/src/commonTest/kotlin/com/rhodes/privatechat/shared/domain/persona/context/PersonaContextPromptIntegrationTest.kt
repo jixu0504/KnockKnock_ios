@@ -111,8 +111,8 @@ class PersonaContextPromptIntegrationTest {
     )
 
     @Test
-    fun v2FlagDefaultsFalseAndLegacyPathNeverCallsPersonaProvider() = runBlocking {
-        assertEquals(false, settings.promptEngineV2Enabled, "V2 默认开关必须保持 false")
+    fun v2FlagDefaultsTrueAndLegacyPathNeverCallsPersonaProvider() = runBlocking {
+        assertEquals(true, settings.promptEngineV2Enabled, "Prompt Engine V2 现为正式功能，默认开启")
         var calls = 0
         val provider = PersonaPromptContextProvider { calls++; sampleContext() }
         val legacy = assembler(provider, v2 = false)

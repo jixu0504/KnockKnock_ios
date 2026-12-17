@@ -134,9 +134,9 @@ class PromptAssembler(
 
     companion object {
         const val FLAG_KEY = "prompt_engine_v2_enabled"
-        const val DEFAULT_ENABLED = false
+        const val DEFAULT_ENABLED = true
 
-        /** Prompt Engine V2 总开关读取（默认 false；M1 完成前不得开启）。 */
+        /** Prompt Engine V2 总开关读取（正式功能，默认开启；用户可在设置首页关闭）。 */
         fun isEnabled(settings: SettingsRepository): Boolean = settings.promptEngineV2Enabled
     }
 }

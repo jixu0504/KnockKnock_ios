@@ -82,15 +82,15 @@ class PromptAssemblyReportTest {
     }
 
     @Test
-    fun promptEngineV2FlagDefaultsToFalseAndCanBeToggled() {
+    fun promptEngineV2FlagDefaultsToTrueAndCanBeToggled() {
         val repo = SettingsRepository(PromptTestSettings())
+        assertTrue(repo.promptEngineV2Enabled, "Prompt Engine V2 现为正式功能，默认开启")
+        assertTrue(PromptAssembler.isEnabled(repo))
+        assertEquals("prompt_engine_v2_enabled", PromptAssembler.FLAG_KEY)
+        assertTrue(PromptAssembler.DEFAULT_ENABLED)
+
+        repo.promptEngineV2Enabled = false
         assertFalse(repo.promptEngineV2Enabled)
         assertFalse(PromptAssembler.isEnabled(repo))
-        assertEquals("prompt_engine_v2_enabled", PromptAssembler.FLAG_KEY)
-        assertFalse(PromptAssembler.DEFAULT_ENABLED)
-
-        repo.promptEngineV2Enabled = true
-        assertTrue(repo.promptEngineV2Enabled)
-        assertTrue(PromptAssembler.isEnabled(repo))
     }
 }

@@ -25,19 +25,20 @@ final class AppEnvironment: ObservableObject {
 
     private var didStart = false
 
+    /// R4：提示词引擎 V2 正式设置（默认开启；与状态页共用）。
+    let promptEngineV2: PromptEngineV2RuntimeStore
+
     private init() {
         bridge = AppGraphClient.shared
         settings = SettingsStore(bridge: AppGraphClient.shared)
         betaV2 = BetaPromptEngineV2Store(bridge: AppGraphClient.shared)
+        promptEngineV2 = PromptEngineV2RuntimeStore(bridge: AppGraphClient.shared)
     }
 
     /// 幂等启动：加载会话/记忆计数，必要时播种演示数据（仅首次为空时）
     func start() async {
         guard !didStart else { return }
         didStart = true
-
-        // M2-F-08-R1-04：启动强制对齐 V2 开关策略（正式版残留 true → 强制 false；Beta 按显式开关，默认 false）。
-        betaV2.enforcePolicy(reason: "app-start")
 
         // 版本升级新增预设角色：每次启动做一次轻量播种（幂等，仅补缺失项）。
         let presets = await bridge.ensurePresets()

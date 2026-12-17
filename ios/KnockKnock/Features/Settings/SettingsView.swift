@@ -30,6 +30,7 @@ struct SettingsView: View {
     #endif
 
     @EnvironmentObject private var environment: AppEnvironment
+    @EnvironmentObject private var promptEngineV2: PromptEngineV2RuntimeStore
     @EnvironmentObject private var settings: SettingsStore
     @EnvironmentObject private var router: AppRouter
 
@@ -63,11 +64,9 @@ struct SettingsView: View {
                         .padding(.horizontal, KnockTokens.spacingXS)
 
                         environmentGroup
+                        promptEngineV2Group
                         navigationGroup
                             .id(Self.routeRowsAnchor)
-                        if environment.betaV2.isBeta {
-                            betaV2Group
-                        }
                         memoryGroup
                         // P6 同步分组（禁用态占位：设备名只读 / 目录未接入 / 立即同步禁用）
                         SyncSettingsSection()
@@ -402,17 +401,47 @@ struct SettingsView: View {
 
     // MARK: 二级路由（胶囊行）
 
-    /// M2-F-08-R1-04：敲敲β 专属入口（正式版 bundle id 下整个分组不渲染）。
-    private var betaV2Group: some View {
-        SettingsKnockGroup("Beta 实验", systemImage: "flask") {
-            KnockListRow(
-                title: "提示词引擎 V2",
-                subtitle: environment.betaV2.effectiveV2Enabled
-                    ? "Beta 实验 · 当前生效：V2 · 查看运行状态"
-                    : "Beta 实验 · 当前生效：Legacy · 查看运行状态",
-                systemImage: "wand.and.stars"
-            ) {
-                router.settingsPath.append(Route.settingsBetaV2)
+    /// R4：提示词引擎 V2 正式设置项（设置首页带开关；点击文字区域进入运行状态页）。
+    private var promptEngineV2Group: some View {
+        SettingsKnockGroup("提示词引擎", systemImage: "wand.and.stars") {
+            KnockPanel {
+                HStack(alignment: .center, spacing: KnockTokens.spacingM) {
+                    Button {
+                        router.settingsPath.append(Route.settingsPromptEngineV2)
+                    } label: {
+                        HStack(spacing: KnockTokens.spacingS) {
+                            KnockRowGlyph(systemImage: "wand.and.stars", tint: KnockTokens.electric, size: 36)
+                            VStack(alignment: .leading, spacing: 2) {
+                                KnockText("提示词引擎 V2", role: .rowTitle, lineLimit: 1)
+                                KnockText(
+                                    promptEngineV2.isEnabled
+                                        ? "已开启（默认）· 查看角色当前情绪/精力/心情/状态"
+                                        : "已关闭（使用旧版）· 查看角色当前状态",
+                                    role: .caption,
+                                    color: KnockTokens.textSecondary,
+                                    lineLimit: 2
+                                )
+                            }
+                            Spacer(minLength: KnockTokens.spacingS)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 11, weight: .heavy))
+                                .foregroundStyle(KnockTokens.textTertiary)
+                                .accessibilityHidden(true)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("查看提示词引擎 V2 运行状态")
+                    Toggle("", isOn: Binding(
+                        get: { promptEngineV2.isEnabled },
+                        set: { promptEngineV2.setEnabled($0) }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(SwitchToggleStyle(tint: KnockTokens.electric))
+                    .accessibilityLabel("启用提示词引擎 V2")
+                    .accessibilityValue(promptEngineV2.isEnabled ? "开" : "关")
+                }
+                .frame(minHeight: 44)
             }
         }
     }

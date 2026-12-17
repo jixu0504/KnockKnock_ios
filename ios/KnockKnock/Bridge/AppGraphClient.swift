@@ -179,6 +179,11 @@ final class AppGraphClient {
         graph.groups().promptAssemblyDiagnosticsJson()
     }
 
+    /// R4：每个角色当前情绪/精力/心情/状态动作（本机只读；无正文）。
+    func characterRuntimeStatesJson() -> String {
+        graph.promptRuntimeStatus().characterStatesJson()
+    }
+
     /// R3：Legacy/V2 双侧 Prompt 构建性能样本（单调微秒；无正文）。
     func promptPerfDiagnosticsJson() -> String {
         graph.chatEngine().promptPerfDiagnosticsJson()

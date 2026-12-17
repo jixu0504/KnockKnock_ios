@@ -82,8 +82,11 @@ struct RouteView: View {
             PlfSettingsView()
 
         case .settingsBetaV2:
-            // M2-F-08-R1-04：敲敲β 专用 Prompt Engine V2 显式开关 / 回滚诊断页
-            BetaV2DiagnosticsView()
+            // 兼容旧路由：统一进入 R4 正式「提示词引擎 V2」状态页
+            PromptEngineV2StatusView()
+
+        case .settingsPromptEngineV2:
+            PromptEngineV2StatusView()
 
         case .settingsProviders:
             ProviderSettingsView()

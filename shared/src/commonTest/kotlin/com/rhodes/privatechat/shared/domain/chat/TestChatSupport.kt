@@ -311,6 +311,13 @@ class ChatEngineTestHarness(
     extraAssemblerDelayMillis: Long = 0L,
 ) {
     val settingsRepository = com.rhodes.privatechat.shared.settings.SettingsRepository(settings)
+    /**
+     * 既有引擎/提示词单测默认显式关闭 V2（保持历史 Legacy 断言确定性；需要 V2 的测试会显式打开）。
+     * 正式产品默认值仍是 SettingsRepository 的 true（见 PromptAssemblyReportTest）。
+     */
+    init {
+        settingsRepository.promptEngineV2Enabled = false
+    }
     val clock = TestChatClock()
     val events = mutableListOf<EngineEvent>()
     val assemblerRequests = mutableListOf<PromptBuildRequest>()

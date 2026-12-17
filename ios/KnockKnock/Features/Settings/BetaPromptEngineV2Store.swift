@@ -31,8 +31,8 @@ final class BetaPromptEngineV2Store: ObservableObject {
     init(bridge: AppGraphClient, bundleId: String? = Bundle.main.bundleIdentifier) {
         self.bridge = bridge
         self.bundleId = bundleId
-        // 启动即强制对齐：正式版残留 true → 立即写回 false；Beta 按显式开关值恢复（默认 false）。
-        enforcePolicy(reason: "launch")
+        // R4：正式版 V2 已成为正式功能（默认开启，由 PromptEngineV2RuntimeStore 管理）；
+        // 旧 Beta 专用控制器不再在启动时强制写 false，仅在旧 Beta 诊断页显式操作时才应用策略。
     }
 
     /// 仅敲敲β 为 true（正式版不展示任何 V2 开关）。

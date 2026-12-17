@@ -95,7 +95,9 @@ enum Route: Hashable {
     case settingsAutoContentDiagnostics
     /// PLF-C 个人语言指纹（0.6.x）：总开关 / 场景开关 / 画像概览 / 样本 / 特征证据 / 负面偏好 / 高级参数
     case settingsPlf
-    /// M2-F-08-R1-04：敲敲β 专用 Prompt Engine V2 显式开关 / 回滚诊断页（正式版不可达）
+    /// R4：提示词引擎 V2 正式设置页（设置首页开关进入；正式版与 Beta 共用）。
+    case settingsPromptEngineV2
+    /// 旧版 Beta 专用 Prompt Engine V2 诊断页（保留兼容，路由已指向新正式页）
     case settingsBetaV2
     /// 其余路由占位（Phase 3 逐步替换为正式页面）
     case placeholder(title: String, detail: String)
@@ -125,6 +127,7 @@ enum Route: Hashable {
         case .settingsAutoContentDiagnostics: return "settingsAutoContentDiagnostics"
         case .settingsPlf: return "settingsPlf"
         case .settingsBetaV2: return "settingsBetaV2"
+        case .settingsPromptEngineV2: return "settingsPromptEngineV2"
         case .placeholder(let title, _): return "placeholder(\(title))"
         }
     }
@@ -343,16 +346,9 @@ final class AppRouter: ObservableObject {
             // PLF-C：个人语言指纹
             case "plf", "language-fingerprint", "personal-language-fingerprint":
                 settingsPath.append(Route.settingsPlf)
-            // M2-F-08-R1-04：Beta V2 诊断页（仅敲敲β 可达；正式版维持原占位行为）
+            // R4：提示词引擎 V2 正式页面（所有构建可达；设置首页入口与深链共用）
             case "beta-v2", "betav2", "beta-v2-diagnostics", "prompt-engine-v2":
-                if BetaV2Policy.canEnableV2(bundleId: bundleId) {
-                    settingsPath.append(Route.settingsBetaV2)
-                } else {
-                    settingsPath.append(Route.placeholder(
-                        title: "设置 / \(segments.first ?? "beta-v2")",
-                        detail: "该设置项正在准备中，敬请期待。"
-                    ))
-                }
+                settingsPath.append(Route.settingsPromptEngineV2)
             case .some(let section):
                 settingsPath.append(Route.placeholder(
                     title: "设置 / \(section)",

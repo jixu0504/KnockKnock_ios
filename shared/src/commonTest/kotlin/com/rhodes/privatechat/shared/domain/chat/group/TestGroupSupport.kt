@@ -39,6 +39,10 @@ class GroupEngineHarness(
     promptClock: kotlinx.datetime.Clock = kotlinx.datetime.Clock.System,
 ) {
     val settings = SettingsRepository(settingsStore)
+    /** 既有群聊单测默认显式关闭 V2（保持历史 Legacy 断言确定性；需要 V2 的测试会显式打开）。 */
+    init {
+        settings.promptEngineV2Enabled = false
+    }
     val clock = TestChatClock()
     val events = mutableListOf<GroupEngineEvent>()
     val extras = FakeGroupExtras()
