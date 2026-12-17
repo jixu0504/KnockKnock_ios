@@ -13,6 +13,8 @@ import com.rhodes.privatechat.shared.domain.persona.context.PersonaMemorySource
 import com.rhodes.privatechat.shared.domain.persona.context.PersonaOptionalBlock
 import com.rhodes.privatechat.shared.domain.persona.context.PersonaContextDataClass
 import com.rhodes.privatechat.shared.domain.persona.context.PersonaContextSourceRequest
+import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblySink
+import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblyReportStore
 import com.rhodes.privatechat.shared.domain.persona.context.PersonaContextSurface
 import com.rhodes.privatechat.shared.domain.persona.context.PersonaContextVisibility
 import com.rhodes.privatechat.shared.domain.persona.context.PersonaOptionalSources
@@ -66,7 +68,11 @@ internal class PrivatePromptWiring(
     private val settings: SettingsRepository,
     /** PLF 注入端口（默认 NONE：关闭时零行为变化）。 */
     private val plfPrompt: PlfPromptPort = PlfPromptPort.NONE,
+    /** R1-02：生产稳定报告消费者（默认内存有界 store；宿主可替换为同契约 sink；异常不阻断）。 */
+    private val promptAssemblySink: PromptAssemblySink = PromptAssemblyReportStore(),
 ) {
+    /** 当前 Wiring 的稳定报告消费者（供诊断/自检只读查询，不含正文）。 */
+    val promptAssemblyReports: PromptAssemblySink = promptAssemblySink
     private val providerResolver = com.rhodes.privatechat.shared.network.ProviderConfigResolver(settings)
     private val codec = DefaultReplyCodec()
 
@@ -159,6 +165,7 @@ internal class PrivatePromptWiring(
         plf = plfPrompt,
         personaContextProvider = personaWiring?.privatePromptProvider
             ?: com.rhodes.privatechat.shared.domain.persona.context.PersonaPromptContextProvider.NONE,
+        assemblySink = promptAssemblySink,
     )
 
     /** M2-E：Memory V2 复用（仅聚合为 PersonaContext 的记忆块/来源追溯；Prompt 仍走既有通道，不重复注入）。 */

@@ -18,7 +18,7 @@ class GroupPromptSegmentsTest {
     private val expectedOfflineOrder = listOf(
         "app.foundation", "behavior.base", "scene.mode", "persona.identity", "scene.temp_group",
         "relationship.context", "memory.context", "knowledge.context", "user.profile",
-        "voice.plf", "output.contract", "output.narration", "output.checklist",
+        "voice.plf", "output.contract", "output.narration", "language.mode", "output.checklist",
     )
 
     private fun settings(): SettingsRepository = SettingsRepository(PromptTestSettings())
@@ -33,8 +33,8 @@ class GroupPromptSegmentsTest {
     fun defaultRegistryBuildsSuccessfullyWithUniqueIds() {
         val registry = GroupPromptSegments.registry()
         val all = registry.all()
-        assertEquals(13, all.size)
-        assertEquals(13, all.map { it.spec.id }.toSet().size)
+        assertEquals(14, all.size)
+        assertEquals(14, all.map { it.spec.id }.toSet().size)
         assertEquals(GroupPromptSegments.SPECS.map { it.id }, all.map { it.spec.id })
         // 不注册候选表里“没有独立 system 来源”的 scene.continuity
         assertTrue(all.none { it.spec.id == "scene.continuity" })
@@ -64,7 +64,7 @@ class GroupPromptSegmentsTest {
         assertTrue("output.narration" !in online, "online 模式不得注入旁白协议")
         assertTrue("output.narration" in offline)
         assertTrue("output.narration" in director)
-        val expectedOffline = online.toMutableList().apply { add(indexOf("output.checklist"), "output.narration") }
+        val expectedOffline = online.toMutableList().apply { add(indexOf("language.mode"), "output.narration") }
         assertEquals(expectedOffline, offline)
         assertEquals(offline, director)
         // online 模式也不出现旁白相关文本（无 narration 段 → 组装系统文本不含【旁白硬规则】）
@@ -264,7 +264,7 @@ class GroupPromptSegmentsTest {
     @Test
     fun systemRegistryExcludesChecklistTailSegment() {
         assertTrue("output.checklist" !in GroupPromptSegments.SYSTEM_SEGMENT_IDS)
-        assertEquals(12, GroupPromptSegments.SYSTEM_SEGMENT_IDS.size)
+        assertEquals(13, GroupPromptSegments.SYSTEM_SEGMENT_IDS.size)
         val systemOnly = GroupPromptSegments.registry(includeChecklist = false)
         assertEquals(GroupPromptSegments.SYSTEM_SEGMENT_IDS, systemOnly.all().map { it.spec.id })
         val result = PromptAssembler(systemOnly).assemble(

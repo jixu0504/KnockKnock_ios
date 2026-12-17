@@ -739,6 +739,7 @@ class DefaultGroupPromptAssembler(
                 PromptRegistry.ID_VOICE_PLF to v2Sanitize(plfSuffix),
                 PromptRegistry.ID_OUTPUT_CONTRACT to v2Sanitize(contractText),
                 PrivatePromptSegments.ID_OUTPUT_NARRATION to v2Sanitize(narrationBase),
+                PrivatePromptSegments.ID_LANGUAGE_MODE to v2Sanitize(com.rhodes.privatechat.shared.prompt.LanguageModeRule.TEXT),
             ))
             var memberBudgetReport: com.rhodes.privatechat.shared.prompt.engine.GroupMemberBudgetReport? = null
             if (personaWired) {

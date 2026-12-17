@@ -139,6 +139,13 @@ object GroupPromptSegments {
             description = "旁白协议（PromptModuleDefaults.narrationProtocol(mode)；online 不注入）",
         ),
         PromptSegmentSpec(
+            id = PrivatePromptSegments.ID_LANGUAGE_MODE,
+            category = PromptCategory.VOICE,
+            priority = 93,
+            type = "group",
+            description = "语言模式规则（与 Legacy 一致的 LanguageModeRule.TEXT；仅注入一次）",
+        ),
+        PromptSegmentSpec(
             id = ID_OUTPUT_CHECKLIST,
             category = PromptCategory.OUTPUT,
             priority = 95,
@@ -187,6 +194,7 @@ object GroupPromptSegments {
         "plf.systemSuffix(PlfSurface.GROUP)" to PromptRegistry.ID_VOICE_PLF,
         "groupProtocol(PromptModuleDefaults.outputProtocol(group) / custom)" to PromptRegistry.ID_OUTPUT_CONTRACT,
         "PromptModuleDefaults.narrationProtocol(mode)(+导演群聊旁白约束)" to PrivatePromptSegments.ID_OUTPUT_NARRATION,
+        "LanguageModeRule.TEXT" to PrivatePromptSegments.ID_LANGUAGE_MODE,
         "GroupPromptTexts.outputChecklist(去重版)" to ID_OUTPUT_CHECKLIST,
         // —— 有意不迁移：保留在原有链路 ——
         "groupContinuityBlock+上轮成员情绪(runtime user 消息)" to null,

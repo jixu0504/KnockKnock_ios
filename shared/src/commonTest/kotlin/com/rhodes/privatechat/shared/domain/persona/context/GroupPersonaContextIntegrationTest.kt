@@ -148,7 +148,7 @@ class GroupPersonaContextIntegrationTest {
 
         val report = assertNotNull(f.assembler.lastAssemblyReport)
         assertEquals(
-            listOf("app.foundation", "behavior.base", "scene.mode", "persona.identity", "group.member.context", "output.contract", "output.narration"),
+            listOf("app.foundation", "behavior.base", "scene.mode", "persona.identity", "group.member.context", "output.contract", "output.narration", "language.mode"),
             report.includedIds,
         )
         val system = result.apiMessages.first { it.role == "system" }.content

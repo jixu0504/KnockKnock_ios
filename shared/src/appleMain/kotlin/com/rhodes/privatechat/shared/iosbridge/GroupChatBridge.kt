@@ -15,6 +15,8 @@ import com.rhodes.privatechat.shared.domain.chat.group.RepositoryGroupChatExtras
 import com.rhodes.privatechat.shared.domain.chat.group.SettingsGroupPromptSource
 import com.rhodes.privatechat.shared.domain.chat.group.TempGroupIds
 import com.rhodes.privatechat.shared.domain.chat.group.TempGroupLifecycleService
+import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblyReportStore
+import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblySink
 import com.rhodes.privatechat.shared.domain.data.DatabaseMessageMaxIdSource
 import com.rhodes.privatechat.shared.domain.data.MessageIdAllocator
 import com.rhodes.privatechat.shared.domain.plf.PlfPromptPort
@@ -96,7 +98,10 @@ class GroupChatBridge internal constructor(
     private val sessionProvider: SessionListBridge,
     /** PLF（个人语言指纹）运行时：提示词注入（surface=GROUP）；null = 未接线（零行为变化）。 */
     private val plf: PlfRuntime? = null,
+    /** R1-02：生产稳定报告消费者（默认内存在界 store；普通/自动群聊共用同一实例，按 correlation 关联；异常不阻断）。 */
+    private val promptAssemblySink: PromptAssemblySink = PromptAssemblyReportStore(),
 ) {
+    val promptAssemblyReports: PromptAssemblySink = promptAssemblySink
     private val lock = Any()
 
     private val store = RepositoryChatStore(chatRepo)
@@ -143,6 +148,7 @@ class GroupChatBridge internal constructor(
             plf = plf ?: PlfPromptPort.NONE,
             personaContextProvider = groupPersonaWiring?.groupPromptProvider
                 ?: com.rhodes.privatechat.shared.domain.persona.context.GroupPersonaPromptContextProvider.NONE,
+            assemblySink = promptAssemblySink,
         ),
         aiClient = aiRouter,
         config = config,

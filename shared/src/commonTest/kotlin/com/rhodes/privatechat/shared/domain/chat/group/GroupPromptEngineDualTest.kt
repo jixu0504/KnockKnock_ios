@@ -123,7 +123,7 @@ class GroupPromptEngineDualTest {
         assertEquals("offline", report.mode)
         assertEquals("prompt-engine-v2", report.engine)
         assertEquals(
-            listOf("app.foundation", "behavior.base", "scene.mode", "persona.identity", "voice.plf", "output.contract", "output.narration"),
+            listOf("app.foundation", "behavior.base", "scene.mode", "persona.identity", "voice.plf", "output.contract", "output.narration", "language.mode"),
             report.includedIds,
         )
         val byId = report.segments.associateBy { it.id }
@@ -271,6 +271,11 @@ class GroupPromptEngineDualTest {
         for (i in 1 until legacyMessages.size - 1) {
             assertEquals(legacyMessages[i].content, v2Messages[i].content, "临时群第 $i 条消息不一致")
         }
+        // R1-01：临时群同样保留唯一一次 language.mode 约束（Legacy/V2 行为一致，不重复）
+        val lang = com.rhodes.privatechat.shared.prompt.LanguageModeRule.TEXT
+        assertEquals(1, Regex(Regex.escape(lang)).findAll(legacySystem).count())
+        assertEquals(1, Regex(Regex.escape(lang)).findAll(v2System).count())
+        assertTrue("language.mode" in report.includedIds)
     }
 
     @Test
@@ -422,11 +427,13 @@ class GroupPromptEngineDualTest {
                 if (legacySystem != v2System) observed += "contract_or_persona_or_order"
                 if (legacyTail != v2Tail) observed += "group_checklist"
                 assertTrue(v2Tail.startsWith("【本轮输出检查清单】"))
-                // 已知显式差异：Legacy system 含 LanguageModeRule.TEXT，V2 当前无 language.mode 段。
+                // R1-01：群聊 V2 已补齐 language.mode；与 Legacy 一致且只注入一次（无重复）。
                 assertTrue(legacySystem.contains(com.rhodes.privatechat.shared.prompt.LanguageModeRule.TEXT))
-                assertTrue(!v2System.contains(com.rhodes.privatechat.shared.prompt.LanguageModeRule.TEXT))
-                assertTrue("language.mode" !in report.includedIds)
-                observed += "known_language_mode_missing"
+                assertTrue(v2System.contains(com.rhodes.privatechat.shared.prompt.LanguageModeRule.TEXT))
+                assertEquals(1, Regex(Regex.escape(com.rhodes.privatechat.shared.prompt.LanguageModeRule.TEXT)).findAll(legacySystem).count())
+                assertEquals(1, Regex(Regex.escape(com.rhodes.privatechat.shared.prompt.LanguageModeRule.TEXT)).findAll(v2System).count())
+                assertTrue("language.mode" in report.includedIds)
+                observed += "language_mode_present"
                 // 结构不变式 + correlation + 无未渲染占位符
                 assertTrue("app.foundation" in report.includedIds)
                 assertTrue("persona.identity" in report.includedIds)
@@ -445,7 +452,35 @@ class GroupPromptEngineDualTest {
                 assertTrue(!c.isTempGroup)
             }
         }
-        assertTrue(observed.containsAll(setOf("contract_or_persona_or_order", "group_checklist", "known_language_mode_missing")), "白名单类别必须实际命中：$observed")
+        assertTrue(observed.containsAll(setOf("contract_or_persona_or_order", "group_checklist", "language_mode_present")), "白名单类别必须实际命中：$observed")
+    }
+
+    @Test
+    fun languageModeGoldenOrderingAcrossModesAndTempGroups() = runBlocking {
+        val lang = com.rhodes.privatechat.shared.prompt.LanguageModeRule.TEXT
+        for (mode in listOf("online", "offline", "director")) {
+            for (gid in listOf(null, "tmpgroup_lang_golden")) {
+                val id = gid ?: g
+                val f = fixture(groupId = id)
+                val req = request(mode = mode, groupId = id)
+                f.h.settings.promptEngineV2Enabled = false
+                val legacy = systemOf(assemble(f, req).apiMessages)
+                f.h.settings.promptEngineV2Enabled = true
+                val v2 = systemOf(assemble(f, req).apiMessages)
+                val report = assertNotNull(f.assembler.lastAssemblyReport)
+                assertEquals(1, Regex(Regex.escape(lang)).findAll(legacy).count(), "Legacy language 一次：$mode/$id")
+                assertEquals(1, Regex(Regex.escape(lang)).findAll(v2).count(), "V2 language 一次（不重复）：$mode/$id")
+                assertTrue("language.mode" in report.includedIds)
+                val contractTitle = "【群聊回复格式】"
+                assertTrue(v2.indexOf(lang) > v2.indexOf(contractTitle), "language.mode 在输出协议之后：$mode/$id")
+                if (mode != "online") {
+                    val narrationTitle = "【旁白硬规则】"
+                    assertTrue(v2.indexOf(narrationTitle) in 0 until v2.indexOf(lang), "language.mode 在旁白协议之后")
+                }
+                assertEquals(PromptAssemblyReport.fnv1a64Hex(v2), report.contentHash)
+                assertEquals(v2.length, report.totalChars)
+            }
+        }
     }
 
     @Test
