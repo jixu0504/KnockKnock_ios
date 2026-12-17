@@ -17,6 +17,8 @@ data class PromptAssemblyContext(
     val mode: String,
     val values: Map<String, String> = emptyMap(),
     val flags: Map<String, Boolean> = emptyMap(),
+    /** M2-F-06：安全关联元数据（session/turn/mode/auto/temp）；不进入 Prompt 正文与 report.toText()。 */
+    val correlation: PromptAssemblyCorrelation? = null,
 ) {
     fun value(key: String): String = values[key].orEmpty()
 

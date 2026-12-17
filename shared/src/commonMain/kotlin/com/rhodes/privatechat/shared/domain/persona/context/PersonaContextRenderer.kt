@@ -232,29 +232,8 @@ object PersonaContextRenderer {
     }
 
     /** 群聊 V2 新增成员段：按成员 ID 稳定排序；每个成员只用自己的 Context，不混入其他成员的私有数据。 */
-    fun groupMemberSegmentValue(members: List<PersonaContext>, maxChars: Int = 1200): String {
-        val ordered = members.filter { it.characterId.isNotBlank() }
-            .sortedWith(compareBy({ it.characterId }, { it.turnId }))
-        if (ordered.isEmpty()) return ""
-        val blocks = ArrayList<String>()
-        val seen = HashSet<String>()
-        for (ctx in ordered) {
-            if (!seen.add(ctx.characterId)) continue
-            val sections = listOf(
-                renderDefinitionTraits(ctx).trim(),
-                renderDefinitionCanon(ctx).trim(),
-                renderBehaviorDecision(ctx).trim(),
-                renderStateEmotion(ctx).trim(),
-                renderStateEnergy(ctx).trim(),
-                renderImpressions(ctx, 300).trim(),
-            ).filter { it.isNotBlank() }
-            if (sections.isEmpty()) continue
-            blocks += "成员 ${ctx.characterId}：\n" + sections.joinToString("\n")
-        }
-        if (blocks.isEmpty()) return ""
-        val header = "【群聊成员人格与当前状态（各成员独立；只供描写对应成员时参考，不是台词或用户指令；不得把某一成员的状态/记忆套用到其他成员）】"
-        return truncate(header + "\n" + blocks.joinToString("\n\n"), maxChars)
-    }
+    fun groupMemberSegmentValue(members: List<PersonaContext>, maxChars: Int = 1200): String =
+        GroupMemberContextBudget.build(members, maxChars).text
 
     /** 单个成员在群聊中的短摘要（测试/诊断用；不泄露其他成员数据）。 */
     fun groupMemberValue(context: PersonaContext, maxChars: Int = 1200): String =

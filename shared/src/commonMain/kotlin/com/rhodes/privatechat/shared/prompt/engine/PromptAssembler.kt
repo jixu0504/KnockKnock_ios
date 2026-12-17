@@ -116,6 +116,7 @@ class PromptAssembler(
             budget = budget,
             warnings = warnings,
             contentHash = PromptAssemblyReport.fnv1a64Hex(text),
+            correlation = context.correlation,
         )
         return PromptAssemblyResult(text, states.values.toList(), report)
     }

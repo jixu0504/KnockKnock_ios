@@ -31,7 +31,11 @@ class PrivatePromptEngineDualTest {
         val reports: MutableList<PromptAssemblyReport>,
     )
 
-    private fun fixture(v2: Boolean, configure: (ChatEngineTestHarness) -> Unit = {}): Fixture {
+    private fun fixture(
+        v2: Boolean,
+        sink: com.rhodes.privatechat.shared.prompt.engine.PromptAssemblySink = com.rhodes.privatechat.shared.prompt.engine.PromptAssemblySink.NONE,
+        configure: (ChatEngineTestHarness) -> Unit = {},
+    ): Fixture {
         val harness = ChatEngineTestHarness()
         runBlocking {
             harness.store.seedSession(session)
@@ -60,6 +64,7 @@ class PrivatePromptEngineDualTest {
             userProfileProvider = { UserProfileView(nickname = "测试用户", gender = "女", bio = "测试简介") },
             plf = PlfPromptPort { "【语言指纹】测试PLF" },
             onAssemblyReport = { reports.add(it) },
+            assemblySink = sink,
         )
         return Fixture(harness, assembler, reports)
     }
@@ -242,6 +247,67 @@ class PrivatePromptEngineDualTest {
         val back = build(f.assembler, "offline").map { it.role to it.content }
         assertEquals(legacyBaseline, back, "切回 Legacy 后输出必须与基线逐字节一致")
         assertNull(f.assembler.lastAssemblyReport)
+    }
+
+    @Test
+    fun fullApiMessagesWhitelistDiffAndCorrelatedSink() {
+        val observed = mutableSetOf<String>()
+        for (mode in listOf("online", "offline", "director")) {
+            val f = fixture(v2 = false)
+            val legacy = build(f.assembler, mode)
+            f.harness.settingsRepository.promptEngineV2Enabled = true
+            val v2 = build(f.assembler, mode)
+            val report = assertNotNull(f.assembler.lastAssemblyReport)
+            assertEquals(legacy.size, v2.size, "$mode 条数")
+            assertEquals(legacy.map { it.role }, v2.map { it.role }, "$mode roles")
+            // 非白名单消息：历史/上下文/用户本轮内容逐字节一致；仅 system 与尾部输出要求允许差异。
+            for (i in 1 until legacy.size - 1) {
+                assertEquals(legacy[i].content, v2[i].content, "$mode 第 $i 条不得有协议外差异")
+            }
+            val legacySystem = legacy.first().content
+            val v2System = v2.first().content
+            if (legacySystem != v2System) observed += "contract_or_persona"
+            if (legacy.last().content != v2.last().content) observed += "tail_output_pointer"
+            assertTrue(v2System.contains("【应用保护规则】"))
+            assertTrue("app.foundation" in report.includedIds && "persona.identity" in report.includedIds && "output.contract" in report.includedIds)
+            assertTrue(!v2System.contains("{{"))
+            assertEquals(PromptAssemblyReport.fnv1a64Hex(v2System), report.contentHash)
+            val c = assertNotNull(report.correlation)
+            assertEquals("private", c.surface)
+            assertEquals("s1", c.sessionId)
+            assertEquals("", c.turnId) // 未传 turnId 时保持空串，不虚构
+            assertEquals(mode, c.mode)
+            assertEquals(mode, c.templateMode)
+            assertTrue(!c.isAuto && !c.isTempGroup)
+            // 切回 Legacy 后无报告、输出恢复
+            f.harness.settingsRepository.promptEngineV2Enabled = false
+            val back = build(f.assembler, mode)
+            assertEquals(legacy.map { it.role to it.content }, back.map { it.role to it.content })
+            assertNull(f.assembler.lastAssemblyReport)
+        }
+        assertTrue(observed.containsAll(setOf("contract_or_persona", "tail_output_pointer")), "白名单类别必须命中：$observed")
+
+        val sinkReports = mutableListOf<PromptAssemblyReport>()
+        val f = fixture(v2 = true, sink = { sinkReports += it })
+        build(f.assembler, "offline")
+        build(f.assembler, "online")
+        assertEquals(2, sinkReports.size)
+        assertEquals(listOf("offline", "online"), sinkReports.map { it.mode })
+        assertEquals(setOf("private"), sinkReports.map { it.correlation?.surface }.toSet())
+        assertTrue(sinkReports.all { it.correlation?.sessionId == "s1" })
+        // sink 异常不阻断组装
+        val throwing = fixture(v2 = false, sink = { throw IllegalStateException("boom") })
+        throwing.harness.settingsRepository.promptEngineV2Enabled = true
+        val out = build(throwing.assembler, "offline")
+        assertTrue(out.isNotEmpty())
+        assertTrue(out.first().content.contains("【应用保护规则】"))
+        // 报告与 correlation 不泄漏正文
+        for (r in sinkReports) {
+            val t = r.toText() + r.correlation.toString()
+            for (secret in listOf("今天天气不错", "温柔的人设", "短期摘要XYZ", "长期印象XYZ", "个人记忆XYZ", "关系记忆XYZ", "知识库XYZ", "【语言指纹】测试PLF")) {
+                assertTrue(!t.contains(secret), "报告泄漏：$secret")
+            }
+        }
     }
 
     @Test

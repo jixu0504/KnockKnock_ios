@@ -3,6 +3,7 @@ package com.rhodes.privatechat.shared.domain.persona.context
 import com.rhodes.privatechat.shared.domain.chat.ChatStore
 import com.rhodes.privatechat.shared.domain.chat.StreamingClient
 import com.rhodes.privatechat.shared.domain.chat.group.GroupPromptAssembler
+import com.rhodes.privatechat.shared.domain.chat.group.GroupPromptAssemblerContractException
 import com.rhodes.privatechat.shared.domain.chat.group.GroupEngineEvent
 import com.rhodes.privatechat.shared.domain.chat.group.GroupTurnPlan
 import com.rhodes.privatechat.shared.domain.chat.group.GroupAllMutedException
@@ -648,6 +649,93 @@ class GroupPersonaContextIntegrationTest {
         val fake = f
         assertEquals(false, fake.h.settings.promptEngineV2Enabled, "V2 默认关闭")
         assertTrue(fake.h.store.getMessagesSync("group_test").any { it.type == "ai_json" })
+    }
+
+    @Test
+    fun v2GroupAssemblyReportCarriesCorrelationAndMemberBudgetReportWithoutSecondTruncation() = runBlocking {
+        val provider = GroupPersonaPromptContextProvider { req ->
+            GroupPersonaPromptResult(
+                req.members.map { m ->
+                    val base = memberContext(m, req)
+                    base.copy(
+                        definition = PersonaDefinitionContext(
+                            m.operatorId, 1L,
+                            CharacterDefinitionProfile(
+                                coreTraits = (0 until 4).map { i ->
+                                    TraitSpec("t_${m.operatorId}_$i", 0.8, "设定内容_${m.operatorId}_$i" + "详细".repeat(120))
+                                },
+                                canonConstraints = listOf("约束_${m.operatorId}_" + "很长".repeat(150)),
+                            ),
+                        ),
+                        definitionSource = PersonaContext.DEFINITION_STRUCTURED,
+                    )
+                },
+                diagnostics = emptyList(),
+            )
+        }
+        val f = promptFixture(provider, v2 = true)
+        val result = f.assembler.assemble(promptRequest())
+        assertTrue(result.apiMessages.isNotEmpty())
+        val report = assertNotNull(f.assembler.lastAssemblyReport)
+        val c = assertNotNull(report.correlation)
+        assertEquals("group", c.surface)
+        assertEquals("group_test", c.sessionId)
+        assertEquals("group:group_test:1", c.turnId)
+        assertEquals("offline", c.mode)
+        assertEquals("offline", c.templateMode)
+        val mr = assertNotNull(report.memberReport, "群聊 V2 接线必须附带成员预算报告")
+        assertEquals(2, mr.memberCount)
+        assertTrue(mr.rawChars > 1100, "构造数据应超 1100：${mr.rawChars}")
+        assertTrue(mr.finalChars <= 1100)
+        assertEquals(mr.finalChars, mr.rawChars - mr.trimmedChars)
+        assertTrue(mr.members.all { it.characterId in setOf("amiya", "blaze") && it.finalChars > 0 })
+        val seg = report.segments.first { it.id == PersonaContextPromptSegments.GROUP_SPECS.first().id }
+        assertTrue(seg.included)
+        assertEquals(1100, seg.maxChars)
+        assertTrue(seg.chars <= 1100)
+        assertEquals(0, seg.trimmedChars, "成员预算后不得再被 PromptAssembler 二次截断")
+        // 报告不含成员正文/姓名/设定内容
+        val reportText = report.toString()
+        assertTrue(!reportText.contains("设定内容_") && !reportText.contains("约束_") && !reportText.contains("阿米娅"))
+        Unit
+    }
+
+    @Test
+    fun oldOnlyAssemblerStillWorksViaLegacyEntryAndTwoPhaseEntryFailsFastWithoutRecursion() = runBlocking {
+        var oldOnlyRef: GroupPromptAssembler? = null
+        val f = engineFixture(wrapAssembler = { base ->
+            val old = object : GroupPromptAssembler {
+                override suspend fun assemble(request: GroupPromptBuildRequest): GroupPromptBuildResult = base.assemble(request)
+                override fun lastTempGroupPrivateContext(): String = base.lastTempGroupPrivateContext()
+            }
+            oldOnlyRef = old
+            old
+        })
+        val ok = sendGroup(f)
+        assertTrue(ok, "仅实现旧入口的自定义 Assembler 仍应可正常完成群聊")
+        assertTrue(f.diagnostics.contains("group_persona_pre_skipped:no_turn_plan"), "旧实现无 plan 必须记录安全诊断：${f.diagnostics}")
+        assertTrue(f.records.none { it.phase == "pre" }, "无 plan 时不得执行 pre")
+        assertTrue(f.records.any { it.phase == "post" }, "回复成功后的 post 仍应执行")
+        assertTrue(f.h.store.getMessagesSync("group_test").any { it.type == "ai_json" })
+        val old = assertNotNull(oldOnlyRef)
+        val req = promptRequest()
+        assertNull(old.resolveTurnPlan(req), "旧实现默认 resolveTurnPlan 返回 null")
+        val basePlan = assertNotNull(f.h.assembler.resolveTurnPlan(req))
+        assertFailsWith<GroupPromptAssemblerContractException> {
+            old.assemble(req, basePlan)
+        }
+        // 默认实现旧入口与新两阶段入口结果完全一致（内部不可覆写委托，不递归）
+        val baseOld = f.h.assembler.assemble(req)
+        val baseTwo = f.h.assembler.assemble(req, assertNotNull(f.h.assembler.resolveTurnPlan(req)))
+        assertEquals(baseOld.apiMessages, baseTwo.apiMessages)
+        // 坏实现（旧入口反向调用两阶段入口）不会引发栈溢出（由接口默认抛异常 fail-fast）
+        val bad = object : GroupPromptAssembler {
+            override suspend fun assemble(request: GroupPromptBuildRequest): GroupPromptBuildResult =
+                assemble(request, GroupTurnPlan("g", "g", "t", "online", false, false,
+                    com.rhodes.privatechat.shared.model.ChatSession("g", "op", "name"), emptyList(), emptyList()))
+        }
+        assertFailsWith<GroupPromptAssemblerContractException> { bad.assemble(req) }
+        Unit
     }
 
 }

@@ -29,6 +29,7 @@ class GroupPromptEngineDualTest {
 
     private suspend fun fixture(
         groupId: String = g,
+        sink: com.rhodes.privatechat.shared.prompt.engine.PromptAssemblySink = com.rhodes.privatechat.shared.prompt.engine.PromptAssemblySink.NONE,
         configure: suspend (GroupEngineHarness) -> Unit = {},
     ): Fixture {
         val h = GroupEngineHarness()
@@ -47,6 +48,7 @@ class GroupPromptEngineDualTest {
             clock = h.clock,
             plf = PlfPromptPort { "【语言指纹】测试群PLF" },
             onAssemblyReport = { reports.add(it) },
+            assemblySink = sink,
         )
         return Fixture(h, assembler, reports)
     }
@@ -392,5 +394,101 @@ class GroupPromptEngineDualTest {
         assemble(f)
         assertEquals(1, f.reports.size, "Legacy 不应再产生报告")
         assertNull(f.assembler.lastAssemblyReport)
+    }
+
+    @Test
+    fun fullApiMessagesWhitelistDiffAcrossModesAutoAndCorrelation() = runBlocking {
+        val observed = mutableSetOf<String>()
+        for (mode in listOf("online", "offline", "director")) {
+            for (isAuto in listOf(false, true)) {
+                val f = fixture()
+                val req = request(mode = mode, isAuto = isAuto).copy(turnId = "group:group_test:$mode:$isAuto")
+                f.h.settings.promptEngineV2Enabled = false
+                val legacy = assemble(f, req)
+                assertNull(f.assembler.lastAssemblyReport)
+                f.h.settings.promptEngineV2Enabled = true
+                val v2 = assemble(f, req)
+                val report = assertNotNull(f.assembler.lastAssemblyReport)
+                assertEquals(legacy.apiMessages.size, v2.apiMessages.size, "$mode/$isAuto 条数")
+                assertEquals(legacy.apiMessages.map { it.role }, v2.apiMessages.map { it.role }, "$mode/$isAuto roles")
+                // 非白名单消息（历史/上下文/本轮用户输入）必须逐字节一致；仅 system 与尾部 checklist 允许差异。
+                for (i in 1 until legacy.apiMessages.size - 1) {
+                    assertEquals(legacy.apiMessages[i].content, v2.apiMessages[i].content, "$mode/$isAuto index=$i")
+                }
+                val legacySystem = legacy.apiMessages.first().content
+                val v2System = v2.apiMessages.first().content
+                val legacyTail = legacy.apiMessages.last().content
+                val v2Tail = v2.apiMessages.last().content
+                if (legacySystem != v2System) observed += "contract_or_persona_or_order"
+                if (legacyTail != v2Tail) observed += "group_checklist"
+                assertTrue(v2Tail.startsWith("【本轮输出检查清单】"))
+                // 已知显式差异：Legacy system 含 LanguageModeRule.TEXT，V2 当前无 language.mode 段。
+                assertTrue(legacySystem.contains(com.rhodes.privatechat.shared.prompt.LanguageModeRule.TEXT))
+                assertTrue(!v2System.contains(com.rhodes.privatechat.shared.prompt.LanguageModeRule.TEXT))
+                assertTrue("language.mode" !in report.includedIds)
+                observed += "known_language_mode_missing"
+                // 结构不变式 + correlation + 无未渲染占位符
+                assertTrue("app.foundation" in report.includedIds)
+                assertTrue("persona.identity" in report.includedIds)
+                assertTrue("output.contract" in report.includedIds)
+                assertTrue(v2System.contains("【群聊回复原则】"))
+                assertTrue(!v2System.contains("{{"))
+                assertEquals(PromptAssemblyReport.fnv1a64Hex(v2System), report.contentHash)
+                assertEquals(v2System.length, report.totalChars)
+                val c = assertNotNull(report.correlation)
+                assertEquals("group", c.surface)
+                assertEquals(g, c.sessionId)
+                assertEquals("group:group_test:$mode:$isAuto", c.turnId)
+                assertEquals(mode, c.mode)
+                assertEquals(if (isAuto) "auto" else mode, c.templateMode)
+                assertEquals(isAuto, c.isAuto)
+                assertTrue(!c.isTempGroup)
+            }
+        }
+        assertTrue(observed.containsAll(setOf("contract_or_persona_or_order", "group_checklist", "known_language_mode_missing")), "白名单类别必须实际命中：$observed")
+    }
+
+    @Test
+    fun assemblySinkReceivesPerTurnCorrelatedReportsAndSurvivesSinkError() = runBlocking {
+        val sinkReports = mutableListOf<PromptAssemblyReport>()
+        var callbackCount = 0
+        val h = GroupEngineHarness()
+        h.seedGroup()
+        h.seedUserMessage()
+        h.seedAiReply()
+        h.settings.promptEngineV2Enabled = true
+        val assembler = DefaultGroupPromptAssembler(
+            store = h.store, extras = h.extras, contextSource = h.context, promptSource = h.promptSource,
+            settings = h.settings, config = h.config, clock = h.clock,
+            onAssemblyReport = { callbackCount++ },
+            assemblySink = { sinkReports += it },
+        )
+        val turns = listOf("group:group_test:101", "group:group_test:102")
+        for (tid in turns) {
+            val res = assembler.assemble(request().copy(turnId = tid))
+            assertTrue(res.apiMessages.isNotEmpty())
+        }
+        assertEquals(turns, sinkReports.map { it.correlation?.turnId })
+        assertEquals(setOf("group"), sinkReports.map { it.correlation?.surface }.toSet())
+        assertTrue(sinkReports.all { it.correlation?.sessionId == g })
+        assertEquals(2, callbackCount, "旧兼容回调与稳定 sink 均收到同一报告")
+        assertEquals(turns.last(), assembler.lastAssemblyReport?.correlation?.turnId)
+
+        // sink 抛异常不得阻断 Prompt 组装；构造器使用独立 assembler
+        val throwing = DefaultGroupPromptAssembler(
+            store = h.store, extras = h.extras, contextSource = h.context, promptSource = h.promptSource,
+            settings = h.settings, config = h.config, clock = h.clock,
+            assemblySink = { throw IllegalStateException("sink boom secret") },
+        )
+        val res = throwing.assemble(request().copy(turnId = "group:group_test:103"))
+        assertTrue(res.apiMessages.isNotEmpty())
+        assertTrue(res.apiMessages.first().content.contains("【应用保护规则】"))
+        // 报告不泄漏私有正文/关键词
+        for (r in sinkReports) {
+            val t = r.toText() + r.correlation.toString()
+            for (secret in listOf("你们在吗", "关系背景_UNIQUE", "成员私聊背景_UNIQUE", "群记忆_UNIQUE", "知识库召回_UNIQUE", "【语言指纹】测试群PLF")) {
+                assertTrue(!t.contains(secret), "报告/关联泄漏：$secret")
+            }
+        }
     }
 }

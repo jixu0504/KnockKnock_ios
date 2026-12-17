@@ -25,9 +25,13 @@ import com.rhodes.privatechat.shared.prompt.contract.GroupPromptContractText
 import com.rhodes.privatechat.shared.prompt.engine.GroupPromptSegments
 import com.rhodes.privatechat.shared.prompt.engine.PrivatePromptSegments
 import com.rhodes.privatechat.shared.prompt.engine.PromptAssembler as PromptEngineV2Assembler
+import com.rhodes.privatechat.shared.domain.persona.context.GroupMemberContextBudget
 import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblyContext
+import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblyCorrelation
 import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblyReport
+import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblySink
 import com.rhodes.privatechat.shared.prompt.engine.PromptRegistry
+import com.rhodes.privatechat.shared.prompt.engine.publishPromptAssemblyReport
 import com.rhodes.privatechat.shared.prompt.PromptRender
 import com.rhodes.privatechat.shared.settings.SettingsRepository
 import kotlinx.coroutines.CancellationException
@@ -94,6 +98,9 @@ data class GroupTurnPlan(
     val triggerMessageIds: Set<Long> = emptySet(),
 )
 
+/** M2-F-06：两阶段契约异常（旧实现误调用两阶段入口时 fail-fast，禁止回退旧入口形成递归委托）。 */
+class GroupPromptAssemblerContractException(message: String) : IllegalStateException(message)
+
 /** 群聊提示词组装端口（生产 = [DefaultGroupPromptAssembler]；测试可替换）。 */
 interface GroupPromptAssembler {
     suspend fun assemble(request: GroupPromptBuildRequest): GroupPromptBuildResult
@@ -107,9 +114,11 @@ interface GroupPromptAssembler {
 
     /**
      * Final Assembly 阶段——使用已确定的 [plan] 组装最终 Prompt，不再重新选择成员。
-     * 默认实现回退旧入口（仅兼容未实现 resolve 的自定义测试实现）。
+     * 默认抛出 [GroupPromptAssemblerContractException]（fail-fast，禁止默认回退旧入口导致无限递归）；
+     * 仅实现旧入口且 resolveTurnPlan 返回 null 的自定义实现由引擎继续调用 assemble(request)。
      */
-    suspend fun assemble(request: GroupPromptBuildRequest, plan: GroupTurnPlan): GroupPromptBuildResult = assemble(request)
+    suspend fun assemble(request: GroupPromptBuildRequest, plan: GroupTurnPlan): GroupPromptBuildResult =
+        throw GroupPromptAssemblerContractException("two_phase_assembly_not_implemented")
 
     /** 诊断（0.4.3 验收）：最近一次临时群回合实际注入的「成员私聊背景」块；实现方可返回 ""。 */
     fun lastTempGroupPrivateContext(): String = ""
@@ -249,6 +258,8 @@ class DefaultGroupPromptAssembler(
     private val personaContextProvider: GroupPersonaPromptContextProvider = GroupPersonaPromptContextProvider.NONE,
     /** M2-E 群聊扩展注册表装配器（M1 群聊基础段 + group.member.context）。 */
     private val personaEngineV2: PromptEngineV2Assembler? = null,
+    /** M2-F-06：稳定报告消费者（带 correlation/memberReport；默认 NONE；异常不影响组装）。 */
+    private val assemblySink: PromptAssemblySink = PromptAssemblySink.NONE,
 ) : GroupPromptAssembler {
 
     /** 最近一次 V2 装配生成的报告（Legacy 模式为 null；不含原文内容，可安全记录日志）。 */
@@ -348,7 +359,9 @@ class DefaultGroupPromptAssembler(
      * M2-E-Review-02 Resolve 阶段：原成员选择逻辑唯一实现（从 assemble 原样抽出，语义/顺序/守卫不变）。
      * 只读群会话/名册/禁言；不读取/不组装 Prompt，不写数据库。
      */
-    override suspend fun resolveTurnPlan(request: GroupPromptBuildRequest): GroupTurnPlan {
+    override suspend fun resolveTurnPlan(request: GroupPromptBuildRequest): GroupTurnPlan = resolveTurnPlanInternal(request)
+
+    private suspend fun resolveTurnPlanInternal(request: GroupPromptBuildRequest): GroupTurnPlan {
         val groupId = request.groupId
         // 0.4.3 R4：临时群聊严格按会话 id 前缀分流（既有 group_* 全部走原分支）。
         val isTempGroup = TempGroupIds.isTempGroup(groupId)
@@ -395,15 +408,18 @@ class DefaultGroupPromptAssembler(
         )
     }
 
-    /** 旧入口（legacy/既有测试兼容）：内部等价 resolveTurnPlan → assemble(request, plan)。 */
+    /** 旧入口（legacy/既有测试兼容）：内部直接调用不可覆写实现，杜绝旧/新入口互相委托递归。 */
     override suspend fun assemble(request: GroupPromptBuildRequest): GroupPromptBuildResult =
-        assemble(request, resolveTurnPlan(request))
+        assembleInternal(request, resolveTurnPlanInternal(request))
+
+    override suspend fun assemble(request: GroupPromptBuildRequest, plan: GroupTurnPlan): GroupPromptBuildResult =
+        assembleInternal(request, plan)
 
     /**
      * M2-E-Review-02 Final Assembly 阶段：使用已确定的 [plan]（activeMembers/session）组装最终 Prompt，
-     * 不再重新选择成员。Prompt 内容与调整前逐字节一致。
+     * 不再重新选择成员。Prompt 内容与调整前逐字节一致（M2-F-06 仅 V2 成员段预算增强 + 报告关联/成员报告）。
      */
-    override suspend fun assemble(request: GroupPromptBuildRequest, plan: GroupTurnPlan): GroupPromptBuildResult {
+    private suspend fun assembleInternal(request: GroupPromptBuildRequest, plan: GroupTurnPlan): GroupPromptBuildResult {
         val groupId = request.groupId
         val mode = request.mode
         val isAuto = request.isAuto
@@ -724,22 +740,37 @@ class DefaultGroupPromptAssembler(
                 PromptRegistry.ID_OUTPUT_CONTRACT to v2Sanitize(contractText),
                 PrivatePromptSegments.ID_OUTPUT_NARRATION to v2Sanitize(narrationBase),
             ))
+            var memberBudgetReport: com.rhodes.privatechat.shared.prompt.engine.GroupMemberBudgetReport? = null
             if (personaWired) {
                 val spec = PersonaContextPromptSegments.GROUP_SPECS.first()
-                v2Values[spec.id] = PersonaContextRenderer.truncate(
-                    v2Sanitize(PersonaContextRenderer.groupMemberSegmentValue(personaContexts, spec.maxChars ?: 1100)),
-                    spec.maxChars ?: 1100,
+                val memberResult = GroupMemberContextBudget.build(
+                    members = personaContexts,
+                    maxChars = spec.maxChars ?: 1100,
+                    transform = v2Sanitize,
                 )
+                v2Values[spec.id] = memberResult.text
+                memberBudgetReport = memberResult.report
             }
             val assemblyContext = PromptAssemblyContext(
                 type = "group",
                 mode = mode,
                 values = v2Values,
                 flags = mapOf(GroupPromptSegments.FLAG_IS_TEMP_GROUP to isTempGroup),
+                correlation = PromptAssemblyCorrelation.of(
+                    surface = "group",
+                    sessionId = plan.groupId,
+                    turnId = request.turnId.ifBlank { plan.turnId },
+                    mode = mode,
+                    templateMode = if (isAuto) "auto" else mode,
+                    isAuto = isAuto,
+                    isTempGroup = isTempGroup,
+                ),
             )
             val assemblyResult = if (personaWired) personaAssembler.assemble(assemblyContext) else engineV2.assemble(assemblyContext)
-            lastAssemblyReport = assemblyResult.report
-            onAssemblyReport(assemblyResult.report)
+            val report = assemblyResult.report.copy(memberReport = memberBudgetReport)
+            lastAssemblyReport = report
+            onAssemblyReport(report)
+            publishPromptAssemblyReport(assemblySink, report)
             systemWithCustomProtocol = assemblyResult.text
         } else {
             lastAssemblyReport = null

@@ -24,6 +24,9 @@ import com.rhodes.privatechat.shared.prompt.contract.PrivatePromptContractText
 import com.rhodes.privatechat.shared.prompt.engine.PrivatePromptSegments
 import com.rhodes.privatechat.shared.prompt.engine.PromptAssembler as PromptEngineV2Assembler
 import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblyContext
+import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblyCorrelation
+import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblySink
+import com.rhodes.privatechat.shared.prompt.engine.publishPromptAssemblyReport
 import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblyReport
 import com.rhodes.privatechat.shared.prompt.engine.PromptRegistry
 import com.rhodes.privatechat.shared.settings.SettingsRepository
@@ -91,6 +94,8 @@ class PrivatePromptAssembler(
     private val personaContextProvider: PersonaPromptContextProvider = PersonaPromptContextProvider.NONE,
     /** M2-E 扩展注册表装配器（私聊 7 基础段 + Persona 新段）；仅在 personaContextProvider 接线且 V2 开启时使用。 */
     private val personaEngineV2: PromptEngineV2Assembler? = null,
+    /** M2-F-06：稳定报告消费者（带 correlation；默认 NONE 生产零行为变化；异常不影响组装）。 */
+    private val assemblySink: PromptAssemblySink = PromptAssemblySink.NONE,
 ) : PromptAssembler {
 
     /** 最近一次 V2 装配生成的报告（Legacy 模式下为 null；不含原文内容，可安全打日志/展示）。 */
@@ -346,10 +351,21 @@ class PrivatePromptAssembler(
                 type = "private",
                 mode = mode,
                 values = v2Values,
+                correlation = PromptAssemblyCorrelation.of(
+                    surface = "private",
+                    sessionId = session.id,
+                    turnId = request.turnId,
+                    mode = mode,
+                    templateMode = mode,
+                    isAuto = false,
+                    isTempGroup = false,
+                ),
             )
             val assemblyResult = if (personaWired) personaAssembler.assemble(assemblyContext) else engineV2.assemble(assemblyContext)
-            lastAssemblyReport = assemblyResult.report
-            onAssemblyReport(assemblyResult.report)
+            val report = assemblyResult.report
+            lastAssemblyReport = report
+            onAssemblyReport(report)
+            publishPromptAssemblyReport(assemblySink, report)
             systemContent = assemblyResult.text
         } else {
             lastAssemblyReport = null
