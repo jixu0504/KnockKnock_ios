@@ -100,6 +100,7 @@ class GroupChatEngine(
         mode: String,
         isAuto: Boolean,
         cause: String,
+        preBudgetMs: Long? = null,
     ) {
         if (personaHooks === PersonaBehaviorHooks.NONE) return
         if (memberId.isBlank() || turnId.isBlank() || persistedMessageId.isBlank()) {
@@ -120,6 +121,7 @@ class GroupChatEngine(
                 mode = mode,
                 isAuto = isAuto,
                 cause = cause,
+                preBudgetMs = preBudgetMs,
             )
             val outcome = if (phase == DecisionPhase.PRE) personaHooks.pre(event) else personaHooks.post(event)
             if (outcome != null) onPersonaDiagnostic("group_persona_${phase}_${DefaultPersonaBehaviorHooks.describeOutcome(outcome)}")
@@ -464,6 +466,7 @@ class GroupChatEngine(
                                 phase = DecisionPhase.PRE, memberId = member.id, groupId = groupId, turnId = runtime.turnId,
                                 persistedMessageId = persistedTrigger, userText = text, assistantText = "",
                                 mode = mode, isAuto = isAuto, cause = if (isAuto) "group_auto" else "group_send",
+                                preBudgetMs = minOf(config.personaPreBudgetMs, remaining()),
                             )
                         }
                     } else {

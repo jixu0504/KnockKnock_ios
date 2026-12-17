@@ -82,6 +82,11 @@ class BehaviorDecisionCoordinator(
         val sessionOnly: Boolean = false,
         /** 额外审计 notes（会写入 decision.validation.notes；如 retry_of/retry_attempt）；默认空，不影响既有行为。 */
         val auditNotes: List<String> = emptyList(),
+        /**
+         * M2-F-05：pre 阶段剩余预算（毫秒）回调；默认无限。
+         * 只在安全边界检查（开始状态事务前 / 开始新一轮重算前）；不中断已开始的单 scope 事务，避免半写。
+         */
+        val remainingBudgetMs: () -> Long = { Long.MAX_VALUE },
     )
 
     /** 单个 scope 的失败信息（用于 PartiallyCompleted 汇总）。 */
@@ -299,6 +304,11 @@ class BehaviorDecisionCoordinator(
             }
             if (pendingPlans.isEmpty()) return Outcome.AlreadyDecided(existingAll)
 
+            // M2-F-05：预算在状态事务开始前耗尽 → 不启动任何写入，安全降级为 Skipped。
+            if (request.remainingBudgetMs() <= 0L) {
+                return Outcome.Skipped("pre_budget_exhausted")
+            }
+
             // ---- 10) 逐 scope 尝试原子提交（Repository maxAttempts=1：禁止用旧请求内部重试）----
             val successes = ArrayList<ScopeSuccess>()
             val committedDecisions = ArrayList<BehaviorDecisionRecord>() // 本轮事务内已持久化决策（含 rejected 结果）
@@ -457,7 +467,10 @@ class BehaviorDecisionCoordinator(
             //          且仍有重算预算 → 丢弃旧 Draft，进入下一轮（重新读 Runtime → 重新 BehaviorEngine → 重新 StateUpdater）----
             val anyCommitted = committedDecisions.isNotEmpty()
             val retryableFailures = failures.filter { it.retryable }
-            if (retryableFailures.isNotEmpty() && !anyCommitted && duplicateReused.isEmpty() && attempt < MAX_DECISION_ATTEMPTS) {
+            // M2-F-05：预算耗尽时不再启动新一轮完整重算（当前尝试的失败已完整回滚，进入 rejected 定稿）。
+            if (retryableFailures.isNotEmpty() && !anyCommitted && duplicateReused.isEmpty() && attempt < MAX_DECISION_ATTEMPTS &&
+                request.remainingBudgetMs() > 0L
+            ) {
                 continue
             }
 

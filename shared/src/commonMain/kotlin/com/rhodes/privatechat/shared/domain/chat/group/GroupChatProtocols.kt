@@ -113,6 +113,8 @@ data class GroupChatEngineConfig(
     val autoClaimLeaseMs: Long = GroupStageBudget.AUTO_CLAIM_LEASE_MS,
     val autoRetryDelayMs: Long = GroupStageBudget.AUTO_RETRY_DELAY_MS,
     val autoPollStepMs: Long = 100L,
+    /** M2-F-05：单轮 pre 阶段最大预算（仍受整轮剩余预算约束）。 */
+    val personaPreBudgetMs: Long = com.rhodes.privatechat.shared.domain.persona.context.PersonaPreBudget.DEFAULT_MAX_MS,
 ) {
     /** 深度思考是否为本轮请求放宽预算（宿主读 settings 后注入，oracle :199-208）。 */
     var deepseekThinkingActive: Boolean = false

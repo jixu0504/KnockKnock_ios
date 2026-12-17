@@ -103,6 +103,7 @@ class ChatEngine(
         assistantText: String,
         mode: String,
         cause: String,
+        preBudgetMs: Long? = null,
     ) {
         if (personaHooks === PersonaBehaviorHooks.NONE) return
         if (turnId.isBlank() || persistedMessageId.isBlank()) {
@@ -123,6 +124,7 @@ class ChatEngine(
                 mode = mode,
                 isAuto = false,
                 cause = cause,
+                preBudgetMs = preBudgetMs,
             )
             val outcome = if (phase == DecisionPhase.PRE) personaHooks.pre(event) else personaHooks.post(event)
             if (outcome != null) onPersonaDiagnostic("persona_${phase}_${DefaultPersonaBehaviorHooks.describeOutcome(outcome)}")
@@ -408,6 +410,7 @@ class ChatEngine(
         var replyTurnId = ""
         var replyLeaseToken = ""
         val turnBudgetMs = config.effectiveTurnBudgetMs // oracle :1344 进轮固化
+        val turnStartedAt = timeSource.markNow()
 
         try {
             // 重启清理等待（oracle :1363-1388）：join ≤10s，超时取消继续发送。
@@ -482,6 +485,10 @@ class ChatEngine(
                 phase = DecisionPhase.PRE, session = session, turnId = replyTurnId,
                 persistedMessageId = msgId.toString(), userText = text, assistantText = "",
                 mode = mode, cause = "private_send",
+                preBudgetMs = minOf(
+                    config.personaPreBudgetMs,
+                    (turnBudgetMs - turnStartedAt.elapsedNow().inWholeMilliseconds).coerceAtLeast(0L),
+                ),
             )
             batchIds = setOf(msgId)
             withState { pendingUserMessageIds.getOrPut(session.id) { mutableSetOf() }.add(msgId) }
@@ -518,7 +525,6 @@ class ChatEngine(
             var retryCount = 0
             var lastError: Throwable? = null
             var effectiveHistoryMessages = settings.historyMessages
-            val turnStartedAt = timeSource.markNow()
             fun remainingTurnBudget(): Long =
                 (turnBudgetMs - turnStartedAt.elapsedNow().inWholeMilliseconds).coerceAtLeast(1L)
 
@@ -917,6 +923,7 @@ class ChatEngine(
         var imagePersisted = false
         var mutexLocked = false
         val turnBudgetMs = config.effectiveTurnBudgetMs
+        val turnStartedAt = timeSource.markNow()
         try {
             // 1. 占位落库（oracle :1856-1881）。
             imageMsgId = existingMessageId ?: withTimeout(config.messageWriteBudgetMs) { allocator.allocate() }
@@ -952,6 +959,10 @@ class ChatEngine(
                 phase = DecisionPhase.PRE, session = session, turnId = replyTurnId,
                 persistedMessageId = imageMsgId.toString(), userText = caption, assistantText = "",
                 mode = mode, cause = "private_image_send",
+                preBudgetMs = minOf(
+                    config.personaPreBudgetMs,
+                    (turnBudgetMs - turnStartedAt.elapsedNow().inWholeMilliseconds).coerceAtLeast(0L),
+                ),
             )
         } catch (cancelled: CancellationException) {
             throw cancelled

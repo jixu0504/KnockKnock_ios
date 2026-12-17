@@ -5,6 +5,8 @@ import com.rhodes.privatechat.shared.domain.persona.behavior.BehaviorSignal
 import com.rhodes.privatechat.shared.domain.persona.behavior.DecisionPhase
 import com.rhodes.privatechat.shared.domain.persona.behavior.SemanticLayerStatus
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.TimeSource
 
 /**
  * M2-E · 真实聊天链路 ↔ Persona Runtime 的桥接端口与默认实现。
@@ -33,11 +35,13 @@ data class PersonaTurnEvent(
     val mode: String = "",
     val isAuto: Boolean = false,
     val cause: String = "",
+    /** M2-F-05：引擎计算的本轮 pre 可用预算（= min(配置 pre 上限, 剩余整轮预算)）；null 表示未提供（按策略默认上限）。 */
+    val preBudgetMs: Long? = null,
 )
 
 /** 语义信号端口（可选；默认不产生任何信号，不接真实 LLM）。 */
 fun interface PersonaSignalProvider {
-    fun signals(event: PersonaTurnEvent): List<BehaviorSignal>
+    suspend fun signals(event: PersonaTurnEvent): List<BehaviorSignal>
 
     companion object {
         val NONE: PersonaSignalProvider = PersonaSignalProvider { emptyList() }
@@ -72,6 +76,7 @@ class DefaultPersonaBehaviorHooks(
     private val coordinator: BehaviorDecisionCoordinator,
     private val signalProvider: PersonaSignalProvider = PersonaSignalProvider.NONE,
     private val onDiagnostic: (String) -> Unit = {},
+    private val preBudgetPolicy: PersonaPreBudgetPolicy = PersonaPreBudgetPolicy(),
 ) : PersonaBehaviorHooks {
 
     override suspend fun pre(event: PersonaTurnEvent): BehaviorDecisionCoordinator.Outcome? =
@@ -86,7 +91,56 @@ class DefaultPersonaBehaviorHooks(
             return null
         }
         return try {
-            val signals = if (event.phase == DecisionPhase.PRE) signalProvider.signals(event) else emptyList()
+            var preMark: TimeSource.Monotonic.ValueTimeMark? = null
+            var effectivePreBudget = 0L
+            var semanticStatus = SemanticLayerStatus.OK
+            var signals: List<BehaviorSignal> = emptyList()
+            if (event.phase == DecisionPhase.PRE) {
+                val configured = preBudgetPolicy.maxPreBudgetMs.coerceAtLeast(0L)
+                val engineBudget = event.preBudgetMs
+                effectivePreBudget = if (engineBudget == null) configured
+                else PersonaPreBudget.effectiveBudget(configured, engineBudget)
+                if (effectivePreBudget < preBudgetPolicy.minStartThresholdMs) {
+                    onDiagnostic("persona_pre_skipped:budget_exhausted")
+                    return BehaviorDecisionCoordinator.Outcome.Skipped("pre_budget_exhausted")
+                }
+                preMark = TimeSource.Monotonic.markNow()
+                val budgetMark = preMark
+                val signalBudget = PersonaPreBudget.effectiveSignalBudget(preBudgetPolicy, effectivePreBudget)
+                if (signalProvider === PersonaSignalProvider.NONE) {
+                    signals = emptyList()
+                } else if (signalBudget < 1L) {
+                    onDiagnostic("persona_pre_signal_fallback:budget")
+                    signals = emptyList()
+                    semanticStatus = SemanticLayerStatus.FAILED
+                } else {
+                    try {
+                        val sig = withTimeoutOrNull(signalBudget) { signalProvider.signals(event) }
+                        if (sig == null) {
+                            onDiagnostic("persona_pre_signal_fallback:timeout")
+                            signals = emptyList()
+                            semanticStatus = SemanticLayerStatus.FAILED
+                        } else {
+                            signals = sig
+                        }
+                    } catch (e: CancellationException) {
+                        // 仅当整个 pre 被外部取消时向上传播；withTimeoutOrNull 自身超时已在上面转为 null。
+                        throw e
+                    } catch (e: Throwable) {
+                        onDiagnostic("persona_pre_signal_fallback:${e::class.simpleName ?: "error"}")
+                        signals = emptyList()
+                        semanticStatus = SemanticLayerStatus.FAILED
+                    }
+                }
+                // 信号阶段后再次检查总预算；耗尽则跳过 pre（不启动 Coordinator 任何表写入/重算）。
+                val remainingAfterSignals = effectivePreBudget - budgetMark.elapsedNow().inWholeMilliseconds
+                if (remainingAfterSignals <= 0L) {
+                    onDiagnostic("persona_pre_skipped:budget_exhausted")
+                    return BehaviorDecisionCoordinator.Outcome.Skipped("pre_budget_exhausted")
+                }
+            } else {
+                signals = emptyList()
+            }
             val outcome = coordinator.decide(
                 BehaviorDecisionCoordinator.Request(
                     characterId = event.characterId,
@@ -96,12 +150,19 @@ class DefaultPersonaBehaviorHooks(
                     persistedMessageId = event.persistedMessageId,
                     sessionId = event.sessionId.ifBlank { null },
                     rawSignals = signals,
-                    semanticLayerStatus = SemanticLayerStatus.OK,
+                    semanticLayerStatus = semanticStatus,
                     cause = (event.cause.ifBlank { if (event.isAuto) "chat_auto" else "chat_${event.surface}" }).take(80),
                     sessionOnly = event.surface == PersonaContextRequest.SURFACE_TEMPORARY_GROUP,
+                    remainingBudgetMs = {
+                        preMark?.let { effectivePreBudget - it.elapsedNow().inWholeMilliseconds } ?: Long.MAX_VALUE
+                    },
                 ),
             )
-            onDiagnostic("persona_${event.phase}_${describeOutcome(outcome)}")
+            if (outcome is BehaviorDecisionCoordinator.Outcome.Skipped && outcome.reason == "pre_budget_exhausted") {
+                onDiagnostic("persona_pre_skipped:budget_exhausted")
+            } else {
+                onDiagnostic("persona_${event.phase}_${describeOutcome(outcome)}")
+            }
             outcome
         } catch (e: CancellationException) {
             throw e

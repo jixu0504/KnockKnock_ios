@@ -223,6 +223,8 @@ data class ChatEngineConfig(
     val maxMergedUserChars: Int = ChatStageBudget.MAX_MERGED_USER_CHARS,
     val contentRetryMinRemainingMs: Long = ChatStageBudget.CONTENT_RETRY_MIN_REMAINING_MS,
     val degradedHistoryFloor: Int = ChatStageBudget.MIN_DEGRADED_HISTORY,
+    /** M2-F-05：单轮 pre 阶段最大预算（仍受整轮剩余预算约束）。 */
+    val personaPreBudgetMs: Long = com.rhodes.privatechat.shared.domain.persona.context.PersonaPreBudget.DEFAULT_MAX_MS,
 ) {
     /** 深度思考是否为本轮请求放宽预算（oracle :128-140；由宿主读取 settings 后注入）。 */
     var deepseekThinkingActive: Boolean = false
