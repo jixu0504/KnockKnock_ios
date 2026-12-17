@@ -1,6 +1,9 @@
 package com.rhodes.privatechat.shared.domain.persona.state
 
 import com.rhodes.privatechat.shared.db.RhodesDatabase
+import com.rhodes.privatechat.shared.db.SqliteErrorClassifier
+import com.rhodes.privatechat.shared.db.SqliteLockKind
+import com.rhodes.privatechat.shared.db.platformSqliteErrorClassifier
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.random.Random
 import kotlinx.serialization.builtins.ListSerializer
@@ -30,8 +33,16 @@ import kotlinx.serialization.json.Json
  * - 异常语义（沿用 M2-A 验收的 Final-Semantics）：只重试 [StateConflictException]（我们自己显式抛出的行数冲突）；
  *   [StateInvariantException] / CancellationException / Error 原样抛出；其余 Throwable 保留 cause 包装为
  *   `DatabaseError(cause)`（不严格等于数据库故障：可能是驱动异常，也可能是意外运行时异常）。
- * - **未验证**：真实驱动的隔离级别 / 锁升级 / SQLITE_BUSY/LOCKED / 多连接真实并发属于 M2-C 验证范围，
- *   本阶段仅按设计实现条件更新与重试机制，不宣称驱动级并发安全已验证。
+ * - **M2-C（SQLite 并发验证，见 docs/敲敲-M2-C-Design-01-SQLite并发与持久化验证方案.md）**：
+ *   - 事务机制【源码+实验】：SQLDelight `db.transaction{}` → sqliter `BEGIN;`（DEFERRED）/ `COMMIT;` / `ROLLBACK;`，
+ *     默认 WAL、busy_timeout=5000；读快照过期后的写升级立即抛 SQLITE_BUSY_SNAPSHOT(517)。
+ *   - 锁错误分类：[SqliteErrorClassifier]（Apple actual = `AppleSqliteErrorClassifier`，用 sqliter
+ *     `SQLiteExceptionErrorCode.errorType`，BUSY_SNAPSHOT 低位 5 → BUSY；不使用 message 匹配）。
+ *   - 恢复策略：BUSY → 退出事务（SQLDelight 回滚）→ **重新读取最新行 → 重新计算 → 重试（同一个 MAX_ATTEMPTS 预算）**
+ *     → 耗尽返回 `DatabaseBusy(cause)`；LOCKED 不重试 → `DatabaseLocked(cause)`；其余 → `DatabaseError(cause)`。
+ *   - 已用真实多连接（两个 NativeSqliteDriver 同文件）验证 Global / Session / 时间异常 / reset / dedupe /
+ *     bootstrap 并发不变量（macosArm64，Apple 驱动）；**Android / JVM / iOS Simulator 运行未验证**（本地无
+ *     target 或无可用 runtime）；COMMIT 阶段锁失败未构造（WAL 单写者下未观测到）。
  *
  * M2-B-Fix-01 修订（R1.4 设计裁决，见设计文档 §19）：
  * - Fix-02 读口径：readGlobal/readSession 快照缺失 → 默认内存态（revision=0、last_decay_at=now，不写库）；
@@ -46,6 +57,7 @@ import kotlinx.serialization.json.Json
  */
 class CharacterStateRepository(
     private val db: RhodesDatabase,
+    private val sqliteErrorClassifier: SqliteErrorClassifier = platformSqliteErrorClassifier(),
     private val eventIdGenerator: () -> String = { defaultEventId() },
 ) {
     private val q get() = db.characterStateQueries
@@ -136,12 +148,20 @@ class CharacterStateRepository(
         data class Initialized(val state: CharacterState, val event: CharacterStateEvent) : InitStateResult
         data class AlreadyInitialized(val state: CharacterState) : InitStateResult
         data class DatabaseError(val cause: Throwable) : InitStateResult
+        /** SQLite BUSY（含 BUSY_SNAPSHOT）：已做有限重试（最多 MAX_ATTEMPTS 次尝试），重试耗尽后返回；保留原始 cause。 */
+        data class DatabaseBusy(val cause: Throwable) : InitStateResult
+        /** SQLite LOCKED：不重试（单连接事务模型下属误用/不可恢复），保留原始 cause。 */
+        data class DatabaseLocked(val cause: Throwable) : InitStateResult
     }
 
     sealed interface InitSessionResult {
         data class Initialized(val state: CharacterSessionState, val event: CharacterStateEvent) : InitSessionResult
         data class AlreadyInitialized(val state: CharacterSessionState) : InitSessionResult
         data class DatabaseError(val cause: Throwable) : InitSessionResult
+        /** SQLite BUSY（含 BUSY_SNAPSHOT）：已做有限重试（最多 MAX_ATTEMPTS 次尝试），重试耗尽后返回；保留原始 cause。 */
+        data class DatabaseBusy(val cause: Throwable) : InitSessionResult
+        /** SQLite LOCKED：不重试（单连接事务模型下属误用/不可恢复），保留原始 cause。 */
+        data class DatabaseLocked(val cause: Throwable) : InitSessionResult
     }
 
     data class GlobalStateView(
@@ -185,6 +205,10 @@ class CharacterStateRepository(
         ) : ApplyStateResult
         data object Conflict : ApplyStateResult
         data class DatabaseError(val cause: Throwable) : ApplyStateResult
+        /** SQLite BUSY（含 BUSY_SNAPSHOT）：已做有限重试（最多 MAX_ATTEMPTS 次尝试），重试耗尽后返回；保留原始 cause。 */
+        data class DatabaseBusy(val cause: Throwable) : ApplyStateResult
+        /** SQLite LOCKED：不重试（单连接事务模型下属误用/不可恢复），保留原始 cause。 */
+        data class DatabaseLocked(val cause: Throwable) : ApplyStateResult
     }
 
     sealed interface SessionApplyStateResult {
@@ -209,6 +233,10 @@ class CharacterStateRepository(
         ) : SessionApplyStateResult
         data object Conflict : SessionApplyStateResult
         data class DatabaseError(val cause: Throwable) : SessionApplyStateResult
+        /** SQLite BUSY（含 BUSY_SNAPSHOT）：已做有限重试（最多 MAX_ATTEMPTS 次尝试），重试耗尽后返回；保留原始 cause。 */
+        data class DatabaseBusy(val cause: Throwable) : SessionApplyStateResult
+        /** SQLite LOCKED：不重试（单连接事务模型下属误用/不可恢复），保留原始 cause。 */
+        data class DatabaseLocked(val cause: Throwable) : SessionApplyStateResult
     }
 
     sealed interface ConfirmAnomalyExitResult {
@@ -223,6 +251,10 @@ class CharacterStateRepository(
         data object NotFound : ConfirmAnomalyExitResult
         data object Conflict : ConfirmAnomalyExitResult
         data class DatabaseError(val cause: Throwable) : ConfirmAnomalyExitResult
+        /** SQLite BUSY（含 BUSY_SNAPSHOT）：已做有限重试（最多 MAX_ATTEMPTS 次尝试），重试耗尽后返回；保留原始 cause。 */
+        data class DatabaseBusy(val cause: Throwable) : ConfirmAnomalyExitResult
+        /** SQLite LOCKED：不重试（单连接事务模型下属误用/不可恢复），保留原始 cause。 */
+        data class DatabaseLocked(val cause: Throwable) : ConfirmAnomalyExitResult
     }
 
     // ---------- 读取（绝不写库） ----------
@@ -310,8 +342,11 @@ class CharacterStateRepository(
     // ---------- 初始化（状态 + init 事件同一事务原子） ----------
 
     fun initialize(characterId: String, nowMs: Long): InitStateResult {
-        var outcome: InitStateResult? = null
-        try {
+        var attempt = 0
+        while (attempt < MAX_ATTEMPTS) {
+            attempt++
+            var outcome: InitStateResult? = null
+            try {
             db.transaction {
                 val inserted = q.insertCharacterStateIfAbsent(
                     characterId, 1L, "[]",
@@ -338,24 +373,33 @@ class CharacterStateRepository(
                     ?: throw StateInvariantException("init event missing after insert")
                 outcome = InitStateResult.Initialized(state, event)
             }
-        } catch (e: StateConflictException) {
-            // initialize 不使用冲突重试路径（条件 INSERT 冲突意味着已初始化，走 AlreadyInitialized）
-            return InitStateResult.DatabaseError(e)
-        } catch (e: StateInvariantException) {
-            throw e
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Error) {
-            throw e
-        } catch (e: Throwable) {
-            return InitStateResult.DatabaseError(e)
+            } catch (e: StateConflictException) {
+                // initialize 不使用冲突重试路径（条件 INSERT 冲突意味着已初始化，走 AlreadyInitialized）
+                return InitStateResult.DatabaseError(e)
+            } catch (e: StateInvariantException) {
+                throw e
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Error) {
+                throw e
+            } catch (e: Throwable) {
+                when (sqliteErrorClassifier.classify(e)) {
+                    SqliteLockKind.BUSY -> if (attempt < MAX_ATTEMPTS) continue else return InitStateResult.DatabaseBusy(e)
+                    SqliteLockKind.LOCKED -> return InitStateResult.DatabaseLocked(e)
+                    SqliteLockKind.NONE -> return InitStateResult.DatabaseError(e)
+                }
+            }
+            return outcome ?: throw StateInvariantException("initialize finished without outcome")
         }
-        return outcome ?: throw StateInvariantException("initialize finished without outcome")
+        throw StateInvariantException("initialize retry loop exited unexpectedly")
     }
 
     fun initializeSession(characterId: String, sessionId: String, nowMs: Long): InitSessionResult {
-        var outcome: InitSessionResult? = null
-        try {
+        var attempt = 0
+        while (attempt < MAX_ATTEMPTS) {
+            attempt++
+            var outcome: InitSessionResult? = null
+            try {
             db.transaction {
                 val inserted = sq.insertCharacterSessionStateIfAbsent(
                     characterId, sessionId, CharacterStateDefaults.TENSION_DEFAULT, "[]",
@@ -381,16 +425,22 @@ class CharacterStateRepository(
                     ?: throw StateInvariantException("session init event missing after insert")
                 outcome = InitSessionResult.Initialized(state, event)
             }
-        } catch (e: StateInvariantException) {
-            throw e
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Error) {
-            throw e
-        } catch (e: Throwable) {
-            return InitSessionResult.DatabaseError(e)
+            } catch (e: StateInvariantException) {
+                throw e
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Error) {
+                throw e
+            } catch (e: Throwable) {
+                when (sqliteErrorClassifier.classify(e)) {
+                    SqliteLockKind.BUSY -> if (attempt < MAX_ATTEMPTS) continue else return InitSessionResult.DatabaseBusy(e)
+                    SqliteLockKind.LOCKED -> return InitSessionResult.DatabaseLocked(e)
+                    SqliteLockKind.NONE -> return InitSessionResult.DatabaseError(e)
+                }
+            }
+            return outcome ?: throw StateInvariantException("initializeSession finished without outcome")
         }
-        return outcome ?: throw StateInvariantException("initializeSession finished without outcome")
+        throw StateInvariantException("initializeSession retry loop exited unexpectedly")
     }
 
     // ---------- 全局状态写入 ----------
@@ -590,7 +640,11 @@ class CharacterStateRepository(
             } catch (e: Error) {
                 throw e
             } catch (e: Throwable) {
-                return ApplyStateResult.DatabaseError(e)
+                when (sqliteErrorClassifier.classify(e)) {
+                    SqliteLockKind.BUSY -> if (attempt < MAX_ATTEMPTS) continue else return ApplyStateResult.DatabaseBusy(e)
+                    SqliteLockKind.LOCKED -> return ApplyStateResult.DatabaseLocked(e)
+                    SqliteLockKind.NONE -> return ApplyStateResult.DatabaseError(e)
+                }
             }
             return outcome ?: throw StateInvariantException("applyGlobal finished without outcome")
         }
@@ -774,7 +828,11 @@ class CharacterStateRepository(
             } catch (e: Error) {
                 throw e
             } catch (e: Throwable) {
-                return SessionApplyStateResult.DatabaseError(e)
+                when (sqliteErrorClassifier.classify(e)) {
+                    SqliteLockKind.BUSY -> if (attempt < MAX_ATTEMPTS) continue else return SessionApplyStateResult.DatabaseBusy(e)
+                    SqliteLockKind.LOCKED -> return SessionApplyStateResult.DatabaseLocked(e)
+                    SqliteLockKind.NONE -> return SessionApplyStateResult.DatabaseError(e)
+                }
             }
             return outcome ?: throw StateInvariantException("applySession finished without outcome")
         }
@@ -857,7 +915,11 @@ class CharacterStateRepository(
             } catch (e: Error) {
                 throw e
             } catch (e: Throwable) {
-                return ConfirmAnomalyExitResult.DatabaseError(e)
+                when (sqliteErrorClassifier.classify(e)) {
+                    SqliteLockKind.BUSY -> if (attempt < MAX_ATTEMPTS) continue else return ConfirmAnomalyExitResult.DatabaseBusy(e)
+                    SqliteLockKind.LOCKED -> return ConfirmAnomalyExitResult.DatabaseLocked(e)
+                    SqliteLockKind.NONE -> return ConfirmAnomalyExitResult.DatabaseError(e)
+                }
             }
             return outcome ?: throw StateInvariantException("confirmTimeAnomalyExit finished without outcome")
         }
