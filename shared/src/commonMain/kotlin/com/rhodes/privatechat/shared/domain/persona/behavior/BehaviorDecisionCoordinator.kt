@@ -80,6 +80,8 @@ class BehaviorDecisionCoordinator(
          * 需要完整 global+session 的普通私聊/群聊保持默认 false（零行为变化）。
          */
         val sessionOnly: Boolean = false,
+        /** 额外审计 notes（会写入 decision.validation.notes；如 retry_of/retry_attempt）；默认空，不影响既有行为。 */
+        val auditNotes: List<String> = emptyList(),
     )
 
     /** 单个 scope 的失败信息（用于 PartiallyCompleted 汇总）。 */
@@ -232,7 +234,11 @@ class BehaviorDecisionCoordinator(
                 nowMs = request.nowMs,
             )
             val rawSummary = updaterOutcome.summary()
-            val summary = if (request.sessionOnly) rawSummary.copy(notes = (rawSummary.notes + "session_only").distinct()) else rawSummary
+            val extraNotes = buildList {
+                if (request.sessionOnly) add("session_only")
+                addAll(request.auditNotes)
+            }
+            val summary = if (extraNotes.isNotEmpty()) rawSummary.copy(notes = (rawSummary.notes + extraNotes).distinct()) else rawSummary
             val partialOverall = updaterOutcome.rejected.isNotEmpty() || updaterOutcome.conflicts.isNotEmpty()
 
             // ---- 7) 每轮重新查询既有决策（已成功/已终态 scope 不重复应用；并发窗口内出现的决策在此被发现）----
@@ -508,6 +514,61 @@ class BehaviorDecisionCoordinator(
             return Outcome.PartiallyCompleted(overall, allDecisions, allEvents, summary, failuresSummary)
         }
         throw BehaviorInvariantException("decision recompute loop exited unexpectedly")
+    }
+
+    /**
+     * M2-F-04 · rejected 决策独立重试身份：
+     * - 只允许重试已 rejected 且 applied_event_ids 为空的终态决策（任何其它状态返回 InvalidRequest）；
+     * - retryTurnId 必须是新的 turn 身份（不得复用原 turnId）；每次重试写入新 turnId 的决策行；
+     * - 原 rejected 行永不修改/不 reopen；新决策在 validation.notes 记录 retry_of / retry_attempt / retry_token；
+     * - 重新读取最新状态与 Definition、重新执行 BehaviorEngine/StateUpdater，不使用旧 Proposal/旧 revision；
+     * - 若原决策是 session_only（临时群）则重试仍 sessionOnly；否则走普通 Coordinator 路径。
+     */
+    fun retryRejected(
+        originalDecisionId: String,
+        retryTurnId: String,
+        nowMs: Long,
+        persistedMessageId: String,
+        rawSignals: List<BehaviorSignal> = emptyList(),
+        semanticLayerStatus: String = SemanticLayerStatus.OK,
+        cause: String = "",
+    ): Outcome {
+        if (originalDecisionId.isBlank()) return Outcome.InvalidRequest("INVALID_ORIGINAL_DECISION", "originalDecisionId is blank")
+        if (retryTurnId.isBlank()) return Outcome.InvalidRequest("INVALID_RETRY_TURN", "retryTurnId is blank")
+        val original = decisionRepository.getByDecisionId(originalDecisionId)
+            ?: return Outcome.InvalidRequest("ORIGINAL_DECISION_NOT_FOUND", "decision not found")
+        if (original.status != DecisionStatus.REJECTED) {
+            return Outcome.InvalidRequest("ORIGINAL_DECISION_NOT_REJECTED", "status=${original.status}")
+        }
+        if (retryTurnId == original.turnId) {
+            return Outcome.InvalidRequest("RETRY_REUSES_ORIGINAL_TURN", "retryTurnId must differ from original turnId")
+        }
+        val priorAttempts = decisionRepository.listByCharacter(original.characterId).count { d ->
+            d.scope == original.scope && d.phase == original.phase &&
+                d.validation.notes.any { it == "retry_of:${original.decisionId}" }
+        }
+        val attempt = priorAttempts + 1
+        val retryToken = "retry:${original.decisionId}:$retryTurnId"
+        val sessionOnly = original.validation.notes.contains("session_only")
+        return decide(
+            Request(
+                characterId = original.characterId,
+                turnId = retryTurnId,
+                phase = original.phase,
+                nowMs = nowMs,
+                persistedMessageId = persistedMessageId,
+                sessionId = original.sessionId.ifBlank { null },
+                rawSignals = rawSignals,
+                semanticLayerStatus = semanticLayerStatus,
+                cause = cause.ifBlank { "retry_rejected:${original.decisionId}" }.take(80),
+                sessionOnly = sessionOnly,
+                auditNotes = listOf(
+                    "retry_of:${original.decisionId}",
+                    "retry_attempt:$attempt",
+                    "retry_token:$retryToken",
+                ),
+            ),
+        )
     }
 
     /** 程序中断遗留 proposed 恢复（直通 BehaviorDecisionRepository；终态 rejected / abandoned_stale_proposed）。 */

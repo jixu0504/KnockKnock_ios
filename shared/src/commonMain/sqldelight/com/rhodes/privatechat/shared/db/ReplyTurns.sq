@@ -106,7 +106,7 @@ WHERE sessionId = ? AND sourceMessageId = ? AND status IN ('pending', 'failed', 
 selectRetryableReplyTurns:
 SELECT id FROM reply_turns
 WHERE triggerKind = 'manual'
-  AND status IN ('pending', 'failed', 'running')
+  AND status IN ('pending', 'running')
   AND createdAt >= :since
   AND nextAttemptAt <= :now
   AND (status != 'running' OR leaseUntil <= :now)
@@ -133,5 +133,17 @@ SELECT * FROM reply_turns
 WHERE status IN ('pending', 'running')
   AND createdAt >= :since
   AND leaseUntil <= :now
+ORDER BY createdAt ASC
+LIMIT :limit;
+
+
+-- M2-F-04 · regenerate / continue 独立 mutation turn 恢复扫描（只读查询，不改表结构）。
+selectRecoverableMutationTurns:
+SELECT id FROM reply_turns
+WHERE triggerKind IN ('private_regenerate', 'private_continue')
+  AND status IN ('pending', 'running')
+  AND createdAt >= :since
+  AND nextAttemptAt <= :now
+  AND (status != 'running' OR leaseUntil <= :now)
 ORDER BY createdAt ASC
 LIMIT :limit;

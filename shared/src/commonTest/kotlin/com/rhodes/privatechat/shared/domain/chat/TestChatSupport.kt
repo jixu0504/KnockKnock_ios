@@ -216,6 +216,28 @@ class InMemoryChatStore : ChatStore {
         true
     }
 
+    override suspend fun reserveTurnResponseId(id: String, token: String, responseMessageId: Long, now: Long): Boolean = mutex.withLock {
+        val index = turns.indexOfFirst { it.id == id }
+        if (index < 0) return@withLock false
+        val t = turns[index]
+        if (t.status != ReplyTurnStatus.RUNNING || t.leaseToken != token) return@withLock false
+        if (t.responseMessageId != null) return@withLock t.responseMessageId == responseMessageId
+        turns[index] = t.copy(responseMessageId = responseMessageId, updatedAt = now)
+        true
+    }
+
+    override suspend fun recoverableMutationTurnIds(since: Long, now: Long, limit: Long): List<String> = mutex.withLock {
+        turns.asSequence()
+            .filter { it.triggerKind == MutationTurnIdentity.TRIGGER_REGENERATE || it.triggerKind == MutationTurnIdentity.TRIGGER_CONTINUE }
+            .filter { it.status == ReplyTurnStatus.PENDING || it.status == ReplyTurnStatus.RUNNING }
+            .filter { it.createdAt >= since && it.nextAttemptAt <= now }
+            .filter { it.status != ReplyTurnStatus.RUNNING || it.leaseUntil <= now }
+            .sortedBy { it.createdAt }
+            .take(limit.toInt().coerceAtLeast(0))
+            .map { it.id }
+            .toList()
+    }
+
     override suspend fun isTurnOwned(id: String, token: String): Boolean = mutex.withLock {
         readBarrier()
         turns.any { it.id == id && it.status == ReplyTurnStatus.RUNNING && it.leaseToken == token }

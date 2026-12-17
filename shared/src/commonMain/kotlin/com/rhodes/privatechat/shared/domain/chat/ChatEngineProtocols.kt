@@ -307,6 +307,12 @@ interface ChatStore {
     suspend fun cancelTurnBySource(sessionId: String, messageId: Long, error: String)
     suspend fun retryableTurnIds(since: Long, now: Long, limit: Long): List<String>
     suspend fun cleanupOrphanedSucceededTurns(): Long
+
+    /** M2-F-04：预占 mutation turn 的 responseMessageId（仅 running+token+尚未预占时成功）。 */
+    suspend fun reserveTurnResponseId(id: String, token: String, responseMessageId: Long, now: Long): Boolean = false
+
+    /** M2-F-04：待恢复的 mutation turn id（regenerate/continue 独立恢复，不混入 manual 查询）。 */
+    suspend fun recoverableMutationTurnIds(since: Long, now: Long, limit: Long): List<String> = emptyList()
 }
 
 /** display events 读取视图（oracle MessageRepository.kt:19-23）。 */

@@ -17,6 +17,7 @@ import com.rhodes.privatechat.shared.model.ChatSession
 import com.rhodes.privatechat.shared.model.OfflineModeResponse
 import com.rhodes.privatechat.shared.model.PrivateTurnState
 import com.rhodes.privatechat.shared.model.ReplyTurn
+import com.rhodes.privatechat.shared.model.ReplyTurnStatus
 import com.rhodes.privatechat.shared.model.Segment
 import com.rhodes.privatechat.shared.settings.SettingsRepository
 import kotlinx.coroutines.CancellationException
@@ -33,6 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -1154,112 +1156,354 @@ class ChatEngine(
     }
 
     /** oracle regenerateAiMessage :2363-2421 —— replaceReplyIfUnchanged 乐观锁；失败保留原回复。 */
-    fun regenerateAiMessage(sessionId: String, msgId: Long): Job? {
+    fun regenerateAiMessage(sessionId: String, msgId: Long, operationId: String? = null): Job? {
+        val opId = operationId ?: MutationTurnIdentity.newOperationId()
+        if (!MutationTurnIdentity.isValidOperationId(opId)) return null
         val requestId = newRequestId()
         val generation = generationOf(sessionId)
-        return scope.launch {
-            val session = store.getSession(sessionId) ?: return@launch
-            val originalReply = store.getMessageById(msgId) ?: return@launch
-            val previousReply = originalReply.content
-            // PLF 反馈：用户主动重说 = 对上一版的否定（记 reject；新文案出来前 nextReply 为空）。
-            plfFeedback.onReplyRejected(session.operatorId, PlfSurface.PRIVATE, previousReply, "")
-            val mode = originalReply.mode.ifBlank { settings.getString("last_mode_${session.operatorId}", "online") }
-            withState { chatAiJobs.remove(sessionId)?.cancel() }
-            var mutexLocked = false
-            try {
-                beginLoading(sessionId, requestId)
-                val aiMutex = aiMutexFor(sessionId)
-                aiMutex.lock()
-                mutexLocked = true
-                // oracle :2457-2460（regenerate 版：重说任务最高优先级，注入 TRANSITION_NOTICE）。
-                settings.putPendingPrivateModeTransition(
-                    sessionId,
-                    "【重说任务 · 最高优先级】\n用户要求你重新回答上一轮消息。禁止复刻、续写或默认承认上一版回复中的动作、状态、承诺、情绪或剧情结果；必须改变至少两项（回应重点、情绪走向、角色动作、台词信息或场景细节）；不要提到“重说”“上一版”。",
+        return scope.launch { runRegenerateMutation(sessionId, msgId, opId, requestId, generation) }
+    }
+
+    /**
+     * M2-F-04 继续：独立 mutation turn（triggerKind=private_continue；独立 lease/claim/complete/恢复/post）。
+     * 不创建普通用户消息、不执行普通 pre；回复成功落库后 post 仅作用于 mutation turnId（幂等由 Coordinator 保证）。
+     */
+    fun continueAiMessage(sessionId: String, msgId: Long, operationId: String? = null): Job? {
+        val opId = operationId ?: MutationTurnIdentity.newOperationId()
+        if (!MutationTurnIdentity.isValidOperationId(opId)) return null
+        val requestId = newRequestId()
+        val generation = generationOf(sessionId)
+        return scope.launch { runContinueMutation(sessionId, msgId, opId, requestId, generation) }
+    }
+
+    private fun mutationTurn(
+        turnId: String,
+        sessionId: String,
+        triggerKind: String,
+        metadata: String,
+        mode: String,
+        now: Long,
+    ): ReplyTurn = ReplyTurn(
+        id = turnId, sessionId = sessionId, surface = "private", triggerKind = triggerKind,
+        sourceMessageId = null, autoPlanToken = metadata, mode = mode, status = ReplyTurnStatus.PENDING,
+        attemptCount = 0, nextAttemptAt = 0L, leaseToken = "", leaseUntil = 0L, responseMessageId = null,
+        lastError = "", createdAt = now, updatedAt = now, completedAt = 0L,
+    )
+
+    private suspend fun runRegenerateMutation(sessionId: String, msgId: Long, operationId: String, requestId: Long, generation: Long) {
+        val session = store.getSession(sessionId) ?: return
+        val originalReply = store.getMessageById(msgId) ?: return
+        val mode = originalReply.mode.ifBlank { settings.getString("last_mode_${session.operatorId}", "online") }
+        val turnId = MutationTurnIdentity.turnId(sessionId, MutationTurnIdentity.TYPE_REGENERATE, msgId, operationId)
+        val metadata = MutationTurnIdentity.encodeMetadata(
+            MutationTurnIdentity.Meta(
+                operationType = MutationTurnIdentity.TYPE_REGENERATE,
+                sourceReplyId = msgId,
+                parentTurnId = "",
+                sourceReplyHash = MutationTurnIdentity.contentHash(originalReply.content),
+            ),
+        )
+        val existing = store.getTurn(turnId)
+        if (existing?.status == ReplyTurnStatus.SUCCEEDED) {
+            // 幂等重放：不调用模型、不再次替换回复；post 由 Coordinator 幂等（AlreadyDecided）。
+            invokePersonaHook(
+                phase = DecisionPhase.POST, session = session, turnId = turnId,
+                persistedMessageId = msgId.toString(), userText = originalReply.content.take(600), assistantText = "",
+                mode = mode, cause = "private_regenerate_post",
+            )
+            return
+        }
+        if (existing != null && !MutationTurnIdentity.isMutationTrigger(existing.triggerKind)) return
+        val now = clock.nowMillis()
+        val turn = existing ?: store.createTurnIfAbsent(mutationTurn(turnId, sessionId, MutationTurnIdentity.TRIGGER_REGENERATE, metadata, mode, now)) ?: return
+        val leaseToken = newLeaseToken()
+        if (turns.claim(turnId, leaseToken, now, now + config.effectiveTurnBudgetMs) !is TurnStateMachine.ClaimResult.Claimed) return
+        // 仅在本 mutation 成功拿到租约后取消同会话旧发送任务（同一 operation 的并发调用不会互相取消）。
+        withState { chatAiJobs.remove(sessionId)?.cancel() }
+        plfFeedback.onReplyRejected(session.operatorId, PlfSurface.PRIVATE, originalReply.content, "")
+        executeRegenerateMutation(session, originalReply, turnId, leaseToken, mode, generation, requestId, originalReply.content)
+    }
+
+    private suspend fun runContinueMutation(sessionId: String, msgId: Long, operationId: String, requestId: Long, generation: Long) {
+        val session = store.getSession(sessionId) ?: return
+        val target = store.getMessageById(msgId) ?: return
+        val mode = target.mode.ifBlank { settings.getString("last_mode_${session.operatorId}", "online") }
+        val turnId = MutationTurnIdentity.turnId(sessionId, MutationTurnIdentity.TYPE_CONTINUE, msgId, operationId)
+        val metadata = MutationTurnIdentity.encodeMetadata(
+            MutationTurnIdentity.Meta(
+                operationType = MutationTurnIdentity.TYPE_CONTINUE,
+                sourceReplyId = msgId,
+                parentTurnId = "",
+                sourceReplyHash = MutationTurnIdentity.contentHash(target.content),
+            ),
+        )
+        val existing = store.getTurn(turnId)
+        if (existing?.status == ReplyTurnStatus.SUCCEEDED) {
+            val rid = existing.responseMessageId
+            if (rid != null && store.getMessageById(rid) != null) {
+                invokePersonaHook(
+                    phase = DecisionPhase.POST, session = session, turnId = turnId,
+                    persistedMessageId = rid.toString(), userText = target.content.take(600), assistantText = "",
+                    mode = mode, cause = "private_continue_post",
                 )
-                val apiMessages = assembler.build(
-                    PromptBuildRequest(
-                        session = session,
-                        userContent = previousReply,
-                        excludeMessageIds = setOf(msgId),
-                        historyBeforeMessageId = msgId,
-                        mode = mode,
-                    ),
-                )
-                val parsed = generateCompleteReply(apiMessages, mode, config.effectiveTurnBudgetMs)
-                val serializedJson = runCatching { engineJson.encodeToString(OfflineModeResponse.serializer(), parsed) }
-                    .getOrElse { parsed.toString() }
-                val rawJson = codec.cleanJson(serializedJson)
-                if (rawJson.isNotBlank() && VisibleReplyContract.isCompletePrivateReply(parsed, mode)) {
-                    // oracle :2395 —— 原回复被改/被撤回则不覆盖。
-                    check(store.replaceReplyIfUnchanged(originalReply, rawJson)) { "原回复已被修改或撤回，本次重说结果未覆盖记录" }
-                    store.deleteMessageDisplayEvents(originalReply.id)
-                    settings.putPrivateTurnState(sessionId, buildNextTurnState(settings.getPrivateTurnState(sessionId), parsed, clock.nowMillis()))
-                    events.emit(EngineEvent.TurnStateUpdated(sessionId))
-                    events.emit(EngineEvent.UnreadHint(sessionId, 1))
-                } else {
-                    savePrivateFailure(sessionId, runCatching { allocator.allocate() }.getOrDefault(0L), mode)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // oracle :2413-2417 —— 失败保留原回复 + 系统失败消息。
-                savePrivateFailure(sessionId, runCatching { allocator.allocate() }.getOrDefault(0L), mode, e)
-            } finally {
-                settings.clearPendingPrivateModeTransition(sessionId)
-                finishLoading(sessionId, requestId)
-                if (mutexLocked) aiMutexFor(sessionId).unlock()
             }
+            return
+        }
+        if (existing != null && !MutationTurnIdentity.isMutationTrigger(existing.triggerKind)) return
+        val now = clock.nowMillis()
+        val turn = existing ?: store.createTurnIfAbsent(mutationTurn(turnId, sessionId, MutationTurnIdentity.TRIGGER_CONTINUE, metadata, mode, now)) ?: return
+        val leaseToken = newLeaseToken()
+        if (turns.claim(turnId, leaseToken, now, now + config.effectiveTurnBudgetMs) !is TurnStateMachine.ClaimResult.Claimed) return
+        withState { chatAiJobs.remove(sessionId)?.cancel() }
+        executeContinueMutation(session, turn, turnId, leaseToken, mode, generation, requestId, target.content)
+    }
+
+    private suspend fun executeRegenerateMutation(
+        session: ChatSession,
+        originalReply: ChatMessage,
+        turnId: String,
+        leaseToken: String,
+        mode: String,
+        generation: Long,
+        requestId: Long,
+        previousReply: String,
+    ): Boolean {
+        val sessionId = session.id
+        var mutexLocked = false
+        try {
+            beginLoading(sessionId, requestId)
+            val aiMutex = aiMutexFor(sessionId)
+            aiMutex.lock()
+            mutexLocked = true
+            if (generationOf(sessionId) != generation) {
+                withContext(kotlinx.coroutines.NonCancellable) { turns.release(turnId, leaseToken, clock.nowMillis(), clock.nowMillis(), "superseded") }
+                return false
+            }
+            settings.putPendingPrivateModeTransition(
+                sessionId,
+                "【重说任务 · 最高优先级】\n用户要求你重新回答上一轮消息。禁止复刻、续写或默认承认上一版回复中的动作、状态、承诺、情绪或剧情结果；必须改变至少两项（回应重点、情绪走向、角色动作、台词信息或场景细节）；不要提到“重说”“上一版”。",
+            )
+            val apiMessages = assembler.build(
+                PromptBuildRequest(
+                    session = session,
+                    userContent = previousReply,
+                    excludeMessageIds = setOf(originalReply.id),
+                    historyBeforeMessageId = originalReply.id,
+                    mode = mode,
+                    turnId = turnId,
+                ),
+            )
+            val parsed = generateCompleteReply(apiMessages, mode, config.effectiveTurnBudgetMs)
+            val serializedJson = runCatching { engineJson.encodeToString(OfflineModeResponse.serializer(), parsed) }
+                .getOrElse { parsed.toString() }
+            val rawJson = codec.cleanJson(serializedJson)
+            if (rawJson.isNotBlank() && VisibleReplyContract.isCompletePrivateReply(parsed, mode)) {
+                if (generationOf(sessionId) != generation) {
+                    withContext(kotlinx.coroutines.NonCancellable) { turns.release(turnId, leaseToken, clock.nowMillis(), clock.nowMillis(), "superseded") }
+                    return false
+                }
+                // oracle :2395 —— 原回复被改/被撤回则不覆盖（并发 regenerate 不会覆盖新结果）。
+                check(store.replaceReplyIfUnchanged(originalReply, rawJson)) { "原回复已被修改或撤回，本次重说结果未覆盖记录" }
+                store.deleteMessageDisplayEvents(originalReply.id)
+                settings.putPrivateTurnState(sessionId, buildNextTurnState(settings.getPrivateTurnState(sessionId), parsed, clock.nowMillis()))
+                events.emit(EngineEvent.TurnStateUpdated(sessionId))
+                events.emit(EngineEvent.UnreadHint(sessionId, 1))
+                val completed = turns.complete(turnId, leaseToken, clock.nowMillis())
+                if (completed) {
+                    invokePersonaHook(
+                        phase = DecisionPhase.POST, session = session, turnId = turnId,
+                        persistedMessageId = originalReply.id.toString(), userText = previousReply.take(600),
+                        assistantText = parsed.dialogue.take(600), mode = mode, cause = "private_regenerate_post",
+                    )
+                }
+                return completed
+            } else {
+                savePrivateFailure(sessionId, runCatching { allocator.allocate() }.getOrDefault(0L), mode)
+                runCatching { turns.fail(turnId, leaseToken, clock.nowMillis(), "no_visible_reply") }
+                return false
+            }
+        } catch (e: CancellationException) {
+            withContext(kotlinx.coroutines.NonCancellable) {
+                runCatching { turns.release(turnId, leaseToken, clock.nowMillis(), clock.nowMillis(), "cancelled") }
+            }
+            throw e
+        } catch (e: Exception) {
+            savePrivateFailure(sessionId, runCatching { allocator.allocate() }.getOrDefault(0L), mode, e)
+            runCatching { turns.fail(turnId, leaseToken, clock.nowMillis(), e::class.simpleName ?: "error") }
+            return false
+        } finally {
+            settings.clearPendingPrivateModeTransition(sessionId)
+            finishLoading(sessionId, requestId)
+            if (mutexLocked) aiMutexFor(sessionId).unlock()
         }
     }
 
-    /** oracle continueAiMessage :2443-2482 —— 追加新 ai_json 消息（新 msgId）；失败 → 系统消息。 */
-    fun continueAiMessage(sessionId: String, msgId: Long): Job? {
-        val requestId = newRequestId()
-        return scope.launch {
-            val session = store.getSession(sessionId) ?: return@launch
-            val target = store.getMessageById(msgId) ?: return@launch
-            val mode = target.mode.ifBlank { settings.getString("last_mode_${session.operatorId}", "online") }
-            withState { chatAiJobs.remove(sessionId)?.cancel() }
-            val aiMsgId = runCatching { allocator.allocate() }.getOrDefault(0L)
-            var mutexLocked = false
-            try {
-                beginLoading(sessionId, requestId)
-                val aiMutex = aiMutexFor(sessionId)
-                aiMutex.lock()
-                mutexLocked = true
-                // oracle :2457 —— 继续指令注入。
-                settings.putPendingPrivateModeTransition(
-                    sessionId,
-                    "【继续指令】只承接紧邻上一条角色回复尚未说完的内容、动作、情绪或问题；不要复述、总结、重新开场或换新话题。若上一条已自然结束，只补充一句与它直接相关的内容。",
-                )
-                val apiMessages = assembler.build(
-                    PromptBuildRequest(session = session, userContent = "请自然地继续你上一条未说完的内容，不要重复已经说过的话。", mode = mode),
-                )
-                val parsed = generateCompleteReply(apiMessages, mode, config.effectiveTurnBudgetMs)
-                val sanitizedParsed = VisibleReplyContract.sanitizePrivateResponse(parsed)
-                val serializedJson = runCatching { engineJson.encodeToString(OfflineModeResponse.serializer(), sanitizedParsed) }.getOrNull()
-                if (serializedJson != null && VisibleReplyContract.isCompletePrivateReply(sanitizedParsed, mode)) {
-                    store.sendMessage(
-                        session.id,
-                        ChatMessage(id = aiMsgId, sessionId = session.id, senderName = session.operatorName, content = codec.cleanJson(serializedJson), type = "ai_json", mode = mode, emotion = sanitizedParsed.emotion, activity = sanitizedParsed.state, location = sanitizedParsed.location, isMe = false),
-                    )
-                    settings.putPrivateTurnState(sessionId, buildNextTurnState(settings.getPrivateTurnState(sessionId), sanitizedParsed, clock.nowMillis()))
-                    events.emit(EngineEvent.TurnStateUpdated(sessionId))
-                    events.emit(EngineEvent.UnhideSession(sessionId))
-                    events.emit(EngineEvent.UnreadHint(sessionId, 1))
-                } else {
-                    savePrivateFailure(sessionId, aiMsgId, mode)
+    private suspend fun executeContinueMutation(
+        session: ChatSession,
+        turn: ReplyTurn,
+        turnId: String,
+        leaseToken: String,
+        mode: String,
+        generation: Long,
+        requestId: Long,
+        targetContent: String,
+    ): Boolean {
+        val sessionId = session.id
+        val reservedId = turn.responseMessageId
+        val candidateId = reservedId ?: runCatching { allocator.allocate() }.getOrDefault(0L)
+        var mutexLocked = false
+        try {
+            beginLoading(sessionId, requestId)
+            val aiMutex = aiMutexFor(sessionId)
+            aiMutex.lock()
+            mutexLocked = true
+            if (generationOf(sessionId) != generation) {
+                withContext(kotlinx.coroutines.NonCancellable) { turns.release(turnId, leaseToken, clock.nowMillis(), clock.nowMillis(), "superseded") }
+                return false
+            }
+            settings.putPendingPrivateModeTransition(
+                sessionId,
+                "【继续指令】只承接紧邻上一条角色回复尚未说完的内容、动作、情绪或问题；不要复述、总结、重新开场或换新话题。若上一条已自然结束，只补充一句与它直接相关的内容。",
+            )
+            val apiMessages = assembler.build(
+                PromptBuildRequest(
+                    session = session,
+                    userContent = "请自然地继续你上一条未说完的内容，不要重复已经说过的话。",
+                    mode = mode,
+                    turnId = turnId,
+                ),
+            )
+            val parsed = generateCompleteReply(apiMessages, mode, config.effectiveTurnBudgetMs)
+            val sanitizedParsed = VisibleReplyContract.sanitizePrivateResponse(parsed)
+            val serializedJson = runCatching { engineJson.encodeToString(OfflineModeResponse.serializer(), sanitizedParsed) }.getOrNull()
+            if (serializedJson != null && VisibleReplyContract.isCompletePrivateReply(sanitizedParsed, mode) && candidateId > 0L) {
+                if (generationOf(sessionId) != generation) {
+                    withContext(kotlinx.coroutines.NonCancellable) { turns.release(turnId, leaseToken, clock.nowMillis(), clock.nowMillis(), "superseded") }
+                    return false
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                savePrivateFailure(sessionId, aiMsgId, mode, e)
-            } finally {
-                settings.clearPendingPrivateModeTransition(sessionId)
-                finishLoading(sessionId, requestId)
-                if (mutexLocked) aiMutexFor(sessionId).unlock()
+                val reserved = reservedId != null || store.reserveTurnResponseId(turnId, leaseToken, candidateId, clock.nowMillis())
+                if (!reserved) {
+                    runCatching { turns.fail(turnId, leaseToken, clock.nowMillis(), "reserve_response_id_failed") }
+                    savePrivateFailure(sessionId, runCatching { allocator.allocate() }.getOrDefault(0L), mode)
+                    return false
+                }
+                val aiMessage = ChatMessage(
+                    id = candidateId, sessionId = session.id, senderName = session.operatorName,
+                    content = codec.cleanJson(serializedJson), type = "ai_json", mode = mode,
+                    emotion = sanitizedParsed.emotion, activity = sanitizedParsed.state, location = sanitizedParsed.location,
+                    isMe = false,
+                )
+                val stored = store.sendReplyAndCompleteTurn(session.id, aiMessage, turnId, leaseToken, clock.nowMillis())
+                if (!stored) {
+                    runCatching { turns.fail(turnId, leaseToken, clock.nowMillis(), "reply_store_failed") }
+                    return false
+                }
+                settings.putPrivateTurnState(sessionId, buildNextTurnState(settings.getPrivateTurnState(sessionId), sanitizedParsed, clock.nowMillis()))
+                events.emit(EngineEvent.TurnStateUpdated(sessionId))
+                events.emit(EngineEvent.UnhideSession(sessionId))
+                events.emit(EngineEvent.UnreadHint(sessionId, 1))
+                invokePersonaHook(
+                    phase = DecisionPhase.POST, session = session, turnId = turnId,
+                    persistedMessageId = candidateId.toString(), userText = targetContent.take(600),
+                    assistantText = sanitizedParsed.dialogue.take(600), mode = mode, cause = "private_continue_post",
+                )
+                return true
+            } else {
+                // 失败写入系统消息；若 responseId 已被预占（崩溃恢复场景）则用新 id，避免占用预占槽位。
+                val failureId = if (reservedId != null) runCatching { allocator.allocate() }.getOrDefault(0L) else candidateId
+                savePrivateFailure(sessionId, failureId, mode)
+                runCatching { turns.fail(turnId, leaseToken, clock.nowMillis(), "no_visible_reply") }
+                return false
+            }
+        } catch (e: CancellationException) {
+            withContext(kotlinx.coroutines.NonCancellable) {
+                runCatching { turns.release(turnId, leaseToken, clock.nowMillis(), clock.nowMillis(), "cancelled") }
+            }
+            throw e
+        } catch (e: Exception) {
+            val failureId = if (reservedId != null) runCatching { allocator.allocate() }.getOrDefault(0L) else candidateId
+            savePrivateFailure(sessionId, failureId, mode, e)
+            runCatching { turns.fail(turnId, leaseToken, clock.nowMillis(), e::class.simpleName ?: "error") }
+            return false
+        } finally {
+            settings.clearPendingPrivateModeTransition(sessionId)
+            finishLoading(sessionId, requestId)
+            if (mutexLocked) aiMutexFor(sessionId).unlock()
+        }
+    }
+
+    /**
+     * M2-F-04 进程中断恢复：重新驱动一个 pending/租约过期 running 的 mutation turn。
+     * - 已 succeeded 的 turn（例如回复已落库但进程在 post 前中断）只补跑幂等 post，不重复生成/落库；
+     * - regenerate 若发现回复内容哈希已不同于初始回复，视为已替换，补齐 complete + post，不重复生成；
+     * - continue 复用已预占的 responseMessageId，不重复追加回复；
+     * - 幂等：重复调用/与正常流程并发由 reply_turns lease/claim 保护。
+     */
+    suspend fun resumeMutationTurn(turnId: String): Boolean {
+        val turn = store.getTurn(turnId) ?: return false
+        if (!MutationTurnIdentity.isMutationTrigger(turn.triggerKind)) return false
+        val meta = MutationTurnIdentity.parseMetadata(turn.autoPlanToken) ?: return false
+        val opType = MutationTurnIdentity.operationTypeForTrigger(turn.triggerKind) ?: return false
+        if (opType != meta.operationType) return false
+        val session = store.getSession(turn.sessionId) ?: return false
+        val mode = turn.mode
+        val generation = generationOf(turn.sessionId)
+        val requestId = newRequestId()
+        if (turn.status == ReplyTurnStatus.SUCCEEDED) {
+            if (opType == MutationTurnIdentity.TYPE_REGENERATE) {
+                val reply = store.getMessageById(meta.sourceReplyId) ?: return false
+                invokePersonaHook(
+                    phase = DecisionPhase.POST, session = session, turnId = turnId,
+                    persistedMessageId = meta.sourceReplyId.toString(), userText = reply.content.take(600), assistantText = "",
+                    mode = mode, cause = "private_regenerate_post",
+                )
+                return true
+            } else {
+                val rid = turn.responseMessageId ?: return false
+                val reply = store.getMessageById(rid) ?: return false
+                invokePersonaHook(
+                    phase = DecisionPhase.POST, session = session, turnId = turnId,
+                    persistedMessageId = rid.toString(), userText = reply.content.take(600), assistantText = "",
+                    mode = mode, cause = "private_continue_post",
+                )
+                return true
             }
         }
+        if (turn.status == "cancelled" || turn.status == ReplyTurnStatus.FAILED) return false
+        val now = clock.nowMillis()
+        val leaseToken = newLeaseToken()
+        if (turns.claim(turnId, leaseToken, now, now + config.effectiveTurnBudgetMs) !is TurnStateMachine.ClaimResult.Claimed) return false
+        return if (opType == MutationTurnIdentity.TYPE_REGENERATE) {
+            val reply = store.getMessageById(meta.sourceReplyId)
+            if (reply == null) {
+                runCatching { turns.fail(turnId, leaseToken, clock.nowMillis(), "source_reply_missing") }
+                false
+            } else if (meta.sourceReplyHash.isNotBlank() && MutationTurnIdentity.contentHash(reply.content) != meta.sourceReplyHash) {
+                // 崩溃发生在 replaceReplyIfUnchanged 之后、complete 之前：已替换，跳过生成，补齐 complete + post。
+                val done = turns.complete(turnId, leaseToken, clock.nowMillis())
+                if (done) {
+                    invokePersonaHook(
+                        phase = DecisionPhase.POST, session = session, turnId = turnId,
+                        persistedMessageId = meta.sourceReplyId.toString(), userText = reply.content.take(600), assistantText = "",
+                        mode = mode, cause = "private_regenerate_post",
+                    )
+                }
+                done
+            } else {
+                executeRegenerateMutation(session, reply, turnId, leaseToken, mode, generation, requestId, reply.content)
+            }
+        } else {
+            val targetContent = store.getMessageById(meta.sourceReplyId)?.content.orEmpty()
+            executeContinueMutation(session, turn, turnId, leaseToken, mode, generation, requestId, targetContent)
+        }
+    }
+
+    /** 前台/启动恢复：列出并恢复最近的 mutation turn（与 manual turn 补齐流程分离）。 */
+    suspend fun recoverableMutationTurns(since: Long, now: Long, limit: Long = 20L): Int {
+        val ids = runCatching { store.recoverableMutationTurnIds(since, now, limit) }.getOrDefault(emptyList())
+        var ok = 0
+        for (id in ids) if (resumeMutationTurn(id)) ok++
+        return ok
     }
 }
 
@@ -1323,6 +1567,10 @@ class RepositoryChatStore(
     override suspend fun claimTurn(id: String, token: String, now: Long, leaseUntil: Long) = repository.replyTurns.claim(id, token, now, leaseUntil)
     override suspend fun completeTurn(id: String, token: String, now: Long) = repository.replyTurns.complete(id, token, now)
     override suspend fun isTurnOwned(id: String, token: String) = repository.replyTurns.isOwned(id, token)
+    override suspend fun reserveTurnResponseId(id: String, token: String, responseMessageId: Long, now: Long): Boolean =
+        repository.replyTurns.reserveResponseId(id, token, responseMessageId, now) != null
+    override suspend fun recoverableMutationTurnIds(since: Long, now: Long, limit: Long): List<String> =
+        repository.replyTurns.recoverableMutationTurnIds(since, now, limit)
     override suspend fun releaseTurn(id: String, token: String, retryAt: Long, now: Long, error: String) {
         repository.replyTurns.release(id, token, retryAt, now, error)
     }

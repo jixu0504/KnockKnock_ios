@@ -125,4 +125,10 @@ class ReplyTurnRepository(private val wrapper: DatabaseWrapper) {
         withContext(DatabaseDispatcher.dispatcher) {
             db.replyTurnsQueries.selectRecoverableReplyTurns(since, now, limit, ::map).executeAsList()
         }
+
+    /** M2-F-04：待恢复的 regenerate/continue mutation turn id（不占用 manual 的启动补齐查询）。 */
+    suspend fun recoverableMutationTurnIds(since: Long, now: Long, limit: Long = 20L): List<String> =
+        withContext(DatabaseDispatcher.dispatcher) {
+            db.replyTurnsQueries.selectRecoverableMutationTurns(since, now, limit).executeAsList()
+        }
 }
