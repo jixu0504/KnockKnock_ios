@@ -14,6 +14,7 @@ import com.rhodes.privatechat.shared.domain.chat.group.GroupReplyParser
 import com.rhodes.privatechat.shared.domain.chat.group.RepositoryGroupChatExtras
 import com.rhodes.privatechat.shared.domain.chat.group.SettingsGroupPromptSource
 import com.rhodes.privatechat.shared.domain.chat.group.TempGroupIds
+import com.rhodes.privatechat.shared.domain.chat.group.TempGroupLifecycleService
 import com.rhodes.privatechat.shared.domain.data.DatabaseMessageMaxIdSource
 import com.rhodes.privatechat.shared.domain.data.MessageIdAllocator
 import com.rhodes.privatechat.shared.domain.plf.PlfPromptPort
@@ -759,7 +760,19 @@ class GroupChatBridge internal constructor(
             chatRepo.clearSessionMessageRows(sessionId)
             chatRepo.sessions.deleteSession(sessionId)
             engine.invalidateGroup(sessionId)
-            if (chatRepo.getSession(sessionId) != null) "删除失败（会话仍在）" else null
+            if (chatRepo.getSession(sessionId) != null) return@runOperation "删除失败（会话仍在）"
+            // M2-F-03：会话行删除后清理该临时群 session-only Persona 数据（只清 tmp sessionId 的 session state/events/decisions；
+            // 不触碰 global/private 数据；失败可重试且清理幂等）。
+            val cleanup = runCatching {
+                TempGroupLifecycleService(dbWrapper.database).purgeSessionOnlyData(
+                    sessionId = sessionId,
+                    nowMs = Clock.System.now().toEpochMilliseconds(),
+                )
+            }
+            cleanup.exceptionOrNull()?.let { e ->
+                return@runOperation "临时群已删除，但临时 Persona 数据清理失败（可重试）: ${e::class.simpleName ?: "error"}"
+            }
+            null
         }
 
     /** 群聊当前是否演示通道（未配置模型供应商/无 Key）；UI 用于「演示」标记。 */

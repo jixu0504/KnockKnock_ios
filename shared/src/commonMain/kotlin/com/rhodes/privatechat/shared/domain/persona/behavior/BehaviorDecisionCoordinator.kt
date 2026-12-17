@@ -73,6 +73,13 @@ class BehaviorDecisionCoordinator(
         /** 幂等/测试用：显式指定 decisionId（第一个 scope 使用；重算间保持稳定）。 */
         val requestedDecisionId: String? = null,
         val cause: String = "",
+        /**
+         * M2-F-03：true = 仅 session scope（临时群 session-only）。
+         * 要求 sessionId 非空；只评估/应用 tension/temp_emotion 提案到 character_session_state，
+         * 不写 character_state（global 快照）、不写 global 决策/事件；global 提案不进入 validation/proposals 记录。
+         * 需要完整 global+session 的普通私聊/群聊保持默认 false（零行为变化）。
+         */
+        val sessionOnly: Boolean = false,
     )
 
     /** 单个 scope 的失败信息（用于 PartiallyCompleted 汇总）。 */
@@ -153,6 +160,9 @@ class BehaviorDecisionCoordinator(
         }
 
         val sessionId = request.sessionId?.takeIf { it.isNotBlank() } ?: ""
+        if (request.sessionOnly && sessionId.isBlank()) {
+            return Outcome.InvalidRequest("SESSION_REQUIRED_FOR_SESSION_ONLY", "sessionOnly request requires sessionId")
+        }
         val semanticLayerFailed = request.semanticLayerStatus == SemanticLayerStatus.FAILED ||
             request.semanticLayerStatus == SemanticLayerStatus.INVALID
 
@@ -207,20 +217,26 @@ class BehaviorDecisionCoordinator(
             val engineOutput = engine.decide(engineInput)
             val draft = engineOutput.draft
 
+            // M2-F-03：session-only 模式下仅保留 session scope 提案；global 提案不评估/不记录/不应用。
+            val effectiveProposals = if (request.sessionOnly) {
+                draft.proposals.filter { ProposalFacets.scopeOf(it.facet) == com.rhodes.privatechat.shared.domain.persona.state.StateScope.SESSION }
+            } else draft.proposals
+
             // ---- 6) 重新执行 StateUpdater（基于最新 base 重新校验/合并/换算 delta/dry-run）----
             val updaterOutcome = StateUpdater.validate(
-                proposals = draft.proposals,
+                proposals = effectiveProposals,
                 phase = request.phase,
                 globalBase = CharacterStateEventCodec.facetsOfGlobal(globalView.decayed),
                 sessionBase = sessionView?.let { CharacterStateEventCodec.facetsOfSession(it.decayed) },
                 sessionAvailable = sessionView != null,
                 nowMs = request.nowMs,
             )
-            val summary = updaterOutcome.summary()
+            val rawSummary = updaterOutcome.summary()
+            val summary = if (request.sessionOnly) rawSummary.copy(notes = (rawSummary.notes + "session_only").distinct()) else rawSummary
             val partialOverall = updaterOutcome.rejected.isNotEmpty() || updaterOutcome.conflicts.isNotEmpty()
 
             // ---- 7) 每轮重新查询既有决策（已成功/已终态 scope 不重复应用；并发窗口内出现的决策在此被发现）----
-            val existingGlobal = decisionRepository.getByTurnPhaseScope(
+            val existingGlobal = if (request.sessionOnly) null else decisionRepository.getByTurnPhaseScope(
                 request.characterId, sessionId, request.turnId, request.phase, DecisionScope.GLOBAL,
             )
             val existingSession = if (sessionId.isNotBlank()) {
@@ -231,7 +247,7 @@ class BehaviorDecisionCoordinator(
             val existingAll = listOfNotNull(existingGlobal, existingSession)
 
             val plans = ArrayList<ScopePlan>()
-            if (updaterOutcome.globalRequests.isNotEmpty()) {
+            if (!request.sessionOnly && updaterOutcome.globalRequests.isNotEmpty()) {
                 plans.add(ScopePlan(DecisionScope.GLOBAL, updaterOutcome.globalRequests, globalView.snapshot.revision))
             }
             if (updaterOutcome.sessionRequests.isNotEmpty()) {
@@ -247,11 +263,17 @@ class BehaviorDecisionCoordinator(
                     else -> DecisionStatus.APPLIED
                 }
                 val decisionId = request.requestedDecisionId ?: decisionIdGenerator()
+                val noStateScope = if (request.sessionOnly) DecisionScope.SESSION else DecisionScope.GLOBAL
+                val noStateRevision = if (request.sessionOnly) {
+                    sessionView?.snapshot?.revision ?: 0L
+                } else {
+                    globalView.snapshot.revision
+                }
                 val record = template(
-                    decisionId = decisionId, request = request, sessionId = sessionId, scope = DecisionScope.GLOBAL,
+                    decisionId = decisionId, request = request, sessionId = sessionId, scope = noStateScope,
                     origin = draft.origin, content = draft.content, confidence = draft.confidence,
-                    ruleHits = draft.ruleHits, proposals = draft.proposals, validation = summary,
-                    inputRevision = globalView.snapshot.revision, fallbackReason = draft.fallbackReason,
+                    ruleHits = draft.ruleHits, proposals = effectiveProposals, validation = summary,
+                    inputRevision = noStateRevision, fallbackReason = draft.fallbackReason,
                 )
                 val noStateFailureReason = when (status) {
                     DecisionStatus.REJECTED -> "proposals_rejected"
@@ -285,7 +307,7 @@ class BehaviorDecisionCoordinator(
                 val baseRecord = template(
                     decisionId = decisionId, request = request, sessionId = sessionId, scope = plan.scope,
                     origin = draft.origin, content = draft.content, confidence = draft.confidence,
-                    ruleHits = draft.ruleHits, proposals = draft.proposals, validation = summary,
+                    ruleHits = draft.ruleHits, proposals = effectiveProposals, validation = summary,
                     inputRevision = plan.inputRevision, fallbackReason = draft.fallbackReason,
                 )
                 val finalizer: (StateTxSummary) -> Unit = { tx ->

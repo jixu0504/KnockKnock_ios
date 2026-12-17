@@ -98,6 +98,7 @@ class DefaultPersonaBehaviorHooks(
                     rawSignals = signals,
                     semanticLayerStatus = SemanticLayerStatus.OK,
                     cause = (event.cause.ifBlank { if (event.isAuto) "chat_auto" else "chat_${event.surface}" }).take(80),
+                    sessionOnly = event.surface == PersonaContextRequest.SURFACE_TEMPORARY_GROUP,
                 ),
             )
             onDiagnostic("persona_${event.phase}_${describeOutcome(outcome)}")

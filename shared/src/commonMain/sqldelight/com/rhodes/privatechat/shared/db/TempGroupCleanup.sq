@@ -1,0 +1,33 @@
+-- M2-F-03 · 临时群 session-only Persona 数据清理查询（不新增表/不改 Schema；仅操作既有 session scope 行）。
+-- 边界：只触碰 character_session_state、character_state_events(scope='session')、behavior_decisions(scope='session')；
+-- 绝不删除 character_state、global 事件、global 决策、Definition 或私聊记忆。
+
+getTempGroupSessionMeta:
+SELECT lastTime FROM chat_sessions WHERE id = ? LIMIT 1;
+
+countTempGroupSessionState:
+SELECT COUNT(*) FROM character_session_state WHERE session_id = ?;
+
+countTempGroupSessionEvents:
+SELECT COUNT(*) FROM character_state_events WHERE session_id = ? AND scope = 'session';
+
+countTempGroupSessionDecisions:
+SELECT COUNT(*) FROM behavior_decisions WHERE session_id = ? AND scope = 'session';
+
+deleteTempGroupSessionState:
+DELETE FROM character_session_state WHERE session_id = ?;
+
+deleteTempGroupSessionEvents:
+DELETE FROM character_state_events WHERE session_id = ? AND scope = 'session';
+
+deleteTempGroupSessionDecisions:
+DELETE FROM behavior_decisions WHERE session_id = ? AND scope = 'session';
+
+selectTempGroupStateSessions:
+SELECT DISTINCT session_id FROM character_session_state WHERE session_id LIKE 'tmpgroup_%';
+
+selectTempGroupEventSessions:
+SELECT DISTINCT session_id FROM character_state_events WHERE scope = 'session' AND session_id LIKE 'tmpgroup_%';
+
+selectTempGroupDecisionSessions:
+SELECT DISTINCT session_id FROM behavior_decisions WHERE scope = 'session' AND session_id LIKE 'tmpgroup_%';

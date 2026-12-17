@@ -333,13 +333,16 @@ class GroupPersonaContextIntegrationTest {
     }
 
     @Test
-    fun tempGroupSkipsBehaviorHooksWithDiagnosticButStillReplies() = runBlocking {
+    fun tempGroupRunsSessionOnlyHooksWithTemporarySurfaceButStillReplies() = runBlocking {
         val f = engineFixture(groupId = "tmpgroup_1")
         val ok = sendGroup(f, groupId = "tmpgroup_1")
         assertTrue(ok)
-        assertTrue(f.records.isEmpty(), "临时群本阶段不写状态/决策：${f.records.map { it.characterId + ":" + it.phase }}")
-        assertTrue(f.diagnostics.contains("group_persona_pre_skipped:temp_group_session_only_deferred"), "${f.diagnostics}")
-        assertTrue(f.diagnostics.contains("group_persona_post_skipped:temp_group_session_only_deferred"), "${f.diagnostics}")
+        val pre = f.records.filter { it.phase == "pre" }
+        val post = f.records.filter { it.phase == "post" }
+        assertEquals(listOf("amiya", "blaze"), pre.map { it.characterId }, "M2-F-03：临时群执行 session-only pre：${f.records}")
+        assertEquals(setOf("amiya", "blaze"), post.map { it.characterId }.toSet(), "M2-F-03：临时群执行 session-only post")
+        assertTrue(f.records.all { it.surface == "temporary_group" }, "临时群事件必须标记 temporary_group：${f.records.map { it.surface }}")
+        assertTrue(f.diagnostics.none { it.contains("temp_group_session_only_deferred") }, "${f.diagnostics}")
         assertTrue(f.h.store.getMessagesSync("tmpgroup_1").any { it.type == "ai_json" })
     }
 

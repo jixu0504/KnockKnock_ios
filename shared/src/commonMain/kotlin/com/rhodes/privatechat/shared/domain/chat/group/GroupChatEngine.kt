@@ -11,6 +11,7 @@ import com.rhodes.privatechat.shared.domain.data.MessageIdAllocator
 import com.rhodes.privatechat.shared.domain.persona.behavior.DecisionPhase
 import com.rhodes.privatechat.shared.domain.persona.context.DefaultPersonaBehaviorHooks
 import com.rhodes.privatechat.shared.domain.persona.context.PersonaBehaviorHooks
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaContextRequest
 import com.rhodes.privatechat.shared.domain.persona.context.PersonaTurnEvent
 import com.rhodes.privatechat.shared.model.AiMessage
 import com.rhodes.privatechat.shared.model.ChatMessage
@@ -101,10 +102,6 @@ class GroupChatEngine(
         cause: String,
     ) {
         if (personaHooks === PersonaBehaviorHooks.NONE) return
-        if (groupId.startsWith("tmpgroup_")) {
-            onPersonaDiagnostic("persona_${phase}_skipped:temp_group_session_only_deferred")
-            return
-        }
         if (memberId.isBlank() || turnId.isBlank() || persistedMessageId.isBlank()) {
             onPersonaDiagnostic("persona_${phase}_skipped:missing_identity")
             return
@@ -119,7 +116,7 @@ class GroupChatEngine(
                 persistedMessageId = persistedMessageId,
                 userText = userText,
                 assistantText = assistantText,
-                surface = "group",
+                surface = if (TempGroupLifecycle.isTempGroup(groupId)) PersonaContextRequest.SURFACE_TEMPORARY_GROUP else PersonaContextRequest.SURFACE_GROUP,
                 mode = mode,
                 isAuto = isAuto,
                 cause = cause,
@@ -294,6 +291,17 @@ class GroupChatEngine(
         var replyTurnId = ""
         var replyLeaseToken = ""
         var failureMessageId: Long? = retryMessageId ?: sourceMessageId
+        // M2-F-03：在用户消息落库更新 chat_sessions.lastTime 之前固化临时群生命周期状态；
+        // 过期/结束的临时群本轮不执行 Persona pre/post（避免新消息把已过期场景“复活”后写入状态）。
+        val tempGroupStateAtTurnStart: String? = if (TempGroupLifecycle.isTempGroup(groupId)) {
+            try {
+                TempGroupLifecycle.status(groupId, store.getSession(groupId), clock.nowMillis()).state
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                null
+            }
+        } else null
 
         // === 步骤1：用户消息同步落库（oracle :852-918） ===
         try {
@@ -362,6 +370,7 @@ class GroupChatEngine(
                 replyTurnId = replyTurnId,
                 replyLeaseToken = replyLeaseToken,
                 failureMessageId = failureMessageId,
+                tempGroupStateAtTurnStart = tempGroupStateAtTurnStart,
                 onReplyTurnClaimed = onReplyTurnClaimed,
                 onResponseComplete = onResponseComplete,
             )
@@ -412,6 +421,7 @@ class GroupChatEngine(
         replyTurnId: String,
         replyLeaseToken: String,
         failureMessageId: Long?,
+        tempGroupStateAtTurnStart: String? = null,
         onReplyTurnClaimed: suspend () -> Unit,
         onResponseComplete: (Boolean) -> Unit,
     ): Boolean {
@@ -429,13 +439,18 @@ class GroupChatEngine(
                 runtime, elapsed, remaining, turnBudgetMs, onReplyTurnClaimed,
             ) ?: return false
             val plan = prepared.plan
+            val tempGroupStateForTurn: String? = if (plan?.isTempGroup == true) {
+                tempGroupStateAtTurnStart
+                    ?: TempGroupLifecycle.status(plan.groupId, plan.session, clock.nowMillis()).state
+            } else null
+            val tempGroupAllowsPersona = tempGroupStateForTurn == null || tempGroupStateForTurn == TempGroupLifecycle.STATE_ACTIVE
             // 阶段 B：Behavior pre —— 必须在最终 Prompt 组装之前完成（成员已由 Resolve 阶段确定）。
             // auto 轮无用户消息 → 用真实持久化计划 token 的触发标识 auto_trigger:<token>，不虚构用户消息。
             if (personaHooks !== PersonaBehaviorHooks.NONE) {
                 if (plan == null) {
                     onPersonaDiagnostic("group_persona_pre_skipped:no_turn_plan")
-                } else if (plan.isTempGroup || groupId.startsWith("tmpgroup_")) {
-                    onPersonaDiagnostic("group_persona_pre_skipped:temp_group_session_only_deferred")
+                } else if (!tempGroupAllowsPersona) {
+                    onPersonaDiagnostic("group_persona_pre_skipped:temp_group_$tempGroupStateForTurn")
                 } else {
                     val request = prepared.request
                     val persistedTrigger = if (isAuto) {
@@ -463,7 +478,10 @@ class GroupChatEngine(
             }
             val parsed = requestGroupReply(groupId, groupName, mode, text, isAuto, autoGeneration, generation, prompt, runtime, remaining)
                 ?: return false
-            return persistGroupReply(groupId, groupName, mode, text, isAuto, generation, autoGeneration, prompt, parsed, runtime, remaining)
+            return persistGroupReply(
+                groupId, groupName, mode, text, isAuto, generation, autoGeneration, prompt, parsed, runtime, remaining,
+                tempGroupStateForTurn = tempGroupStateForTurn,
+            )
         } catch (e: GroupMembersUnresolvedException) {
             // 不燃尽 turn：release + 5s 后由恢复补答（oracle :1142-1154）。
             val now = clock.nowMillis()
@@ -737,6 +755,7 @@ class GroupChatEngine(
         parsed: ParsedGroupReply,
         runtime: TurnRuntime,
         remaining: () -> Long,
+        tempGroupStateForTurn: String? = null,
     ): Boolean {
         val filtered = parsed.results
         if (isAuto && autoGeneration != null && withState { autoChatGenerations[groupId] } != autoGeneration) return false
@@ -814,10 +833,14 @@ class GroupChatEngine(
         emit(GroupEngineEvent.MaintenanceRequested(groupId, "post_reply"))
         // M2-E：AI 回复已成功落库（responseStored=true）之后，为实际发言成员逐个执行 post（各自 characterId；
         // 同一群 turnId；失败不撤销已落库回复）。
-        if (personaHooks !== PersonaBehaviorHooks.NONE && groupId.startsWith("tmpgroup_")) {
-            onPersonaDiagnostic("group_persona_post_skipped:temp_group_session_only_deferred")
-        }
-        if (personaHooks !== PersonaBehaviorHooks.NONE && !groupId.startsWith("tmpgroup_")) {
+        if (personaHooks !== PersonaBehaviorHooks.NONE) {
+            val postTempState: String? = if (TempGroupLifecycle.isTempGroup(groupId)) {
+                tempGroupStateForTurn
+                    ?: TempGroupLifecycle.status(groupId, store.getSession(groupId), clock.nowMillis()).state
+            } else null
+            if (postTempState != null && postTempState != TempGroupLifecycle.STATE_ACTIVE) {
+                onPersonaDiagnostic("group_persona_post_skipped:temp_group_$postTempState")
+            } else {
             val dialogue = storedResults.filter { it.type == "dialogue" }
             val speakingMembers = dialogue.mapNotNull { res ->
                 prompt.activeMembers.firstOrNull { it.id == res.speakerId && res.speakerId.isNotBlank() }
@@ -831,6 +854,7 @@ class GroupChatEngine(
                     persistedMessageId = aiMsgId.toString(), userText = text, assistantText = spokenText,
                     mode = mode, isAuto = isAuto, cause = if (isAuto) "group_auto_reply" else "group_reply",
                 )
+            }
             }
         }
         return dialogueCount > 0 || narrationCount > 0
