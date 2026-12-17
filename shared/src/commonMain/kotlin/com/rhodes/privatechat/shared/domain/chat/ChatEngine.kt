@@ -4,6 +4,11 @@ package com.rhodes.privatechat.shared.domain.chat
 
 import com.rhodes.privatechat.shared.data.ChatRepository
 import com.rhodes.privatechat.shared.domain.data.MessageIdAllocator
+import com.rhodes.privatechat.shared.domain.persona.behavior.BehaviorDecisionCoordinator
+import com.rhodes.privatechat.shared.domain.persona.behavior.DecisionPhase
+import com.rhodes.privatechat.shared.domain.persona.context.DefaultPersonaBehaviorHooks
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaBehaviorHooks
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaTurnEvent
 import com.rhodes.privatechat.shared.domain.plf.PlfFeedbackPort
 import com.rhodes.privatechat.shared.domain.plf.PlfSurface
 import com.rhodes.privatechat.shared.model.AiMessage
@@ -71,8 +76,60 @@ class ChatEngine(
     private val promptBuildDispatcher: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1),
     /** PLF 反馈闭环端口（默认 [PlfFeedbackPort.NONE]：关闭时零行为变化）。 */
     private val plfFeedback: PlfFeedbackPort = PlfFeedbackPort.NONE,
+    /**
+     * M2-E Behavior pre/post hooks（默认 NONE：零行为变化）。
+     * 仅在「用户消息持久化成功并取得租约后」调用 pre；仅在「AI 回复持久化成功」后调用 post；失败不影响聊天。
+     */
+    private val personaHooks: PersonaBehaviorHooks = PersonaBehaviorHooks.NONE,
+    /** M2-E 安全诊断回调（只输出稳定结果码，不含私人内容/异常 message；默认丢弃）。 */
+    private val onPersonaDiagnostic: (String) -> Unit = {},
 ) {
     private val turns = TurnStateMachine(store)
+
+    /**
+     * M2-E：调用 Persona pre / post hook。契约：
+     * - 不抛出任何异常（除 CancellationException 透传）；失败只记录安全诊断码，不影响消息/回复持久化结果。
+     * - persistedMessageId 必须是真实已落库的消息 ID（pre=用户消息；post=AI 回复消息）。
+     * - turnId 使用真实 replyTurnId（reply_turns.turnId = TurnStateMachine.turnId(sessionId,msgId)）。
+     */
+    private suspend fun invokePersonaHook(
+        phase: String,
+        session: ChatSession,
+        turnId: String,
+        persistedMessageId: String,
+        userText: String,
+        assistantText: String,
+        mode: String,
+        cause: String,
+    ) {
+        if (personaHooks === PersonaBehaviorHooks.NONE) return
+        if (turnId.isBlank() || persistedMessageId.isBlank()) {
+            onPersonaDiagnostic("persona_${phase}_skipped:missing_identity")
+            return
+        }
+        try {
+            val event = PersonaTurnEvent(
+                characterId = session.operatorId,
+                sessionId = session.id,
+                turnId = turnId,
+                phase = phase,
+                nowMs = clock.nowMillis(),
+                persistedMessageId = persistedMessageId,
+                userText = userText,
+                assistantText = assistantText,
+                surface = "private",
+                mode = mode,
+                isAuto = false,
+                cause = cause,
+            )
+            val outcome = if (phase == DecisionPhase.PRE) personaHooks.pre(event) else personaHooks.post(event)
+            if (outcome != null) onPersonaDiagnostic("persona_${phase}_${DefaultPersonaBehaviorHooks.describeOutcome(outcome)}")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            onPersonaDiagnostic("persona_${phase}_failed:${e::class.simpleName ?: "error"}")
+        }
+    }
 
     // === 内存层状态（oracle :182-230）===
     private val stateMutex = Mutex()
@@ -417,6 +474,13 @@ class ChatEngine(
                     return false
                 }
             }
+            // M2-E：用户消息事务已提交并读回确认（userMessagePersisted=true）且领到回复租约后才执行 Behavior pre。
+            // 消息保存失败/claim 被拒时不会到这里（claim 被拒的补答会在 resume 后以同一 turnId 再进入并幂等处理）。
+            invokePersonaHook(
+                phase = DecisionPhase.PRE, session = session, turnId = replyTurnId,
+                persistedMessageId = msgId.toString(), userText = text, assistantText = "",
+                mode = mode, cause = "private_send",
+            )
             batchIds = setOf(msgId)
             withState { pendingUserMessageIds.getOrPut(session.id) { mutableSetOf() }.add(msgId) }
             events.emit(EngineEvent.UnhideSession(session.id))
@@ -470,6 +534,7 @@ class ChatEngine(
                                 historyLimitOverride = effectiveHistoryMessages,
                                 excludeMessageIds = batchIds,
                                 mode = mode,
+                                turnId = replyTurnId,
                             )
                         )
                     }
@@ -532,6 +597,13 @@ class ChatEngine(
                         settings.clearPendingPrivateModeTransition(session.id)
                         events.emit(EngineEvent.MaintenanceRequested(session.id))
                         events.emit(EngineEvent.UnreadHint(session.id, aiResponseCount))
+                        // M2-E：AI 回复已成功落库并完成租约（responseStored=true）之后才执行 Behavior post；
+                        // post 失败不会撤销已经保存的回复（invokePersonaHook 吞掉异常并记录诊断）。
+                        invokePersonaHook(
+                            phase = DecisionPhase.POST, session = session, turnId = replyTurnId,
+                            persistedMessageId = aiMsgId.toString(), userText = text, assistantText = preview,
+                            mode = mode, cause = "private_reply",
+                        )
                         lastError = null
                         break // oracle :1669
                     } else {
@@ -873,6 +945,12 @@ class ChatEngine(
                 }
             }
             events.emit(EngineEvent.UnhideSession(session.id))
+            // M2-E：图片占位消息已落库并领到租约后执行 pre（真实 turnId / 真实图片消息 id）。
+            invokePersonaHook(
+                phase = DecisionPhase.PRE, session = session, turnId = replyTurnId,
+                persistedMessageId = imageMsgId.toString(), userText = caption, assistantText = "",
+                mode = mode, cause = "private_image_send",
+            )
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -918,7 +996,7 @@ class ChatEngine(
                 append("\n请你作为当前角色自然回应这张图片和用户的话，不要像识图工具一样机械描述。")
             }
             val apiMessages = assembler.build(
-                PromptBuildRequest(session = session, userContent = userContent, historyLimitOverride = settings.historyMessages, mode = mode),
+                PromptBuildRequest(session = session, userContent = userContent, historyLimitOverride = settings.historyMessages, mode = mode, turnId = replyTurnId),
             )
             val parsed = generateCompleteReply(apiMessages, mode, turnBudgetMs)
             val rawJson = codec.cleanJson(runCatching { engineJson.encodeToString(OfflineModeResponse.serializer(), parsed) }.getOrElse { parsed.toString() })
@@ -947,6 +1025,12 @@ class ChatEngine(
                 ))
                 events.emit(EngineEvent.UnhideSession(session.id))
                 events.emit(EngineEvent.UnreadHint(session.id, VisibleReplyContract.visiblePrivateSegmentCount(parsed, mode)))
+                // M2-E：图片回复已成功落库后执行 post（失败不影响已保存回复）。
+                invokePersonaHook(
+                    phase = DecisionPhase.POST, session = session, turnId = replyTurnId,
+                    persistedMessageId = aiMsgId.toString(), userText = caption, assistantText = "",
+                    mode = mode, cause = "private_image_reply",
+                )
             } else {
                 savePrivateFailure(session.id, aiMsgId, mode)
             }

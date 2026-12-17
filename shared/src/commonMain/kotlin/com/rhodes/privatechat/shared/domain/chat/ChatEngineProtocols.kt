@@ -344,6 +344,8 @@ data class PromptBuildRequest(
     val historyBeforeMessageId: Long? = null,
     val mode: String,
     val onStage: (String) -> Unit = {},
+    /** M2-E：本轮真实 turnId（reply_turns.turnId），供 PersonaContextBuilder 精确查询本 turn 的已持久化决策。空串=未知。 */
+    val turnId: String = "",
 )
 
 /** 提示词组装器（T15 自持 buildApiMessages；T18 交付组装原语）。 */

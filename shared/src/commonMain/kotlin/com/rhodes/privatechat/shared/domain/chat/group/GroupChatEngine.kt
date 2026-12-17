@@ -8,6 +8,10 @@ import com.rhodes.privatechat.shared.domain.chat.ChatClock
 import com.rhodes.privatechat.shared.domain.chat.TurnStateMachine
 import com.rhodes.privatechat.shared.domain.chat.withChatStageTimeout
 import com.rhodes.privatechat.shared.domain.data.MessageIdAllocator
+import com.rhodes.privatechat.shared.domain.persona.behavior.DecisionPhase
+import com.rhodes.privatechat.shared.domain.persona.context.DefaultPersonaBehaviorHooks
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaBehaviorHooks
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaTurnEvent
 import com.rhodes.privatechat.shared.model.AiMessage
 import com.rhodes.privatechat.shared.model.ChatMessage
 import com.rhodes.privatechat.shared.model.GroupMsgResult
@@ -71,8 +75,63 @@ class GroupChatEngine(
     private val visionAnalyze: suspend (imageForModel: String) -> String? = { null },
     private val imageForModelResolver: (uri: String) -> String? = { null },
     private val chatConfigError: () -> String? = { null },
+    /**
+     * M2-E Behavior pre/post hooks（默认 NONE：零行为变化）。每个实际参与发言的成员使用独立 characterId；
+     * 公共群 turnId 复用；sessionId = 群 ID；临时群（tmpgroup_*）本阶段跳过写状态（见 M2-E 设计限制）。
+     */
+    private val personaHooks: PersonaBehaviorHooks = PersonaBehaviorHooks.NONE,
+    private val onPersonaDiagnostic: (String) -> Unit = {},
 ) {
     private val turns = TurnStateMachine(store)
+
+    /**
+     * M2-E：成员级 Persona hook。persistedMessageId 必须是真实持久化标识
+     * （手动/gift/image = 用户消息 ID；auto = 持久化计划 token 的触发标识 auto_trigger:<token>，不虚构用户消息）。
+     */
+    private suspend fun invokeGroupPersonaHook(
+        phase: String,
+        memberId: String,
+        groupId: String,
+        turnId: String,
+        persistedMessageId: String,
+        userText: String,
+        assistantText: String,
+        mode: String,
+        isAuto: Boolean,
+        cause: String,
+    ) {
+        if (personaHooks === PersonaBehaviorHooks.NONE) return
+        if (groupId.startsWith("tmpgroup_")) {
+            onPersonaDiagnostic("persona_${phase}_skipped:temp_group_session_only_deferred")
+            return
+        }
+        if (memberId.isBlank() || turnId.isBlank() || persistedMessageId.isBlank()) {
+            onPersonaDiagnostic("persona_${phase}_skipped:missing_identity")
+            return
+        }
+        try {
+            val event = PersonaTurnEvent(
+                characterId = memberId,
+                sessionId = groupId,
+                turnId = turnId,
+                phase = phase,
+                nowMs = clock.nowMillis(),
+                persistedMessageId = persistedMessageId,
+                userText = userText,
+                assistantText = assistantText,
+                surface = "group",
+                mode = mode,
+                isAuto = isAuto,
+                cause = cause,
+            )
+            val outcome = if (phase == DecisionPhase.PRE) personaHooks.pre(event) else personaHooks.post(event)
+            if (outcome != null) onPersonaDiagnostic("group_persona_${phase}_${DefaultPersonaBehaviorHooks.describeOutcome(outcome)}")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            onPersonaDiagnostic("group_persona_${phase}_failed:${e::class.simpleName ?: "error"}")
+        }
+    }
 
     // === 内存层状态（oracle :239-249） ===
     private val stateMutex = Mutex()
@@ -362,12 +421,46 @@ class GroupChatEngine(
         val elapsed: () -> Long = { turnStartedAt.elapsedNow().inWholeMilliseconds.coerceAtLeast(0L) }
         val remaining: () -> Long = { (turnBudgetMs - elapsed()).coerceAtLeast(1L) }
         try {
-            val prompt = prepareGroupTurn(
+            // M2-E-Review-02：prepareGroupTurn 只做「claim/防抖/批次/Resolve 成员计划」，不组装 Prompt。
+            val prepared = prepareGroupTurn(
                 groupId, groupName, text, mode, autoSpeak, isAuto, autoGeneration,
                 userMessageAlreadyStored, sourceMessageId, retryMessageId,
                 replyTurnIdOverride, replyLeaseTokenOverride, generation, userMessageId,
                 runtime, elapsed, remaining, turnBudgetMs, onReplyTurnClaimed,
             ) ?: return false
+            val plan = prepared.plan
+            // 阶段 B：Behavior pre —— 必须在最终 Prompt 组装之前完成（成员已由 Resolve 阶段确定）。
+            // auto 轮无用户消息 → 用真实持久化计划 token 的触发标识 auto_trigger:<token>，不虚构用户消息。
+            if (personaHooks !== PersonaBehaviorHooks.NONE) {
+                if (plan == null) {
+                    onPersonaDiagnostic("group_persona_pre_skipped:no_turn_plan")
+                } else if (plan.isTempGroup || groupId.startsWith("tmpgroup_")) {
+                    onPersonaDiagnostic("group_persona_pre_skipped:temp_group_session_only_deferred")
+                } else {
+                    val request = prepared.request
+                    val persistedTrigger = if (isAuto) {
+                        "auto_trigger:${autoPlanToken ?: runtime.turnId}"
+                    } else {
+                        (request.batchIds.firstOrNull() ?: userMessageId ?: request.sourceMessageId ?: request.retryMessageId)?.toString().orEmpty()
+                    }
+                    if (persistedTrigger.isNotBlank()) {
+                        for (member in plan.activeMembers) {
+                            invokeGroupPersonaHook(
+                                phase = DecisionPhase.PRE, memberId = member.id, groupId = groupId, turnId = runtime.turnId,
+                                persistedMessageId = persistedTrigger, userText = text, assistantText = "",
+                                mode = mode, isAuto = isAuto, cause = if (isAuto) "group_auto" else "group_send",
+                            )
+                        }
+                    } else {
+                        onPersonaDiagnostic("group_persona_pre_skipped:no_persisted_trigger")
+                    }
+                }
+            }
+            // 阶段 C：Final Prompt Assembly —— 使用已确定的 GroupTurnPlan，不重新选择成员。
+            // PersonaContextProvider 在此阶段从数据库读取当轮已持久化的 pre Decision。
+            val prompt = withChatStageTimeout("group", "prompt_build", minOf(config.promptBuildBudgetMs, remaining())) {
+                if (plan != null) assembler.assemble(prepared.request, plan) else assembler.assemble(prepared.request)
+            }
             val parsed = requestGroupReply(groupId, groupName, mode, text, isAuto, autoGeneration, generation, prompt, runtime, remaining)
                 ?: return false
             return persistGroupReply(groupId, groupName, mode, text, isAuto, generation, autoGeneration, prompt, parsed, runtime, remaining)
@@ -435,7 +528,16 @@ class GroupChatEngine(
         }
     }
 
-    /** prepareTurn（oracle :1040-1513）：租约 claim → mutex → 防抖/批次合并 → 群资料注入与提示词组装。 */
+    /** prepareGroupTurn 的产物：Resolve 阶段确定的请求与成员计划（未组装 Prompt）。 */
+    private data class PreparedGroupTurn(
+        val request: GroupPromptBuildRequest,
+        val plan: GroupTurnPlan?,
+    )
+
+    /**
+     * prepareTurn（oracle :1040-1513）：租约 claim → mutex → 防抖/批次合并 → Resolve 成员计划。
+     * M2-E-Review-02：不再在此组装最终 Prompt；调用方按 resolve → Behavior pre → assemble(plan) 顺序执行。
+     */
     private suspend fun prepareGroupTurn(
         groupId: String,
         groupName: String,
@@ -456,7 +558,7 @@ class GroupChatEngine(
         remaining: () -> Long,
         turnBudgetMs: Long,
         onReplyTurnClaimed: suspend () -> Unit,
-    ): GroupPromptBuildResult? {
+    ): PreparedGroupTurn? {
         if (runtime.turnId.isBlank()) {
             runtime.turnId = replyTurnIdOverride
                 ?: "group:$groupId:${retryMessageId ?: sourceMessageId ?: userMessageId ?: return null}"
@@ -535,26 +637,28 @@ class GroupChatEngine(
             else -> requestText
         }
 
-        // 群资料注入 + 提示词组装（契约 10/11，成员权限异常即 guards）。
-        return withChatStageTimeout("group", "prompt_build", minOf(config.promptBuildBudgetMs, remaining())) {
-            assembler.assemble(
-                GroupPromptBuildRequest(
-                    groupId = groupId,
-                    groupName = groupName,
-                    mode = mode,
-                    isAuto = isAuto,
-                    autoSpeak = autoSpeak,
-                    requestText = requestText,
-                    originalUserText = text,
-                    userMessage = userMessage,
-                    batchIds = runtime.batchIds,
-                    retryMessageId = retryMessageId,
-                    sourceMessageId = sourceMessageId,
-                    userMessageAlreadyStored = userMessageAlreadyStored,
-                    turnElapsedMs = elapsed,
-                ),
-            )
+        val request = GroupPromptBuildRequest(
+            groupId = groupId,
+            groupName = groupName,
+            mode = mode,
+            isAuto = isAuto,
+            autoSpeak = autoSpeak,
+            requestText = requestText,
+            originalUserText = text,
+            userMessage = userMessage,
+            batchIds = runtime.batchIds,
+            retryMessageId = retryMessageId,
+            sourceMessageId = sourceMessageId,
+            userMessageAlreadyStored = userMessageAlreadyStored,
+            turnElapsedMs = elapsed,
+            turnId = runtime.turnId,
+        )
+        // M2-E-Review-02 阶段 A：Resolve active members（唯一成员选择算法；权限异常即 guards）。
+        // 使用 prompt_build 阶段预算与既有 stage 标签，不改变原有成员选择语义/异常路径。
+        val plan = withChatStageTimeout("group", "prompt_build", minOf(config.promptBuildBudgetMs, remaining())) {
+            assembler.resolveTurnPlan(request)
         }
+        return PreparedGroupTurn(request, plan)
     }
 
     /** runModelTurn（oracle :1514-1716）：上下文超限降级 ≤6 次 → 内容重试 1 次 → 三级解析。 */
@@ -708,6 +812,27 @@ class GroupChatEngine(
         )
         emit(GroupEngineEvent.UnreadHint(groupId, GroupReplyParser.visibleGroupMessageCount(filtered, mode)))
         emit(GroupEngineEvent.MaintenanceRequested(groupId, "post_reply"))
+        // M2-E：AI 回复已成功落库（responseStored=true）之后，为实际发言成员逐个执行 post（各自 characterId；
+        // 同一群 turnId；失败不撤销已落库回复）。
+        if (personaHooks !== PersonaBehaviorHooks.NONE && groupId.startsWith("tmpgroup_")) {
+            onPersonaDiagnostic("group_persona_post_skipped:temp_group_session_only_deferred")
+        }
+        if (personaHooks !== PersonaBehaviorHooks.NONE && !groupId.startsWith("tmpgroup_")) {
+            val dialogue = storedResults.filter { it.type == "dialogue" }
+            val speakingMembers = dialogue.mapNotNull { res ->
+                prompt.activeMembers.firstOrNull { it.id == res.speakerId && res.speakerId.isNotBlank() }
+                    ?: prompt.activeMembers.firstOrNull { it.name == res.speaker }
+            }.distinctBy { it.id }
+            for (member in speakingMembers) {
+                val spokenText = dialogue.filter { it.speakerId == member.id || it.speaker == member.name }
+                    .joinToString("\n") { it.message }.take(600)
+                invokeGroupPersonaHook(
+                    phase = DecisionPhase.POST, memberId = member.id, groupId = groupId, turnId = runtime.turnId,
+                    persistedMessageId = aiMsgId.toString(), userText = text, assistantText = spokenText,
+                    mode = mode, isAuto = isAuto, cause = if (isAuto) "group_auto_reply" else "group_reply",
+                )
+            }
+        }
         return dialogueCount > 0 || narrationCount > 0
     }
 

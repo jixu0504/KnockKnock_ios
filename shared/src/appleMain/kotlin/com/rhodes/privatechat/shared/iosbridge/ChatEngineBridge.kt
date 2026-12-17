@@ -110,6 +110,9 @@ class ChatEngineBridge internal constructor(
         visionAnalyze = { imageForModel -> analyzeVision(imageForModel) },
         imageForModelResolver = { uri -> imageForModelDataUrl(uri) },
         plfFeedback = plf ?: PlfFeedbackPort.NONE,
+        personaHooks = promptWiring?.personaWiring?.hooks
+            ?: com.rhodes.privatechat.shared.domain.persona.context.PersonaBehaviorHooks.NONE,
+        onPersonaDiagnostic = { code -> wiringLog("persona: $code") },
     )
 
     private var activeJob: Job? = null

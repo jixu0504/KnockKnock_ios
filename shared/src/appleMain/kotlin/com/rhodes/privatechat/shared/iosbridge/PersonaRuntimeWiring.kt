@@ -1,0 +1,84 @@
+package com.rhodes.privatechat.shared.iosbridge
+
+import com.rhodes.privatechat.shared.data.ImpressionRepository
+import com.rhodes.privatechat.shared.db.RhodesDatabase
+import com.rhodes.privatechat.shared.domain.persona.behavior.BehaviorDecisionCoordinator
+import com.rhodes.privatechat.shared.domain.persona.behavior.BehaviorDecisionRepository
+import com.rhodes.privatechat.shared.domain.persona.context.DefaultPersonaBehaviorHooks
+import com.rhodes.privatechat.shared.domain.persona.context.DbPersonaRelationshipSource
+import com.rhodes.privatechat.shared.domain.persona.context.GroupPersonaContextAdapter
+import com.rhodes.privatechat.shared.domain.persona.context.GroupPersonaPromptContextProvider
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaBehaviorHooks
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaContextBuilder
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaImpressionItem
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaImpressionSource
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaOptionalSources
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaPromptContextProvider
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaSignalProvider
+import com.rhodes.privatechat.shared.domain.persona.context.PrivatePersonaContextAdapter
+import com.rhodes.privatechat.shared.domain.persona.definition.CharacterDefinitionResolver
+import com.rhodes.privatechat.shared.domain.persona.state.CharacterStateRepository
+
+/**
+ * M2-E · 生产 Persona Runtime 接线（私聊 / 群聊共用）。
+ *
+ * 仅组合既有领域对象：
+ * - CharacterStateRepository / BehaviorDecisionRepository / BehaviorDecisionCoordinator（M2-B/M2-C/M2-D）；
+ * - PersonaContextBuilder + Private/Group 适配器（M2-E 核心，只读）；
+ * - DefaultPersonaBehaviorHooks（pre/post → Coordinator.decide；默认无语义信号、不接真实 LLM）。
+ *
+ * 失败隔离：构造或调用失败时调用方回退到 NONE（零行为变化）；hooks 与 Builder 自身捕获异常。
+ */
+internal class PersonaRuntimeWiring(
+    db: RhodesDatabase,
+    optionalSources: PersonaOptionalSources = PersonaOptionalSources.NONE,
+    signalProvider: PersonaSignalProvider = PersonaSignalProvider.NONE,
+    onDiagnostic: (String) -> Unit = {},
+) {
+    val stateRepository: CharacterStateRepository = CharacterStateRepository(db)
+    val decisionRepository: BehaviorDecisionRepository = BehaviorDecisionRepository(db)
+    val coordinator: BehaviorDecisionCoordinator = BehaviorDecisionCoordinator(
+        db = db,
+        stateRepository = stateRepository,
+        decisionRepository = decisionRepository,
+    )
+    val builder: PersonaContextBuilder = PersonaContextBuilder(
+        definitionResolver = CharacterDefinitionResolver(db),
+        stateRepository = stateRepository,
+        decisionRepository = decisionRepository,
+        relationshipSource = DbPersonaRelationshipSource(db),
+        optionalSources = optionalSources,
+    )
+    val hooks: PersonaBehaviorHooks = DefaultPersonaBehaviorHooks(
+        coordinator = coordinator,
+        signalProvider = signalProvider,
+        onDiagnostic = onDiagnostic,
+    )
+    private val privateAdapter = PrivatePersonaContextAdapter(builder)
+    private val groupAdapter = GroupPersonaContextAdapter(builder)
+    val privatePromptProvider: PersonaPromptContextProvider = privateAdapter
+    val groupPromptProvider: GroupPersonaPromptContextProvider = groupAdapter.asProvider()
+}
+
+/**
+ * 复用既有 impressions 表：ownerType="operator", ownerId=operatorId；仅有效集（active + frozen），
+ * rejected 不进入（Builder/Renderer 再次过滤）。
+ */
+internal fun operaImpressionsSource(db: RhodesDatabase): PersonaImpressionSource = PersonaImpressionSource { operatorId ->
+    if (operatorId.isBlank()) return@PersonaImpressionSource emptyList()
+    val repo = ImpressionRepository(db)
+    val active = repo.listForCharacter(ownerType = "operator", ownerId = operatorId, status = "active", limit = 20)
+    val frozen = repo.listForCharacter(ownerType = "operator", ownerId = operatorId, status = "frozen", limit = 20)
+    (active + frozen).map { row ->
+        PersonaImpressionItem(
+            id = row.id,
+            subject = row.subject,
+            predicate = row.predicate,
+            value = row.value,
+            layer = row.layer,
+            confidence = row.confidence,
+            status = row.status,
+            updatedAt = row.updatedAt,
+        )
+    }
+}

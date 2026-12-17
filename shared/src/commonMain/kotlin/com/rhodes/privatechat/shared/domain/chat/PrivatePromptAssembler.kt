@@ -1,5 +1,10 @@
 package com.rhodes.privatechat.shared.domain.chat
 
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaContext
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaContextPromptSegments
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaContextRenderer
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaContextRequest
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaPromptContextProvider
 import com.rhodes.privatechat.shared.domain.plf.PlfPromptPort
 import com.rhodes.privatechat.shared.domain.plf.PlfPromptRequest
 import com.rhodes.privatechat.shared.domain.plf.PlfSurface
@@ -79,11 +84,26 @@ class PrivatePromptAssembler(
     private val engineV2: PromptEngineV2Assembler = PromptEngineV2Assembler(PrivatePromptSegments.registry()),
     /** 装配报告回调（只含段 id / 计数 / 跳过原因 / hash，不含任何正文、聊天内容或密钥；默认丢弃）。 */
     private val onAssemblyReport: (PromptAssemblyReport) -> Unit = {},
+    /**
+     * M2-E Persona Context 提供者（默认 NONE：零行为变化；仅在 Prompt Engine V2 分支被调用）。
+     * Legacy 分支（prompt_engine_v2_enabled=false，默认）绝不调用，避免重复注入。
+     */
+    private val personaContextProvider: PersonaPromptContextProvider = PersonaPromptContextProvider.NONE,
+    /** M2-E 扩展注册表装配器（私聊 7 基础段 + Persona 新段）；仅在 personaContextProvider 接线且 V2 开启时使用。 */
+    private val personaEngineV2: PromptEngineV2Assembler? = null,
 ) : PromptAssembler {
 
     /** 最近一次 V2 装配生成的报告（Legacy 模式下为 null；不含原文内容，可安全打日志/展示）。 */
     var lastAssemblyReport: PromptAssemblyReport? = null
         private set
+
+    /** M2-E：最近一次 V2 装配用到的 PersonaContext（Legacy 或未接线/失败时为 null；仅诊断/测试用）。 */
+    var lastPersonaContext: PersonaContext? = null
+        private set
+
+    private val personaAssembler: PromptEngineV2Assembler by lazy {
+        personaEngineV2 ?: PromptEngineV2Assembler(PersonaContextPromptSegments.privateRegistry())
+    }
 
     override suspend fun build(request: PromptBuildRequest): List<AiMessage> {
         val session = request.session
@@ -290,25 +310,50 @@ class PrivatePromptAssembler(
             } else {
                 PrivatePromptContractText.unified(mode, settings)
             }
+            val personaWired = personaContextProvider !== PersonaPromptContextProvider.NONE
+            val personaCtx: PersonaContext? = if (personaWired) {
+                val personaRequest = PersonaContextRequest(
+                    characterId = session.operatorId,
+                    sessionId = session.id,
+                    turnId = request.turnId,
+                    phase = com.rhodes.privatechat.shared.domain.persona.behavior.DecisionPhase.PRE,
+                    nowMs = clock.nowMillis(),
+                    queryText = recallQuery.ifBlank { request.userContent },
+                    surface = PersonaContextRequest.SURFACE_PRIVATE,
+                    mode = mode,
+                )
+                try {
+                    withChatStageTimeout("private", "persona_context_read", 5_000L) { personaContextProvider.build(personaRequest) }
+                } catch (error: kotlinx.coroutines.CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    onStage("prompt_persona_context_degraded")
+                    null
+                }
+            } else null
+            lastPersonaContext = personaCtx
+            val v2Values = LinkedHashMap<String, String>(mapOf(
+                PromptRegistry.ID_APP_FOUNDATION to safetyBoundary,
+                PrivatePromptSegments.ID_BEHAVIOR_BASE to behavior,
+                PromptRegistry.ID_PERSONA_IDENTITY to protocol,
+                PromptRegistry.ID_OUTPUT_CONTRACT to unifiedContract,
+                PrivatePromptSegments.ID_OUTPUT_NARRATION to narrationProtocol,
+                PrivatePromptSegments.ID_LANGUAGE_MODE to languageModeText,
+                PromptRegistry.ID_VOICE_PLF to plfSuffix,
+            ))
+            if (personaWired) v2Values.putAll(PersonaContextRenderer.privateSegmentValues(personaCtx))
             val assemblyContext = PromptAssemblyContext(
                 type = "private",
                 mode = mode,
-                values = mapOf(
-                    PromptRegistry.ID_APP_FOUNDATION to safetyBoundary,
-                    PrivatePromptSegments.ID_BEHAVIOR_BASE to behavior,
-                    PromptRegistry.ID_PERSONA_IDENTITY to protocol,
-                    PromptRegistry.ID_OUTPUT_CONTRACT to unifiedContract,
-                    PrivatePromptSegments.ID_OUTPUT_NARRATION to narrationProtocol,
-                    PrivatePromptSegments.ID_LANGUAGE_MODE to languageModeText,
-                    PromptRegistry.ID_VOICE_PLF to plfSuffix,
-                ),
+                values = v2Values,
             )
-            val assemblyResult = engineV2.assemble(assemblyContext)
+            val assemblyResult = if (personaWired) personaAssembler.assemble(assemblyContext) else engineV2.assemble(assemblyContext)
             lastAssemblyReport = assemblyResult.report
             onAssemblyReport(assemblyResult.report)
             systemContent = assemblyResult.text
         } else {
             lastAssemblyReport = null
+            lastPersonaContext = null
             systemContent = (listOf(foundation, protocol, legacyTagProtocol, narrationProtocol, languageModeText) + listOf(plfSuffix))
                 .filter { it.isNotBlank() }
                 .joinToString("\n\n")

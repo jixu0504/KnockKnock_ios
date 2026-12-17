@@ -88,7 +88,7 @@ private const val RECALL_TOMBSTONE_TEXT: String = "你撤回了一条消息"
 @ObjCName(swiftName = "GroupChatBridge")
 class GroupChatBridge internal constructor(
     private val chatRepo: ChatRepository,
-    dbWrapper: DatabaseWrapper,
+    private val dbWrapper: DatabaseWrapper,
     private val settingsRepo: SettingsRepository,
     private val workScope: CoroutineScope,
     private val mainScope: CoroutineScope,
@@ -112,6 +112,20 @@ class GroupChatBridge internal constructor(
         real = realProviderClient,
     )
 
+    /**
+     * M2-E：群聊 Persona Runtime 接线（复用 M2-D Coordinator / M2-E Builder；成员各自独立 characterId）。
+     * 可选来源：impressions（已有表）；Memory/PLF/Knowledge 群聊通道仍沿既有 GroupContextSource（iOS 当前为 Empty），
+     * 本阶段不在此重复接入；失败时整体回退 NONE（零行为变化）。
+     */
+    private val groupPersonaWiring: PersonaRuntimeWiring? = runCatching {
+        PersonaRuntimeWiring(
+            db = dbWrapper.database,
+            optionalSources = com.rhodes.privatechat.shared.domain.persona.context.PersonaOptionalSources(
+                impressions = operaImpressionsSource(dbWrapper.database),
+            ),
+        )
+    }.getOrNull()
+
     private val engine = GroupChatEngine(
         scope = workScope,
         store = store,
@@ -126,10 +140,15 @@ class GroupChatBridge internal constructor(
             settings = settingsRepo,
             config = config,
             plf = plf ?: PlfPromptPort.NONE,
+            personaContextProvider = groupPersonaWiring?.groupPromptProvider
+                ?: com.rhodes.privatechat.shared.domain.persona.context.GroupPersonaPromptContextProvider.NONE,
         ),
         aiClient = aiRouter,
         config = config,
         events = { event -> onEngineEvent(event) },
+        personaHooks = groupPersonaWiring?.hooks
+            ?: com.rhodes.privatechat.shared.domain.persona.context.PersonaBehaviorHooks.NONE,
+        onPersonaDiagnostic = { },
     )
 
     // MARK: - T56 A7 自动化接线钩子（计划状态 → DelayTaskLayer；默认 no-op，不改变既有行为）

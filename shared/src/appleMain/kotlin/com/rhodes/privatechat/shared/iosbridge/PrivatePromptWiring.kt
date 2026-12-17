@@ -8,6 +8,11 @@ import com.rhodes.privatechat.shared.domain.chat.PrivatePromptAssembler
 import com.rhodes.privatechat.shared.domain.chat.PromptBuildRequest
 import com.rhodes.privatechat.shared.domain.chat.RepositoryChatStore
 import com.rhodes.privatechat.shared.domain.chat.UserProfileView
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaKnowledgeSource
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaMemorySource
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaOptionalBlock
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaOptionalSources
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaPlfSource
 import com.rhodes.privatechat.shared.domain.plf.PlfPromptPort
 import com.rhodes.privatechat.shared.domain.knowledge.KnowledgeBaseService
 import com.rhodes.privatechat.shared.domain.memory.MemoryV2Pipeline
@@ -53,7 +58,7 @@ import kotlin.time.Clock
  */
 internal class PrivatePromptWiring(
     private val repo: ChatRepository,
-    dbWrapper: DatabaseWrapper,
+    private val dbWrapper: DatabaseWrapper,
     private val settings: SettingsRepository,
     /** PLF 注入端口（默认 NONE：关闭时零行为变化）。 */
     private val plfPrompt: PlfPromptPort = PlfPromptPort.NONE,
@@ -86,6 +91,32 @@ internal class PrivatePromptWiring(
         contextBuilder = KnowledgeBaseContextBuilder(repo.knowledgeBases, vectorService),
     )
 
+    /** M2-E：可选 Persona 上下文来源（Memory V2 / impressions / PLF / Knowledge 复用既有服务；仅读）。 */
+    private val personaOptionalSources: PersonaOptionalSources = PersonaOptionalSources(
+        memory = PersonaMemorySource { operatorId, _, query -> loadPersonaMemory(operatorId, query) },
+        impressions = operaImpressionsSource(dbWrapper.database),
+        plf = PersonaPlfSource { operatorId, surface, mode, query ->
+            runCatching {
+                plfPrompt.systemSuffix(
+                    com.rhodes.privatechat.shared.domain.plf.PlfPromptRequest(
+                        operatorId = operatorId,
+                        motive = mode,
+                        text = query,
+                        surface = if (surface == "group") com.rhodes.privatechat.shared.domain.plf.PlfSurface.GROUP else com.rhodes.privatechat.shared.domain.plf.PlfSurface.PRIVATE,
+                    ),
+                ).takeIf { it.isNotBlank() }?.let { PersonaOptionalBlock(it) }
+            }.getOrNull()
+        },
+        knowledge = PersonaKnowledgeSource { operatorId, query ->
+            runCatching { buildKnowledgeContext(operatorId, query).takeIf { it.isNotBlank() && it != "无" }?.let { PersonaOptionalBlock(it) } }.getOrNull()
+        },
+    )
+
+    /** M2-E 生产接线：Coordinator + Builder + Hooks + Prompt Provider。 */
+    val personaWiring: PersonaRuntimeWiring? = runCatching {
+        PersonaRuntimeWiring(dbWrapper.database, personaOptionalSources)
+    }.getOrNull()
+
     /** T15 私聊提示词组装器（四层 system + 参考资料边界块 + 历史 + 用户消息）。 */
     val promptAssembler = PrivatePromptAssembler(
         store = RepositoryChatStore(repo),
@@ -94,7 +125,31 @@ internal class PrivatePromptWiring(
         providers = buildProviders(),
         userProfileProvider = { userProfile() },
         plf = plfPrompt,
+        personaContextProvider = personaWiring?.privatePromptProvider
+            ?: com.rhodes.privatechat.shared.domain.persona.context.PersonaPromptContextProvider.NONE,
     )
+
+    /** M2-E：Memory V2 复用（仅聚合为 PersonaContext 的记忆块/来源追溯；Prompt 仍走既有通道，不重复注入）。 */
+    private suspend fun loadPersonaMemory(operatorId: String, query: String): PersonaOptionalBlock? {
+        val parts = ArrayList<String>()
+        runCatching {
+            if (memoryAllowed("PRIVATE_CHAT")) memoryV2.buildPrivateStableImpression(operatorId).takeIf { it.isNotBlank() }?.let { parts += it }
+        }
+        runCatching {
+            val sources = memoryV2.privateChatAllowedSources()
+            if (sources.isNotEmpty() && memoryAllowed("PRIVATE_CHAT")) {
+                memoryV2.buildPrivateChatMemoryContext(
+                    operatorId = operatorId, query = query, allowedSources = sources,
+                    allowPrivateVisualRecall = MemorySourceKind.PRIVATE_CHAT.name in sources,
+                ).takeIf { it.isNotBlank() }?.let { parts += it }
+            }
+        }
+        runCatching {
+            if (memoryAllowed("RELATIONSHIP")) memoryV2.buildRelationshipPrivateMemoryContext(operatorId, query).takeIf { it.isNotBlank() }?.let { parts += it }
+        }
+        if (parts.isEmpty()) return null
+        return PersonaOptionalBlock(parts.joinToString("\n"))
+    }
 
     /** 当前接线状态（供自检/日志显示，不含任何密钥/隐私内容）。 */
     val statusLine: String =

@@ -5,6 +5,12 @@ import com.rhodes.privatechat.shared.domain.chat.ChatStore
 import com.rhodes.privatechat.shared.domain.chat.SystemChatClock
 import com.rhodes.privatechat.shared.domain.chat.ChatClock
 import com.rhodes.privatechat.shared.domain.chat.withChatStageTimeout
+import com.rhodes.privatechat.shared.domain.persona.context.GroupPersonaMember
+import com.rhodes.privatechat.shared.domain.persona.context.GroupPersonaPromptContextProvider
+import com.rhodes.privatechat.shared.domain.persona.context.GroupPersonaPromptRequest
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaContext
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaContextPromptSegments
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaContextRenderer
 import com.rhodes.privatechat.shared.domain.plf.PlfPromptPort
 import com.rhodes.privatechat.shared.domain.plf.PlfPromptRequest
 import com.rhodes.privatechat.shared.domain.plf.PlfSurface
@@ -48,6 +54,8 @@ data class GroupPromptBuildRequest(
     val sourceMessageId: Long?,
     val userMessageAlreadyStored: Boolean,
     val turnElapsedMs: () -> Long,
+    /** M2-E：本轮真实 turnId（群 reply_turns.turnId 或 auto:<group>:<token>）；空串=未知。 */
+    val turnId: String = "",
 )
 
 /** 组装结果（引擎 runModelTurn 消费）。 */
@@ -61,9 +69,47 @@ data class GroupPromptBuildResult(
     val remainingHistoryCount: Int,
 )
 
+/**
+ * M2-E-Review-02 · 群聊轮次成员计划（Resolve 阶段产物，不可变）。
+ *
+ * 只承载「成员选择结果 + 轮次身份」，不包含已渲染 Prompt 或未提交的 BehaviorDecision Draft。
+ * - activeMembers 保持与原成员选择算法完全一致的顺序（session.members 顺序 mapNotNull 解析后按禁言过滤）。
+ * - sessionId 即群聊会话 ID（groupId）；turnId 为真实群 reply_turn id（或 auto:<group>:<token>）。
+ * - 触发标识：手动/gift/image 为已持久化用户消息 ID（batchIds/sourceMessageId/retryMessageId）；
+ *   auto 轮无用户消息，由 AutoChatPlan.token 与 turnId 表达（GroupChatEngine 的 auto_trigger:<token>）。
+ */
+data class GroupTurnPlan(
+    val groupId: String,
+    val sessionId: String,
+    val turnId: String,
+    val mode: String,
+    val isAuto: Boolean,
+    val isTempGroup: Boolean,
+    val session: ChatSession,
+    /** 已解析出的全部群成员（含禁言成员，保持 session.members 顺序）。 */
+    val members: List<Operator>,
+    /** 过滤禁言后的活跃成员（稳定顺序；非空由 Resolve 守卫保证）。 */
+    val activeMembers: List<Operator>,
+    /** 本轮已落库的触发消息 ID（手动批次/重试源；auto 为空）。 */
+    val triggerMessageIds: Set<Long> = emptySet(),
+)
+
 /** 群聊提示词组装端口（生产 = [DefaultGroupPromptAssembler]；测试可替换）。 */
 interface GroupPromptAssembler {
     suspend fun assemble(request: GroupPromptBuildRequest): GroupPromptBuildResult
+
+    /**
+     * M2-E-Review-02：Resolve 阶段——只解析群会话/名册/禁言并确定 activeMembers（含原有权限守卫异常），
+     * 不组装任何 Prompt。真实群聊主路径：resolveTurnPlan → Behavior pre → assemble(request, plan)。
+     * 默认返回 null（兼容自定义测试实现，退回旧入口 assemble(request)）。
+     */
+    suspend fun resolveTurnPlan(request: GroupPromptBuildRequest): GroupTurnPlan? = null
+
+    /**
+     * Final Assembly 阶段——使用已确定的 [plan] 组装最终 Prompt，不再重新选择成员。
+     * 默认实现回退旧入口（仅兼容未实现 resolve 的自定义测试实现）。
+     */
+    suspend fun assemble(request: GroupPromptBuildRequest, plan: GroupTurnPlan): GroupPromptBuildResult = assemble(request)
 
     /** 诊断（0.4.3 验收）：最近一次临时群回合实际注入的「成员私聊背景」块；实现方可返回 ""。 */
     fun lastTempGroupPrivateContext(): String = ""
@@ -196,11 +242,26 @@ class DefaultGroupPromptAssembler(
     private val engineV2: PromptEngineV2Assembler = PromptEngineV2Assembler(GroupPromptSegments.registry(includeChecklist = false)),
     /** 装配报告回调（只含段 id / 计数 / 跳过原因 / hash，不含正文或隐私；默认丢弃）。 */
     private val onAssemblyReport: (PromptAssemblyReport) -> Unit = {},
+    /**
+     * M2-E 群聊成员 Persona Context 提供者（默认 NONE：零行为变化；仅在 V2 分支被调用）。
+     * 只读聚合当前活跃成员的 Definition / Runtime / 已持久化 Decision / 印象；成员间严格隔离。
+     */
+    private val personaContextProvider: GroupPersonaPromptContextProvider = GroupPersonaPromptContextProvider.NONE,
+    /** M2-E 群聊扩展注册表装配器（M1 群聊基础段 + group.member.context）。 */
+    private val personaEngineV2: PromptEngineV2Assembler? = null,
 ) : GroupPromptAssembler {
 
     /** 最近一次 V2 装配生成的报告（Legacy 模式为 null；不含原文内容，可安全记录日志）。 */
     var lastAssemblyReport: PromptAssemblyReport? = null
         private set
+
+    /** M2-E：最近一次 V2 装配用到的群成员 PersonaContext（Legacy/未接线/失败时为空）。 */
+    var lastPersonaContexts: List<PersonaContext> = emptyList()
+        private set
+
+    private val personaAssembler: PromptEngineV2Assembler by lazy {
+        personaEngineV2 ?: PromptEngineV2Assembler(PersonaContextPromptSegments.groupRegistry(includeChecklist = false))
+    }
 
     /** 0.4.3 R4：临时群聊成员私聊背景采集（只读；非 tmpgroup_ 会话恒为空）。 */
     private val tempGroupPrivateContextBuilder = TempGroupPrivateContextBuilder(store, extras, settings)
@@ -283,14 +344,16 @@ class DefaultGroupPromptAssembler(
         }
     }
 
-    override suspend fun assemble(request: GroupPromptBuildRequest): GroupPromptBuildResult {
+    /**
+     * M2-E-Review-02 Resolve 阶段：原成员选择逻辑唯一实现（从 assemble 原样抽出，语义/顺序/守卫不变）。
+     * 只读群会话/名册/禁言；不读取/不组装 Prompt，不写数据库。
+     */
+    override suspend fun resolveTurnPlan(request: GroupPromptBuildRequest): GroupTurnPlan {
         val groupId = request.groupId
-        val mode = request.mode
-        val isAuto = request.isAuto
         // 0.4.3 R4：临时群聊严格按会话 id 前缀分流（既有 group_* 全部走原分支）。
         val isTempGroup = TempGroupIds.isTempGroup(groupId)
 
-        // === required 序列（oracle :1112-1176） ===
+        // === required 序列（oracle :1112-1176；与调整前 assemble 内完全一致） ===
         val session = required("群会话读取", "session_read", config.sessionReadMs) { store.getSession(groupId) }
             ?: throw GroupSessionUnavailableException()
         val memberIds = session.members.split(",").map { it.trim() }.filter { it.isNotBlank() }
@@ -313,6 +376,41 @@ class DefaultGroupPromptAssembler(
             if (members.isEmpty()) throw GroupMembersUnresolvedException()
             throw GroupAllMutedException()
         }
+        val triggerIds = buildSet {
+            addAll(request.batchIds)
+            request.retryMessageId?.let { add(it) }
+            request.sourceMessageId?.let { add(it) }
+        }
+        return GroupTurnPlan(
+            groupId = groupId,
+            sessionId = groupId,
+            turnId = request.turnId,
+            mode = request.mode,
+            isAuto = request.isAuto,
+            isTempGroup = isTempGroup,
+            session = session,
+            members = members,
+            activeMembers = activeMembers,
+            triggerMessageIds = triggerIds,
+        )
+    }
+
+    /** 旧入口（legacy/既有测试兼容）：内部等价 resolveTurnPlan → assemble(request, plan)。 */
+    override suspend fun assemble(request: GroupPromptBuildRequest): GroupPromptBuildResult =
+        assemble(request, resolveTurnPlan(request))
+
+    /**
+     * M2-E-Review-02 Final Assembly 阶段：使用已确定的 [plan]（activeMembers/session）组装最终 Prompt，
+     * 不再重新选择成员。Prompt 内容与调整前逐字节一致。
+     */
+    override suspend fun assemble(request: GroupPromptBuildRequest, plan: GroupTurnPlan): GroupPromptBuildResult {
+        val groupId = request.groupId
+        val mode = request.mode
+        val isAuto = request.isAuto
+        require(plan.groupId == groupId) { "GroupTurnPlan.groupId(${plan.groupId}) 与 request.groupId($groupId) 不一致" }
+        val isTempGroup = plan.isTempGroup
+        val session = plan.session
+        val activeMembers = plan.activeMembers
 
         val groupTurnState = required("群聊连续性读取", "group_turn_state_read", config.turnStateReadMs) {
             settings.getGroupTurnState(groupId)
@@ -591,27 +689,61 @@ class DefaultGroupPromptAssembler(
                     .filter { it.isNotBlank() }
                     .joinToString("\n\n")
             } else ""
+            val personaWired = personaContextProvider !== GroupPersonaPromptContextProvider.NONE
+            val personaContexts: List<PersonaContext> = if (personaWired) {
+                val groupRequest = GroupPersonaPromptRequest(
+                    groupId = groupId,
+                    turnId = request.turnId,
+                    phase = com.rhodes.privatechat.shared.domain.persona.behavior.DecisionPhase.PRE,
+                    nowMs = clock.nowMillis(),
+                    mode = mode,
+                    isAuto = request.isAuto,
+                    isTempGroup = isTempGroup,
+                    members = activeMembers.map { GroupPersonaMember(it.id, it.name) },
+                    userText = request.requestText,
+                )
+                try {
+                    withChatStageTimeout("group", "persona_context_read", 5_000L) {
+                        personaContextProvider.build(groupRequest)
+                    }.contexts
+                } catch (error: kotlinx.coroutines.CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    onStage("prompt_build", "persona_context_degraded")
+                    emptyList()
+                }
+            } else emptyList()
+            lastPersonaContexts = personaContexts
+            val v2Values = LinkedHashMap<String, String>(mapOf(
+                PromptRegistry.ID_APP_FOUNDATION to v2Sanitize(GroupPromptTexts.safetyBoundary()),
+                PrivatePromptSegments.ID_BEHAVIOR_BASE to v2Sanitize(editableBehavior),
+                GroupPromptSegments.ID_SCENE_MODE to v2Sanitize(foundationText + historyBoundaryText),
+                PromptRegistry.ID_PERSONA_IDENTITY to v2Sanitize(renderedTemplate),
+                GroupPromptSegments.ID_SCENE_TEMP_GROUP to v2Sanitize(tempGroupValue),
+                PromptRegistry.ID_VOICE_PLF to v2Sanitize(plfSuffix),
+                PromptRegistry.ID_OUTPUT_CONTRACT to v2Sanitize(contractText),
+                PrivatePromptSegments.ID_OUTPUT_NARRATION to v2Sanitize(narrationBase),
+            ))
+            if (personaWired) {
+                val spec = PersonaContextPromptSegments.GROUP_SPECS.first()
+                v2Values[spec.id] = PersonaContextRenderer.truncate(
+                    v2Sanitize(PersonaContextRenderer.groupMemberSegmentValue(personaContexts, spec.maxChars ?: 1100)),
+                    spec.maxChars ?: 1100,
+                )
+            }
             val assemblyContext = PromptAssemblyContext(
                 type = "group",
                 mode = mode,
-                values = mapOf(
-                    PromptRegistry.ID_APP_FOUNDATION to v2Sanitize(GroupPromptTexts.safetyBoundary()),
-                    PrivatePromptSegments.ID_BEHAVIOR_BASE to v2Sanitize(editableBehavior),
-                    GroupPromptSegments.ID_SCENE_MODE to v2Sanitize(foundationText + historyBoundaryText),
-                    PromptRegistry.ID_PERSONA_IDENTITY to v2Sanitize(renderedTemplate),
-                    GroupPromptSegments.ID_SCENE_TEMP_GROUP to v2Sanitize(tempGroupValue),
-                    PromptRegistry.ID_VOICE_PLF to v2Sanitize(plfSuffix),
-                    PromptRegistry.ID_OUTPUT_CONTRACT to v2Sanitize(contractText),
-                    PrivatePromptSegments.ID_OUTPUT_NARRATION to v2Sanitize(narrationBase),
-                ),
+                values = v2Values,
                 flags = mapOf(GroupPromptSegments.FLAG_IS_TEMP_GROUP to isTempGroup),
             )
-            val assemblyResult = engineV2.assemble(assemblyContext)
+            val assemblyResult = if (personaWired) personaAssembler.assemble(assemblyContext) else engineV2.assemble(assemblyContext)
             lastAssemblyReport = assemblyResult.report
             onAssemblyReport(assemblyResult.report)
             systemWithCustomProtocol = assemblyResult.text
         } else {
             lastAssemblyReport = null
+            lastPersonaContexts = emptyList()
             // 临时群：把模板/行为模块/旁白协议里「导演不在场」类硬约束替换为条件表述（既有 group_ 不动一字）。
             systemWithCustomProtocol = if (isTempGroup) TempGroupDirectorFrame.sanitize(rawSystemPrompt) else rawSystemPrompt
         }
