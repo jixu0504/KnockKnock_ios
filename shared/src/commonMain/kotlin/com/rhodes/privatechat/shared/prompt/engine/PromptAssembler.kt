@@ -1,6 +1,7 @@
 package com.rhodes.privatechat.shared.prompt.engine
 
 import com.rhodes.privatechat.shared.settings.SettingsRepository
+import kotlin.time.TimeSource
 
 /** 组装一次的结果。 */
 data class PromptAssemblyResult(
@@ -31,6 +32,7 @@ class PromptAssembler(
         context: PromptAssemblyContext,
         budget: PromptBudget? = null,
     ): PromptAssemblyResult {
+        val startedAt = TimeSource.Monotonic.markNow()
         val warnings = mutableListOf<String>()
         val ordered = registry.candidates(context.type, context.mode)
         val states = LinkedHashMap<String, PromptSegment>()
@@ -116,6 +118,7 @@ class PromptAssembler(
             budget = budget,
             warnings = warnings,
             contentHash = PromptAssemblyReport.fnv1a64Hex(text),
+            assemblyDurationMs = startedAt.elapsedNow().inWholeMilliseconds,
             correlation = context.correlation,
         )
         return PromptAssemblyResult(text, states.values.toList(), report)

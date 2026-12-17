@@ -168,6 +168,23 @@ final class AppGraphClient {
     /// 这里只暴露 shared 桥对象供其 extension 使用（不向上导出 Kotlin 类型）。
     var groupBridge: GroupChatBridge { graph.groups() }
 
+    // MARK: - R2 Beta 诊断（仅 Beta 诊断页调用；只读脱敏统计，不含正文）
+    /// 私聊生产 PromptAssemblyReport 的脱敏诊断 JSON（无正文/完整 session/token/密钥）。
+    func privatePromptAssemblyDiagnosticsJson() -> String {
+        graph.chatEngine().promptAssemblyDiagnosticsJson()
+    }
+
+    /// 群聊/自动群聊生产 PromptAssemblyReport 的脱敏诊断 JSON。
+    func groupPromptAssemblyDiagnosticsJson() -> String {
+        graph.groups().promptAssemblyDiagnosticsJson()
+    }
+
+    /// 清空内存中的诊断报告（不影响聊天/数据库）。
+    func clearPromptAssemblyReports() {
+        graph.chatEngine().clearPromptAssemblyReports()
+        graph.groups().clearPromptAssemblyReports()
+    }
+
     /// 知识库桥（T48）：Swift 包装在独立文件 `KnowledgeClient.swift` 中，
     /// 这里只暴露 shared 桥对象供其 extension 使用（不向上导出 Kotlin 类型）。
     var knowledgeBridge: KnowledgeBaseBridge { graph.knowledge() }

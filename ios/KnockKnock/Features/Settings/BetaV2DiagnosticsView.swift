@@ -15,6 +15,8 @@ struct BetaV2DiagnosticsView: View {
     @EnvironmentObject private var environment: AppEnvironment
     @Environment(\.dismiss) private var dismiss
     @State private var scrollOffset: CGFloat = 0
+    @State private var reports: [BetaPromptReportDiagnostic] = []
+    @State private var reportStatus: String = ""
 
     private var store: BetaPromptEngineV2Store { environment.betaV2 }
 
@@ -33,6 +35,7 @@ struct BetaV2DiagnosticsView: View {
                         statusGroup
                         switchGroup
                         rollbackGroup
+                        reportGroup
                         footerGroup
                     }
                     .padding(.horizontal, KnockTokens.screenPadding)
@@ -53,6 +56,7 @@ struct BetaV2DiagnosticsView: View {
         .task {
             // 进入页面再次按策略对齐（正式版恒 false；Beta 按显式开关恢复）。
             store.enforcePolicy(reason: "diagnostics-open")
+            reloadReports()
         }
     }
 
@@ -134,6 +138,94 @@ struct BetaV2DiagnosticsView: View {
                 }
             }
         }
+    }
+
+    /// M2-F-08-R2：生产 PromptAssemblyReport 的脱敏诊断观察/本地导出（仅内存统计，不含任何正文）。
+    private var reportGroup: some View {
+        SettingsKnockGroup(
+            "Prompt 报告诊断（脱敏）",
+            systemImage: "doc.text.magnifyingglass",
+            footer: "仅展示最近 30 条生产 sink 的脱敏统计：surface/mode/turn 短标签/耗时/字符与估算 token/段 skip/trim/warning/成员预算块名。不含 Prompt 正文、聊天原文、私人记忆、密钥、路径、完整 sessionId 或成员姓名；不联网。"
+        ) {
+            KnockPanel {
+                VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
+                    HStack(spacing: KnockTokens.spacingS) {
+                        Button("刷新") { reloadReports() }
+                            .buttonStyle(KnockSecondaryButtonStyle())
+                        Button("清空内存报告") {
+                            BetaPromptAssemblyDiagnosticsClient.clear()
+                            reloadReports()
+                            reportStatus = "已清空内存诊断报告（不影响聊天与数据库）"
+                        }
+                        .buttonStyle(KnockSecondaryButtonStyle())
+                        Button("导出 JSON") {
+                            if let name = BetaPromptAssemblyDiagnosticsClient.exportToDocuments() {
+                                reportStatus = "已导出到 Documents/\(name)"
+                            } else {
+                                reportStatus = "导出失败（无报告或无 Documents 权限）"
+                            }
+                        }
+                        .buttonStyle(KnockSecondaryButtonStyle())
+                    }
+                    if !reportStatus.isEmpty {
+                        KnockText(reportStatus, role: .caption, color: KnockTokens.textSecondary)
+                    }
+                    if reports.isEmpty {
+                        KnockText("暂无报告：先在 Beta 中发送一轮私聊或群聊消息，再回到本页刷新。", role: .caption, color: KnockTokens.textSecondary)
+                    } else {
+                        KnockText("共 \(reports.count) 条生产报告（显示最近 \(min(reports.count, 10)) 条）", role: .captionStrong)
+                        ForEach(Array(reports.reversed().prefix(10))) { report in
+                            reportRow(report)
+                            KnockDivider()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func reportRow(_ report: BetaPromptReportDiagnostic) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            KnockText(
+                "\(report.surface) · \(report.mode)\(report.isAuto ? " (auto)" : "")\(report.isTempGroup ? " (temp)" : "") · \(report.turnTag)",
+                role: .captionStrong
+            )
+            KnockText(
+                "engine=\(report.engine) duration=\(report.durationMs)ms chars=\(report.totalChars) estTokens=\(report.totalEstimatedTokens) "
+                    + "segments \(report.includedCount)+/\(report.skippedCount)- trimmed=\(report.trimmedCount) hash=\(report.contentHash.prefix(8))",
+                role: .mono,
+                color: KnockTokens.textTertiary
+            )
+            if !report.warnings.isEmpty {
+                KnockText("warnings: \(report.warnings.joined(separator: ", "))", role: .caption, color: KnockTokens.textSecondary)
+            }
+            let notable = report.skippedSegments
+            if !notable.isEmpty {
+                KnockText(
+                    "非完整段: " + notable.prefix(6).map { s in
+                        "\(s.id)\(s.included ? "(trim \(s.trimmedChars))" : "(skip \(s.skipReason))")"
+                    }.joined(separator: " · "),
+                    role: .caption,
+                    color: KnockTokens.textSecondary
+                )
+            }
+            if let m = report.memberReport {
+                KnockText(
+                    "成员预算: \(m.memberCount) 人 \(m.rawChars)→\(m.finalChars)/\(m.budgetChars) trimmed=\(m.trimmedChars) reason=\(m.reason)",
+                    role: .caption,
+                    color: KnockTokens.textSecondary
+                )
+                KnockText(
+                    m.members.prefix(8).map { "\($0.characterTag):\($0.status) \($0.finalChars)ch" }.joined(separator: " · "),
+                    role: .mono,
+                    color: KnockTokens.textTertiary
+                )
+            }
+        }
+    }
+
+    private func reloadReports() {
+        reports = BetaPromptAssemblyDiagnosticsClient.load()
     }
 
     private var footerGroup: some View {

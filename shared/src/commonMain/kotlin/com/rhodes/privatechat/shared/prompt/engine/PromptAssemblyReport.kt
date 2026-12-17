@@ -42,6 +42,8 @@ data class PromptAssemblyReport(
     val budget: PromptBudget? = null,
     val warnings: List<String> = emptyList(),
     val contentHash: String,
+    /** M2-F-08-R1：单次 Prompt 组装耗时（毫秒；诊断/性能观察用，不含模型请求）。 */
+    val assemblyDurationMs: Long? = null,
     /** M2-F-06：稳定消费者路由用关联元数据（只含规整标识，不含正文/私人内容）；旧测试/构造保持 null。 */
     val correlation: PromptAssemblyCorrelation? = null,
     /** M2-F-06：群聊成员人格段边界预算报告（仅群聊 V2 接线时存在；不含正文）。 */

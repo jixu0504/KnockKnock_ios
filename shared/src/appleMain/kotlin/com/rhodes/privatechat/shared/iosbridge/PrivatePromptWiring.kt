@@ -73,6 +73,14 @@ internal class PrivatePromptWiring(
 ) {
     /** 当前 Wiring 的稳定报告消费者（供诊断/自检只读查询，不含正文）。 */
     val promptAssemblyReports: PromptAssemblySink = promptAssemblySink
+
+    /** R2：脱敏报告诊断 JSON（仅 Beta 诊断页调用；无正文/完整 session/密钥/路径）。 */
+    fun promptAssemblyDiagnosticsJson(): String =
+        (promptAssemblySink as? PromptAssemblyReportStore)?.diagnosticsJson() ?: "[]"
+
+    fun clearPromptAssemblyReports() {
+        (promptAssemblySink as? PromptAssemblyReportStore)?.clear()
+    }
     private val providerResolver = com.rhodes.privatechat.shared.network.ProviderConfigResolver(settings)
     private val codec = DefaultReplyCodec()
 

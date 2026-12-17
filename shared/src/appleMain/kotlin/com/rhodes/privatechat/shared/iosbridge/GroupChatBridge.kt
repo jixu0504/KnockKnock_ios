@@ -102,6 +102,14 @@ class GroupChatBridge internal constructor(
     private val promptAssemblySink: PromptAssemblySink = PromptAssemblyReportStore(),
 ) {
     val promptAssemblyReports: PromptAssemblySink = promptAssemblySink
+
+    /** R2：Beta 诊断用脱敏 PromptAssemblyReport JSON（群聊/自动群聊生产 sink；无正文/完整标识）。 */
+    fun promptAssemblyDiagnosticsJson(): String =
+        (promptAssemblySink as? PromptAssemblyReportStore)?.diagnosticsJson() ?: "[]"
+
+    fun clearPromptAssemblyReports() {
+        (promptAssemblySink as? PromptAssemblyReportStore)?.clear()
+    }
     private val lock = Any()
 
     private val store = RepositoryChatStore(chatRepo)

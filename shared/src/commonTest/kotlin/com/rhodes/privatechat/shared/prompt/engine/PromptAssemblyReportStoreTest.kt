@@ -91,6 +91,53 @@ class PromptAssemblyReportStoreTest {
     }
 
     @Test
+    fun diagnosticsJsonIsSanitizedCorrelatedAndIncludesBudgetTimingStats() {
+        val store = PromptAssemblyReportStore(maxReports = 4)
+        val c = PromptAssemblyCorrelation.of(
+            surface = "group", sessionId = "session_secret_abc", turnId = "turn_secret_xyz",
+            mode = "offline", templateMode = "auto", isAuto = true, isTempGroup = true,
+        )
+        val r = PromptAssemblyReport(
+            type = "group", mode = "offline",
+            segments = listOf(
+                PromptSegmentReport("app.foundation", PromptCategory.FOUNDATION, 10, true, "fixed", true, 120, 40, 0, maxChars = null),
+                PromptSegmentReport("memory.context", PromptCategory.MEMORY, 60, false, "memory", false, 0, 0, 0, skipReason = "budget_exceeded", maxChars = 600),
+                PromptSegmentReport("group.member.context", PromptCategory.PERSONA, 65, false, "persona", true, 900, 300, 200, maxChars = 1100),
+            ),
+            totalChars = 1020, totalEstimatedTokens = 340, warnings = listOf("optional_trimmed"),
+            contentHash = "deadbeefcafebabe", assemblyDurationMs = 17L, correlation = c,
+            memberReport = GroupMemberBudgetReport(
+                budgetChars = 1100, headerChars = 60, memberCount = 2, rawChars = 3000, finalChars = 1100, trimmedChars = 1900,
+                reason = GroupMemberBudgetReport.REASON_MEMBER_BUDGET_APPLIED,
+                members = listOf(
+                    GroupMemberReport("阿米娅", 1500, 550, listOf("traits", "canon"), listOf("impression"), GroupMemberReport.STATUS_TRUNCATED, GroupMemberBudgetReport.REASON_MEMBER_BUDGET_APPLIED),
+                ),
+            ),
+        )
+        store.publish(r)
+        val json = store.diagnosticsJson()
+        val hashSession = "s_" + PromptAssemblyReport.fnv1a64Hex("session_secret_abc").take(8)
+        val hashTurn = "t_" + PromptAssemblyReport.fnv1a64Hex("turn_secret_xyz").take(8)
+        val hashChar = "m_" + PromptAssemblyReport.fnv1a64Hex("阿米娅").take(8)
+        for (expected in listOf(
+            "\"surface\":\"group\"", "\"mode\":\"offline\"", "\"templateMode\":\"auto\"",
+            "\"isAuto\":true", "\"isTempGroup\":true", "\"durationMs\":17", "\"totalChars\":1020",
+            "\"totalEstimatedTokens\":340", "\"contentHash\":\"deadbeefcafebabe\"",
+            "\"id\":\"memory.context\"", "\"skipReason\":\"budget_exceeded\"", "\"trimmedChars\":200",
+            "\"warnings\":[\"optional_trimmed\"]", "\"budgetChars\":1100", "\"memberCount\":2",
+            hashSession, hashTurn, hashChar, "\"status\":\"truncated\"",
+        )) assertTrue(json.contains(expected), "诊断 JSON 缺少/格式异常：$expected")
+        for (secret in listOf("session_secret_abc", "turn_secret_xyz", "阿米娅", "Prompt 正文", "api_key", "/Users/")) {
+            assertTrue(!json.contains(secret), "诊断 JSON 泄漏敏感/完整标识：$secret")
+        }
+        assertTrue(json.startsWith("["))
+        // 限条数
+        repeat(5) { store.publish(r) }
+        val limited = store.diagnosticsJson(limit = 2)
+        assertEquals(2, Regex("\"engine\"").findAll(limited).count())
+    }
+
+    @Test
     fun sinkExceptionIsolationAndSafePayloadNeverContainPromptContent() {
         // 自定义 sink 抛异常时 publishPromptAssemblyReport 不抛
         val throwing = PromptAssemblySink { throw IllegalStateException("boom secret") }

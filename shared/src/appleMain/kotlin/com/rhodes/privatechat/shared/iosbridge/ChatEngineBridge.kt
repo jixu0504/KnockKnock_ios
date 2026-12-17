@@ -80,9 +80,19 @@ class ChatEngineBridge internal constructor(
      * T45：真实提示词/记忆/知识库接线。构造失败（依赖缺失等极端情况）→ 保留 DemoPromptAssembler
      * 回退并记录，聊天本身不受影响。
      */
+    /** 真实提示词/记忆/知识库接线。构造失败（依赖缺失等极端情况）→ 保留 DemoPromptAssembler
+     * 回退并记录，聊天本身不受影响。
+     */
     private val promptWiring: PrivatePromptWiring? = runCatching {
         PrivatePromptWiring(chatRepo, dbWrapper, settingsRepo, plfPrompt = plf ?: com.rhodes.privatechat.shared.domain.plf.PlfPromptPort.NONE)
     }.onFailure { wiringLog("构造失败，回退 DemoPromptAssembler：${it.message}") }.getOrNull()
+
+    /** R2：Beta 诊断用脱敏 PromptAssemblyReport JSON（私聊生产 sink；无正文/完整标识）。 */
+    fun promptAssemblyDiagnosticsJson(): String = promptWiring?.promptAssemblyDiagnosticsJson() ?: "[]"
+
+    fun clearPromptAssemblyReports() {
+        promptWiring?.clearPromptAssemblyReports()
+    }
 
     /** 真实供应商配置解析（SettingsRepository + Keychain）；每次发送重新解析。 */
     private val providerResolver = ProviderConfigResolver(settingsRepo)
