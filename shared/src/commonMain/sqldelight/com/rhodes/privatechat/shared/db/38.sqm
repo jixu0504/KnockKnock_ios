@@ -1,0 +1,42 @@
+-- 迁移 38：schema 38 → 39（M2-D：behavior_decisions + 索引；决策摘要，不复制 Character State）。
+--
+-- 只建新表/新索引，不碰任何既有表（character_definitions / character_state / character_state_events /
+-- character_session_state / operators 等全部保持不变）。
+-- 表定义在 BehaviorDecisions.sq 中同样声明：fresh 安装走 .sq create 路径，本文件负责已有库升级。
+-- 依据：docs/敲敲-M2-Design-01-Persona-Runtime-2.0总体架构设计.md §6.1（behavior_decisions）/ §6.5（M2-D → 38.sqm → schema 39）
+-- 以及 docs/敲敲-M2-D-Design-01-Behavior-Engine行为引擎设计.md §6（Schema 39 裁决 D-5）。
+
+CREATE TABLE IF NOT EXISTS behavior_decisions (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    decision_id TEXT NOT NULL UNIQUE,
+    character_id TEXT NOT NULL,
+    session_id TEXT NOT NULL DEFAULT '',
+    turn_id TEXT NOT NULL DEFAULT '',
+    phase TEXT NOT NULL DEFAULT 'pre',
+    scope TEXT NOT NULL DEFAULT 'global',
+    origin TEXT NOT NULL DEFAULT 'rule',
+    status TEXT NOT NULL DEFAULT 'proposed',
+    input_revision INTEGER NOT NULL DEFAULT 0,
+    intent TEXT NOT NULL DEFAULT '',
+    interaction_style TEXT NOT NULL DEFAULT '',
+    initiative TEXT NOT NULL DEFAULT '',
+    emotional_expression TEXT NOT NULL DEFAULT '',
+    conflict_strategy TEXT NOT NULL DEFAULT '',
+    social_boundary TEXT NOT NULL DEFAULT '',
+    confidence REAL,
+    rule_hits_json TEXT NOT NULL DEFAULT '[]',
+    state_proposal_json TEXT NOT NULL DEFAULT '[]',
+    validation_json TEXT NOT NULL DEFAULT '{}',
+    applied_event_ids TEXT NOT NULL DEFAULT '[]',
+    failure_reason TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS behavior_decisions_char_created ON behavior_decisions(character_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS behavior_decisions_turn_id ON behavior_decisions(turn_id);
+
+CREATE INDEX IF NOT EXISTS behavior_decisions_session ON behavior_decisions(session_id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS behavior_decisions_turn_phase_scope ON behavior_decisions(character_id, session_id, turn_id, phase, scope) WHERE turn_id <> '';

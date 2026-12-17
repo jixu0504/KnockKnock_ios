@@ -55,6 +55,28 @@ import kotlinx.serialization.json.Json
  * - Decision-01 自动 bootstrap：applyGlobal/applySession 遇到快照缺失时，同一事务内先建默认快照（revision=1）+ init
  *   事件（snapshot_rev=1），再应用本次请求（revision=2）；无效首次写整体回滚（不留 init 行/事件）并返回 InvalidRequest。
  */
+/**
+ * M2-D 衔接（同一 db.transaction 内执行的事务收尾摘要，供 BehaviorDecision 原子写入使用）：
+ * Repository 在状态写入事务内、写入事件之后、事务返回之前调用 `txFinalizer`；钩子抛出的任何异常都会让
+ * 整个事务 ROLLBACK（状态/事件/决策同生共死）。`outcome` ∈ applied / already_applied / partial_duplicate /
+ * invalid_request；仅在这些非异常路径调用（bootstrap 无效回滚、CAS 冲突、BUSY 重试等异常路径不调用）。
+ */
+data class StateTxSummary(
+    val scope: String,
+    val outcome: String,
+    val eventIds: List<String>,
+    val invalidCode: String = "",
+    val invalidDetail: String = "",
+    val missingKinds: List<String> = emptyList(),
+) {
+    companion object {
+        const val APPLIED = "applied"
+        const val ALREADY_APPLIED = "already_applied"
+        const val PARTIAL_DUPLICATE = "partial_duplicate"
+        const val INVALID_REQUEST = "invalid_request"
+    }
+}
+
 class CharacterStateRepository(
     private val db: RhodesDatabase,
     private val sqliteErrorClassifier: SqliteErrorClassifier = platformSqliteErrorClassifier(),
@@ -472,14 +494,23 @@ class CharacterStateRepository(
         source: String = EventSource.RULE,
         decisionId: String = "",
         cause: String = "",
+        /** M2-D：与本次状态写入同一事务执行的收尾钩子（null=旧行为不变）；异常→整事务回滚。 */
+        txFinalizer: ((StateTxSummary) -> Unit)? = null,
+        /**
+         * M2-D-Review-01：本次调用的最大尝试次数（默认 [MAX_ATTEMPTS]=2，保持 M2-B/M2-C 既有行为）。
+         * Coordinator 传入 1：禁止 Repository 用旧请求内部重试，冲突/BUSY 立即返回给 Coordinator，
+         * 由 Coordinator 重新读取最新状态、重新执行 BehaviorEngine + StateUpdater 后再试。
+         */
+        maxAttempts: Int = MAX_ATTEMPTS,
     ): ApplyStateResult {
+        if (maxAttempts < 1) throw StateInvariantException("maxAttempts must be >= 1, got $maxAttempts")
         if (phase !in EventPhase.ALL) return ApplyStateResult.InvalidRequest("INVALID_PHASE", "phase=$phase")
         if (source !in EventSource.ALL) return ApplyStateResult.InvalidRequest("INVALID_SOURCE", "source=$source")
         val resetOnly = isResetOnly(requests)
         val effPhase = if (resetOnly) EventPhase.SYSTEM else phase
         val effSource = if (resetOnly) EventSource.MANUAL else source
         var attempt = 0
-        while (attempt < MAX_ATTEMPTS) {
+        while (attempt < maxAttempts) {
             attempt++
             var outcome: ApplyStateResult? = null
             try {
@@ -520,10 +551,12 @@ class CharacterStateRepository(
                     }
                     if (existingIds.isNotEmpty() && missingKinds.isEmpty()) {
                         outcome = ApplyStateResult.AlreadyApplied(existingIds)
+                        txFinalizer?.invoke(StateTxSummary(StateScope.GLOBAL, StateTxSummary.ALREADY_APPLIED, existingIds))
                         return@transaction
                     }
                     if (existingIds.isNotEmpty()) {
                         outcome = ApplyStateResult.PartialDuplicate(existingEventIds = existingIds, missingKinds = missingKinds)
+                        txFinalizer?.invoke(StateTxSummary(StateScope.GLOBAL, StateTxSummary.PARTIAL_DUPLICATE, existingIds, missingKinds = missingKinds))
                         return@transaction
                     }
                     // ---- 时间与保护判定（全部基于本次事务内读取的最新 row 重新计算） ----
@@ -555,6 +588,7 @@ class CharacterStateRepository(
                         // 首次写（bootstrap）无效：抛异常回滚刚写入的 init 行/事件，外层转 InvalidRequest
                         if (bootstrapped) throw StateBootstrapInvalidException(plan.code, plan.detail)
                         outcome = ApplyStateResult.InvalidRequest(plan.code, plan.detail)
+                        txFinalizer?.invoke(StateTxSummary(StateScope.GLOBAL, StateTxSummary.INVALID_REQUEST, emptyList(), plan.code, plan.detail))
                         return@transaction
                     }
                     plan as CharacterStateRules.PlanResult.Ok
@@ -622,17 +656,19 @@ class CharacterStateRepository(
                             newRevision, span, ev.confidence, nowMs,
                         )
                     }
+                    val appliedEvents = eq.getEventsForRevision(characterId, StateScope.GLOBAL, "", newRevision, eventMapper).executeAsList()
                     outcome = ApplyStateResult.Applied(
                         newState,
-                        eq.getEventsForRevision(characterId, StateScope.GLOBAL, "", newRevision, eventMapper).executeAsList(),
+                        appliedEvents,
                         span, entered, autoExited, bootstrapped,
                     )
+                    txFinalizer?.invoke(StateTxSummary(StateScope.GLOBAL, StateTxSummary.APPLIED, appliedEvents.map { it.eventId }))
                 }
             } catch (e: StateBootstrapInvalidException) {
                 // init 行/事件已随事务回滚；无效请求不留下任何数据
                 return ApplyStateResult.InvalidRequest(e.code, e.detail)
             } catch (e: StateConflictException) {
-                if (attempt < MAX_ATTEMPTS) continue else return ApplyStateResult.Conflict
+                if (attempt < maxAttempts) continue else return ApplyStateResult.Conflict
             } catch (e: StateInvariantException) {
                 throw e
             } catch (e: CancellationException) {
@@ -641,7 +677,7 @@ class CharacterStateRepository(
                 throw e
             } catch (e: Throwable) {
                 when (sqliteErrorClassifier.classify(e)) {
-                    SqliteLockKind.BUSY -> if (attempt < MAX_ATTEMPTS) continue else return ApplyStateResult.DatabaseBusy(e)
+                    SqliteLockKind.BUSY -> if (attempt < maxAttempts) continue else return ApplyStateResult.DatabaseBusy(e)
                     SqliteLockKind.LOCKED -> return ApplyStateResult.DatabaseLocked(e)
                     SqliteLockKind.NONE -> return ApplyStateResult.DatabaseError(e)
                 }
@@ -666,7 +702,12 @@ class CharacterStateRepository(
         source: String = EventSource.RULE,
         decisionId: String = "",
         cause: String = "",
+        /** M2-D：与本次状态写入同一事务执行的收尾钩子（null=旧行为不变）；异常→整事务回滚。 */
+        txFinalizer: ((StateTxSummary) -> Unit)? = null,
+        /** M2-D-Review-01：最大尝试次数（默认 [MAX_ATTEMPTS]=2）；Coordinator 传 1，禁止旧请求内部重试。 */
+        maxAttempts: Int = MAX_ATTEMPTS,
     ): SessionApplyStateResult {
+        if (maxAttempts < 1) throw StateInvariantException("maxAttempts must be >= 1, got $maxAttempts")
         if (sessionId.isBlank()) return SessionApplyStateResult.InvalidRequest("INVALID_SESSION", "sessionId is blank")
         if (phase !in EventPhase.ALL) return SessionApplyStateResult.InvalidRequest("INVALID_PHASE", "phase=$phase")
         if (source !in EventSource.ALL) return SessionApplyStateResult.InvalidRequest("INVALID_SOURCE", "source=$source")
@@ -674,7 +715,7 @@ class CharacterStateRepository(
         val effPhase = if (resetOnly) EventPhase.SYSTEM else phase
         val effSource = if (resetOnly) EventSource.MANUAL else source
         var attempt = 0
-        while (attempt < MAX_ATTEMPTS) {
+        while (attempt < maxAttempts) {
             attempt++
             var outcome: SessionApplyStateResult? = null
             try {
@@ -712,10 +753,12 @@ class CharacterStateRepository(
                     }
                     if (existingIds.isNotEmpty() && missingKinds.isEmpty()) {
                         outcome = SessionApplyStateResult.AlreadyApplied(existingIds)
+                        txFinalizer?.invoke(StateTxSummary(StateScope.SESSION, StateTxSummary.ALREADY_APPLIED, existingIds))
                         return@transaction
                     }
                     if (existingIds.isNotEmpty()) {
                         outcome = SessionApplyStateResult.PartialDuplicate(existingEventIds = existingIds, missingKinds = missingKinds)
+                        txFinalizer?.invoke(StateTxSummary(StateScope.SESSION, StateTxSummary.PARTIAL_DUPLICATE, existingIds, missingKinds = missingKinds))
                         return@transaction
                     }
                     val wasProtected = row.isProtected
@@ -745,6 +788,7 @@ class CharacterStateRepository(
                     if (plan is CharacterStateRules.PlanResult.Invalid) {
                         if (bootstrapped) throw StateBootstrapInvalidException(plan.code, plan.detail)
                         outcome = SessionApplyStateResult.InvalidRequest(plan.code, plan.detail)
+                        txFinalizer?.invoke(StateTxSummary(StateScope.SESSION, StateTxSummary.INVALID_REQUEST, emptyList(), plan.code, plan.detail))
                         return@transaction
                     }
                     plan as CharacterStateRules.PlanResult.Ok
@@ -811,16 +855,18 @@ class CharacterStateRepository(
                             newRevision, span, ev.confidence, nowMs,
                         )
                     }
+                    val appliedEvents = eq.getEventsForRevision(characterId, StateScope.SESSION, sessionId, newRevision, eventMapper).executeAsList()
                     outcome = SessionApplyStateResult.Applied(
                         newState,
-                        eq.getEventsForRevision(characterId, StateScope.SESSION, sessionId, newRevision, eventMapper).executeAsList(),
+                        appliedEvents,
                         span, entered, autoExited, bootstrapped,
                     )
+                    txFinalizer?.invoke(StateTxSummary(StateScope.SESSION, StateTxSummary.APPLIED, appliedEvents.map { it.eventId }))
                 }
             } catch (e: StateBootstrapInvalidException) {
                 return SessionApplyStateResult.InvalidRequest(e.code, e.detail)
             } catch (e: StateConflictException) {
-                if (attempt < MAX_ATTEMPTS) continue else return SessionApplyStateResult.Conflict
+                if (attempt < maxAttempts) continue else return SessionApplyStateResult.Conflict
             } catch (e: StateInvariantException) {
                 throw e
             } catch (e: CancellationException) {
@@ -829,7 +875,7 @@ class CharacterStateRepository(
                 throw e
             } catch (e: Throwable) {
                 when (sqliteErrorClassifier.classify(e)) {
-                    SqliteLockKind.BUSY -> if (attempt < MAX_ATTEMPTS) continue else return SessionApplyStateResult.DatabaseBusy(e)
+                    SqliteLockKind.BUSY -> if (attempt < maxAttempts) continue else return SessionApplyStateResult.DatabaseBusy(e)
                     SqliteLockKind.LOCKED -> return SessionApplyStateResult.DatabaseLocked(e)
                     SqliteLockKind.NONE -> return SessionApplyStateResult.DatabaseError(e)
                 }

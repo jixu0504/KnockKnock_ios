@@ -16,7 +16,7 @@ import platform.Foundation.NSUUID
 /**
  * M2-B-01 · Character Runtime 状态持久化真实 SQLite 路径测试（appleTest → macosArm64Test）。
  *
- * 覆盖：fresh schema 38 / 迁移 36→37→38（数据保留、sqlite_master 差异、重开幂等、单独调用 Schema.migrate）/
+ * 覆盖：fresh schema 39（M2-D 起；原 38）/ 迁移 36→37→38→39（数据保留、sqlite_master 差异、重开幂等、单独调用 Schema.migrate）/
  * Repository 初始化原子性 / 只读不写库 / 更新与事件 / 去重 / 非法请求 / 正常衰减（24h 上限、回拨）/
  * 时间异常保护（进入、冻结、自动解除、用户确认解除、拒绝回拨、discarded 累计、单调性）/
  * 条件更新冲突回滚重试 / 会话隔离与独立 revision / 回放一致性 / 非冲突 DB 错误不伪装为 Conflict。
@@ -82,10 +82,18 @@ class CharacterStateSqlTest {
         "character_state_events_char_rev",
         "character_session_state_session",
     )
+    private val m2dTables = listOf("behavior_decisions")
+    private val m2dIndexes = listOf(
+        "behavior_decisions_char_created",
+        "behavior_decisions_turn_id",
+        "behavior_decisions_session",
+        "behavior_decisions_turn_phase_scope",
+    )
 
+    /** 构造 v36 形态：删掉 M2-B 与 M2-D 的运行时表（M2-D 38.sqm 建 behavior_decisions）。 */
     private fun dropM2bObjects(driver: SqlDriver) {
-        for (t in m2bTables) exec(driver, "DROP TABLE IF EXISTS $t")
-        for (i in m2bIndexes) exec(driver, "DROP INDEX IF EXISTS $i")
+        for (t in m2bTables + m2dTables) exec(driver, "DROP TABLE IF EXISTS $t")
+        for (i in m2bIndexes + m2dIndexes) exec(driver, "DROP INDEX IF EXISTS $i")
     }
 
     private fun objectNames(driver: SqlDriver): Set<String> =
@@ -99,17 +107,15 @@ class CharacterStateSqlTest {
     // ===================== 1. Schema / Migration =====================
 
     @Test
-    fun freshSchema38HasRuntimeTablesAndIndexes() {
+    fun freshSchema39HasRuntimeTablesAndIndexes() {
         val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
         try {
-            assertEquals(38L, RhodesDatabase.Schema.version, "37 个迁移 + 1 = 38")
-            assertEquals(38L, queryLong(driver, "PRAGMA user_version"))
+            assertEquals(39L, RhodesDatabase.Schema.version, "38 个迁移 + 1 = 39（M2-D 38.sqm）")
+            assertEquals(39L, queryLong(driver, "PRAGMA user_version"))
             val tables = queryStrings(driver, "SELECT name FROM sqlite_master WHERE type='table'").toSet()
-            for (t in m2bTables) assertTrue(t in tables, "缺少表 $t")
+            for (t in m2bTables + m2dTables) assertTrue(t in tables, "缺少表 $t")
             val indexes = queryStrings(driver, "SELECT name FROM sqlite_master WHERE type='index'").toSet()
-            for (i in m2bIndexes) assertTrue(i in indexes, "缺少索引 $i")
-            // 不提前建 behavior_decisions
-            assertTrue("behavior_decisions" !in tables, "M2-B-01 不得建 behavior_decisions")
+            for (i in m2bIndexes + m2dIndexes) assertTrue(i in indexes, "缺少索引 $i")
             assertTrue("character_definitions" in tables)
         } finally {
             driver.close()
@@ -142,18 +148,23 @@ class CharacterStateSqlTest {
         }
         val d2 = NativeSqliteDriver(RhodesDatabase.Schema, name)
         try {
-            assertEquals(38L, queryLong(d2, "PRAGMA user_version"), "36 → 38 自动迁移后 user_version")
+            assertEquals(39L, queryLong(d2, "PRAGMA user_version"), "36 → 39 自动迁移后 user_version")
             val after = objectNames(d2)
             val expectedNew = setOf(
                 "table|character_state",
                 "table|character_state_events",
                 "table|character_session_state",
+                "table|behavior_decisions",
                 "index|character_state_events_char_created",
                 "index|character_state_events_session_created",
                 "index|character_state_events_char_rev",
                 "index|character_session_state_session",
+                "index|behavior_decisions_char_created",
+                "index|behavior_decisions_turn_id",
+                "index|behavior_decisions_session",
+                "index|behavior_decisions_turn_phase_scope",
             )
-            assertEquals(expectedNew, after - beforeObjects, "迁移新增对象应恰为 3 表 + 4 索引")
+            assertEquals(expectedNew, after - beforeObjects, "迁移新增对象应恰为 4 表 + 8 索引")
             assertEquals(beforeObjects, after - expectedNew, "其余原有对象必须保持不变")
             // 既有数据保留（字节级）
             assertEquals(legacyPrivate, queryStrings(d2, "SELECT privatePrompt FROM operators WHERE id='op_m'").single())
@@ -213,7 +224,7 @@ class CharacterStateSqlTest {
         }
         val d2 = NativeSqliteDriver(RhodesDatabase.Schema, name)
         try {
-            assertEquals(38L, queryLong(d2, "PRAGMA user_version"))
+            assertEquals(39L, queryLong(d2, "PRAGMA user_version"))
             val repo = counterRepo(RhodesDatabase(d2))
             assertTrue(repo.initialize("op_r", t0) is CharacterStateRepository.InitStateResult.Initialized)
             val ap = repo.applyGlobal(
@@ -230,7 +241,7 @@ class CharacterStateSqlTest {
         }
         val d3 = NativeSqliteDriver(RhodesDatabase.Schema, name)
         try {
-            assertEquals(38L, queryLong(d3, "PRAGMA user_version"), "重开仍为 38（不重复迁移）")
+            assertEquals(39L, queryLong(d3, "PRAGMA user_version"), "重开仍为 39（不重复迁移）")
             val tables = queryStrings(d3, "SELECT name FROM sqlite_master WHERE type='table'").toSet()
             for (t in m2bTables) assertTrue(t in tables)
             assertEquals("原文R", queryStrings(d3, "SELECT privatePrompt FROM operators WHERE id='op_r'").single())

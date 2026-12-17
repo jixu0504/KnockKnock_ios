@@ -1,0 +1,104 @@
+-- M2-D：behavior_decisions（BehaviorDecision 摘要表；不保存 Character Runtime 完整快照，唯一状态真相仍是 character_state / character_session_state）。
+-- 与 38.sqm 中 DDL 保持一致：fresh 安装走本文件，已有库升级走 38.sqm。
+-- 设计依据：docs/敲敲-M2-D-Design-01-Behavior-Engine行为引擎设计.md §6（Schema 39）。
+-- 唯一性：
+--   decision_id UNIQUE（幂等主键）；
+--   (character_id, session_id, turn_id, phase, scope) 在 turn_id <> '' 时 UNIQUE（同 turn 同 phase 同 scope 只允许一个决策）；
+--   turn_id = '' 的系统/草稿决策不占用 turn 唯一键。
+
+CREATE TABLE IF NOT EXISTS behavior_decisions (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    decision_id TEXT NOT NULL UNIQUE,
+    character_id TEXT NOT NULL,
+    session_id TEXT NOT NULL DEFAULT '',
+    turn_id TEXT NOT NULL DEFAULT '',
+    phase TEXT NOT NULL DEFAULT 'pre',
+    scope TEXT NOT NULL DEFAULT 'global',
+    origin TEXT NOT NULL DEFAULT 'rule',
+    status TEXT NOT NULL DEFAULT 'proposed',
+    input_revision INTEGER NOT NULL DEFAULT 0,
+    intent TEXT NOT NULL DEFAULT '',
+    interaction_style TEXT NOT NULL DEFAULT '',
+    initiative TEXT NOT NULL DEFAULT '',
+    emotional_expression TEXT NOT NULL DEFAULT '',
+    conflict_strategy TEXT NOT NULL DEFAULT '',
+    social_boundary TEXT NOT NULL DEFAULT '',
+    confidence REAL,
+    rule_hits_json TEXT NOT NULL DEFAULT '[]',
+    state_proposal_json TEXT NOT NULL DEFAULT '[]',
+    validation_json TEXT NOT NULL DEFAULT '{}',
+    applied_event_ids TEXT NOT NULL DEFAULT '[]',
+    failure_reason TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS behavior_decisions_char_created ON behavior_decisions(character_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS behavior_decisions_turn_id ON behavior_decisions(turn_id);
+
+CREATE INDEX IF NOT EXISTS behavior_decisions_session ON behavior_decisions(session_id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS behavior_decisions_turn_phase_scope ON behavior_decisions(character_id, session_id, turn_id, phase, scope) WHERE turn_id <> '';
+
+insertDecisionIfAbsent:
+INSERT INTO behavior_decisions(
+    decision_id, character_id, session_id, turn_id, phase, scope, origin, status, input_revision,
+    intent, interaction_style, initiative, emotional_expression, conflict_strategy, social_boundary,
+    confidence, rule_hits_json, state_proposal_json, validation_json, applied_event_ids, failure_reason,
+    created_at, updated_at
+)
+SELECT
+    :decisionId, :characterId, :sessionId, :turnId, :phase, :scope, :origin, :status, :inputRevision,
+    :intent, :interactionStyle, :initiative, :emotionalExpression, :conflictStrategy, :socialBoundary,
+    :confidence, :ruleHitsJson, :stateProposalJson, :validationJson, :appliedEventIds, :failureReason,
+    :createdAt, :updatedAt
+WHERE NOT EXISTS (
+    SELECT 1 FROM behavior_decisions
+    WHERE decision_id = :decisionId
+       OR (turn_id <> '' AND character_id = :characterId AND session_id = :sessionId
+           AND turn_id = :turnId AND phase = :phase AND scope = :scope)
+);
+
+getDecisionByDecisionId:
+SELECT * FROM behavior_decisions WHERE decision_id = ? LIMIT 1;
+
+getDecisionByTurnPhaseScope:
+SELECT * FROM behavior_decisions
+WHERE character_id = ? AND session_id = ? AND turn_id = ? AND phase = ? AND scope = ?
+LIMIT 1;
+
+listDecisionsByCharacter:
+SELECT * FROM behavior_decisions WHERE character_id = ? ORDER BY created_at DESC, id DESC;
+
+listDecisionsByTurn:
+SELECT * FROM behavior_decisions
+WHERE character_id = ? AND session_id = ? AND turn_id = ?
+ORDER BY created_at ASC, id ASC;
+
+listDecisionsBySession:
+SELECT * FROM behavior_decisions WHERE character_id = ? AND session_id = ?
+ORDER BY created_at DESC, id DESC;
+
+listDecisionsByStatus:
+SELECT * FROM behavior_decisions WHERE character_id = ? AND status = ? ORDER BY created_at ASC, id ASC;
+
+listProposedOlderThan:
+SELECT * FROM behavior_decisions WHERE status = 'proposed' AND created_at < ? ORDER BY id ASC;
+
+finalizeProposedDecision:
+UPDATE behavior_decisions
+SET status = :status,
+    validation_json = :validationJson,
+    applied_event_ids = :appliedEventIds,
+    failure_reason = :failureReason,
+    updated_at = :updatedAt
+WHERE decision_id = :decisionId AND status = 'proposed';
+
+markStaleProposed:
+UPDATE behavior_decisions
+SET status = 'rejected', failure_reason = 'abandoned_stale_proposed', updated_at = :updatedAt
+WHERE status = 'proposed' AND created_at < :createdBefore;
+
+countDecisionsForCharacter:
+SELECT COUNT(*) FROM behavior_decisions WHERE character_id = ?;

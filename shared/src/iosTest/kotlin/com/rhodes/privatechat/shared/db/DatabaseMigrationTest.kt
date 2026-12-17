@@ -45,6 +45,8 @@ class DatabaseMigrationTest {
         "character_definitions",
         // M2-B-01 Character Runtime 状态持久化（迁移 36/37 建表；fresh 走 .sq create）
         "character_state", "character_state_events", "character_session_state",
+        // M2-D Behavior Engine（迁移 38 建表；behavior_decisions）
+        "behavior_decisions",
     )
 
     private fun tableNames(driver: app.cash.sqldelight.db.SqlDriver): Set<String> {
@@ -73,11 +75,11 @@ class DatabaseMigrationTest {
         val database = RhodesDatabase(driver)
         var dbSizeBytes = "?"
         try {
-            // SQLDelight 版本口径：37 个迁移文件 + 1 = 当前版本 38（M2-B-01 新增 36.sqm / 37.sqm）
-            assertEquals(38L, RhodesDatabase.Schema.version, "Schema.version 应为 38（37 迁移 + 1）")
-            assertEquals(38L, userVersion(driver), "fresh 冷开后 user_version 应为 38")
+            // SQLDelight 版本口径：38 个迁移文件 + 1 = 当前版本 39（M2-D 新增 38.sqm）
+            assertEquals(39L, RhodesDatabase.Schema.version, "Schema.version 应为 39（38 迁移 + 1）")
+            assertEquals(39L, userVersion(driver), "fresh 冷开后 user_version 应为 39")
 
-            // fresh 冷开 = 48 张当前表（迁移不在 create 路径执行；48 = 原 41 + 同步 3 + PLF 4）
+            // fresh 冷开 = 52 张当前表（迁移不在 create 路径执行；48 基础 + M2-A/B/M2-D 4 张）
             val tables = tableNames(driver)
             val missing = currentSchemaTables - tables
             val extra = tables - currentSchemaTables
@@ -125,7 +127,7 @@ class DatabaseMigrationTest {
         val driver2 = DatabaseDriverFactory().createDriver(dbPath)
         val upgradeMs = upgradeStart.elapsedNow().inWholeMilliseconds
         try {
-            assertEquals(38L, userVersion(driver2), "升级后 user_version 应为 38")
+            assertEquals(39L, userVersion(driver2), "升级后 user_version 应为 39")
             assertTrue("memory_terms" in tableNames(driver2), "迁移 24 应创建词法索引表")
             assertTrue("memory_relations" in tableNames(driver2), "迁移 25 应创建事实关系表")
             val vectorCols = mutableSetOf<String>()
@@ -186,7 +188,7 @@ class DatabaseMigrationTest {
 
         val driver2 = DatabaseDriverFactory().createDriver(dbPath)
         try {
-            assertEquals(38L, userVersion(driver2), "0.2.0 升到 0.5.x 后 user_version 应为 38")
+            assertEquals(39L, userVersion(driver2), "0.2.0 升到当前 schema 后 user_version 应为 39")
             val session = driver2.executeQuery(
                 null,
                 "SELECT operatorName, lastMessage FROM chat_sessions WHERE id='session_keep'",

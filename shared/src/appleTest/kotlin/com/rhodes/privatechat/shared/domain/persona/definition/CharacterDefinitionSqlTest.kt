@@ -16,7 +16,7 @@ import kotlin.test.fail
 /**
  * M2-A · character_definitions 真实 SQLite 路径（appleTest → macosArm64Test / iosTest 都能跑）。
  *
- * 覆盖：fresh schema（38；M2-A 时期为 36，M2-B-01 后版本断言随迁移推进）/ 迁移 35→…→38 数据保留 / 版本管理 / active 切换原子性 / 部分唯一索引 /
+ * 覆盖：fresh schema（39；M2-A 时期为 36，版本断言随迁移推进：M2-B 38 → M2-D 39）/ 迁移 35→…→38 数据保留 / 版本管理 / active 切换原子性 / 部分唯一索引 /
  * Legacy 回退（无 active / JSON 无效 / 未知 schema）/ 原文 privatePrompt 字节不变 / 草稿需显式激活。
  */
 class CharacterDefinitionSqlTest {
@@ -84,19 +84,18 @@ class CharacterDefinitionSqlTest {
     fun freshSchemaIsVersion36WithCharacterDefinitionsTableAndIndexes() {
         val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
         try {
-            assertEquals(38L, RhodesDatabase.Schema.version, "37 个迁移文件 + 1 = schema 38（M2-A 35.sqm；M2-B-01 36/37.sqm）")
-            assertEquals(38L, queryLong(driver, "PRAGMA user_version"))
+            assertEquals(39L, RhodesDatabase.Schema.version, "38 个迁移文件 + 1 = schema 39（M2-A 35.sqm；M2-B 36/37.sqm；M2-D 38.sqm）")
+            assertEquals(39L, queryLong(driver, "PRAGMA user_version"))
             val tables = queryStrings(driver, "SELECT name FROM sqlite_master WHERE type='table'").toSet()
             assertTrue("character_definitions" in tables, "fresh schema 缺少 character_definitions")
             val indexes = queryStrings(driver, "SELECT name FROM sqlite_master WHERE type='index'").toSet()
             assertTrue("character_definitions_one_active" in indexes, "缺少部分唯一索引 one_active")
             assertTrue("character_definitions_character" in indexes, "缺少索引 character_definitions_character")
-            // M2-A 建立 character_definitions；M2-B-01 追加 3 张运行时表（见 CharacterStateSqlTest）；
-            // behavior_decisions 属于后续阶段，仍不得提前出现
-            for (t in listOf("character_state", "character_state_events", "character_session_state")) {
-                assertTrue(t in tables, "M2-B-01 后 fresh schema 应含 $t")
+            // M2-A 建立 character_definitions；M2-B 追加 3 张运行时表（见 CharacterStateSqlTest）；
+            // M2-D 追加 behavior_decisions（38.sqm）
+            for (t in listOf("character_state", "character_state_events", "character_session_state", "behavior_decisions")) {
+                assertTrue(t in tables, "M2-D 后 fresh schema 应含 $t")
             }
-            assertFalse("behavior_decisions" in tables, "不得提前创建 behavior_decisions")
         } finally {
             driver.close()
         }
@@ -323,7 +322,7 @@ class CharacterDefinitionSqlTest {
         // 2) 用当前驱动重开 → SQLDelight 检测版本 35 < 36 → 执行 35.sqm 迁移
         val d2 = NativeSqliteDriver(RhodesDatabase.Schema, name)
         try {
-            assertEquals(38L, queryLong(d2, "PRAGMA user_version"), "升级后 user_version 应为 38")
+            assertEquals(39L, queryLong(d2, "PRAGMA user_version"), "升级后 user_version 应为 39")
             val tables = queryStrings(d2, "SELECT name FROM sqlite_master WHERE type='table'").toSet()
             assertTrue("character_definitions" in tables, "迁移后应存在 character_definitions")
             val indexes = queryStrings(d2, "SELECT name FROM sqlite_master WHERE type='index'").toSet()
@@ -526,7 +525,7 @@ class CharacterDefinitionSqlTest {
         }
         val d2 = NativeSqliteDriver(RhodesDatabase.Schema, name)
         try {
-            assertEquals(38L, queryLong(d2, "PRAGMA user_version"))
+            assertEquals(39L, queryLong(d2, "PRAGMA user_version"))
             val afterObjects = queryStrings(d2, "SELECT type || '|' || name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").toSet()
             // 本用例的 v35 形态只删了 character_definitions（M2-B-01 的 3 表仍在），
             // 所以重开迁移时只有 35.sqm 真正新增对象：character_definitions + 两个索引
@@ -559,7 +558,7 @@ class CharacterDefinitionSqlTest {
         var definitionHash = ""
         val d2 = NativeSqliteDriver(RhodesDatabase.Schema, name)
         try {
-            assertEquals(38L, queryLong(d2, "PRAGMA user_version"), "第一次迁移后应为 38")
+            assertEquals(39L, queryLong(d2, "PRAGMA user_version"), "第一次迁移后应为 39")
             val repo = CharacterDefinitionRepository(RhodesDatabase(d2))
             val rec = (repo.createVersion("op_r", profileJson, nowMs = 100L, activate = true) as CharacterDefinitionRepository.CreateResult.Created).record
             definitionProfile = rec.profileJson
@@ -570,7 +569,7 @@ class CharacterDefinitionSqlTest {
         // 再次打开：不得重复迁移、不得丢数据
         val d3 = NativeSqliteDriver(RhodesDatabase.Schema, name)
         try {
-            assertEquals(38L, queryLong(d3, "PRAGMA user_version"), "重开仍为 38")
+            assertEquals(39L, queryLong(d3, "PRAGMA user_version"), "重开仍为 39")
             val tables = queryStrings(d3, "SELECT name FROM sqlite_master WHERE type='table'").toSet()
             assertTrue("character_definitions" in tables && "operators" in tables)
             val indexes = queryStrings(d3, "SELECT name FROM sqlite_master WHERE type='index'").toSet()
