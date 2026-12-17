@@ -116,6 +116,15 @@ struct BetaV2DiagnosticsView: View {
                     )
                 )
                 .disabled(!store.isBeta)
+                KnockDivider()
+                // 备用显式按钮：部分设备/系统版本上自绘 Toggle 的命中区可能不响应，提供普通 Button 同一策略入口。
+                Button(store.effectiveV2Enabled ? "关闭 V2（回退 Legacy）" : "开启 V2（Beta 实验）") {
+                    let target = !store.effectiveV2Enabled
+                    store.setBetaV2Enabled(target)
+                    SelfTestLog.add("betaV2 button requested=\(target) \(store.diagnosticsLine)")
+                }
+                .buttonStyle(KnockSecondaryButtonStyle())
+                .disabled(!store.isBeta)
             }
         }
     }
