@@ -36,8 +36,7 @@ struct PromptEngineV2StatusView: View {
     @State private var loadError: String = ""
     @State private var scrollOffset: CGFloat = 0
     @State private var lastRefreshedAt: Date?
-    @State private var expandedCharacterIds: Set<String> = []
-    @State private var didInitExpansion = false
+    @State private var showRemainingCharacters = false
 
     var body: some View {
         ZStack {
@@ -163,24 +162,16 @@ struct PromptEngineV2StatusView: View {
         ) {
             VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
                 HStack(spacing: KnockTokens.spacingS) {
-                    KnockText(lastRefreshedAt.map { "上次刷新：\(Self.timeText($0))" } ?? "默认展开最常聊天的 2 个角色", role: .caption, color: KnockTokens.textSecondary)
+                    KnockText(lastRefreshedAt.map { "上次刷新：\(Self.timeText($0))" } ?? "默认展示最常聊天的 2 个角色", role: .caption, color: KnockTokens.textSecondary)
                     Spacer(minLength: KnockTokens.spacingS)
-                    Button(expandedCharacterIds.count == characters.count && !characters.isEmpty ? "全部收起" : "展开全部") {
-                        if expandedCharacterIds.count == characters.count {
-                            expandedCharacterIds = []
-                        } else {
-                            expandedCharacterIds = Set(characters.map { $0.characterId })
-                        }
-                    }
-                    .buttonStyle(KnockSecondaryButtonStyle())
                     Button("刷新") {
                         v2.refresh()
                         reloadCharacters()
                     }
                     .buttonStyle(KnockSecondaryButtonStyle())
                 }
-                if !characters.isEmpty {
-                    KnockText("默认只展开最常聊天的 2 个角色，其余角色卡折叠；点角色卡可展开/收起。", role: .caption, color: KnockTokens.textTertiary)
+                if characters.count > 2 {
+                    KnockText("默认只展示最常聊天的 2 个角色，其余角色折叠在下方；点折叠栏可展开/收起。", role: .caption, color: KnockTokens.textTertiary)
                 }
                 if !loadError.isEmpty {
                     KnockErrorPanel(title: "角色状态读取失败", message: loadError) {
@@ -191,8 +182,53 @@ struct PromptEngineV2StatusView: View {
                         KnockText("还没有角色状态数据：添加角色或聊一轮后再回来看看。", role: .caption, color: KnockTokens.textSecondary, lineSpacing: 2)
                     }
                 } else {
-                    ForEach(characters) { item in
+                    let topCharacters = Array(characters.prefix(2))
+                    let remainingCharacters = Array(characters.dropFirst(2))
+                    ForEach(topCharacters) { item in
                         characterCard(item)
+                    }
+                    if !remainingCharacters.isEmpty {
+                        Button {
+                            showRemainingCharacters.toggle()
+                        } label: {
+                            HStack(spacing: KnockTokens.spacingS) {
+                                Image(systemName: "person.2.fill")
+                                    .font(.system(size: 13, weight: .heavy))
+                                    .foregroundStyle(KnockTokens.textSecondary)
+                                    .accessibilityHidden(true)
+                                KnockText(
+                                    showRemainingCharacters
+                                        ? "收起其余 \(remainingCharacters.count) 个角色"
+                                        : "其余 \(remainingCharacters.count) 个角色（已折叠，点此展开）",
+                                    role: .sectionTitle
+                                )
+                                Spacer(minLength: KnockTokens.spacingS)
+                                Image(systemName: showRemainingCharacters ? "chevron.up" : "chevron.down")
+                                    .font(.system(size: 11, weight: .heavy))
+                                    .foregroundStyle(KnockTokens.textTertiary)
+                                    .accessibilityHidden(true)
+                            }
+                            .padding(.horizontal, KnockTokens.spacingM)
+                            .padding(.vertical, KnockTokens.spacingM)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(
+                                RoundedRectangle(cornerRadius: KnockTokens.panelRadius, style: .continuous)
+                                    .fill(KnockTokens.panel)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: KnockTokens.panelRadius, style: .continuous)
+                                    .strokeBorder(KnockTokens.stroke, lineWidth: KnockTokens.strokeWidth)
+                            )
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(showRemainingCharacters ? "收起其余角色" : "展开其余角色")
+                        .accessibilityValue(showRemainingCharacters ? "已展开" : "已折叠")
+                        if showRemainingCharacters {
+                            ForEach(remainingCharacters) { item in
+                                characterCard(item)
+                            }
+                        }
                     }
                 }
             }
@@ -200,52 +236,30 @@ struct PromptEngineV2StatusView: View {
     }
 
     private func characterCard(_ item: CharacterRuntimeStatusItem) -> some View {
-        let expanded = expandedCharacterIds.contains(item.characterId)
-        return KnockPanel {
+        KnockPanel {
             VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
-                Button {
-                    if expanded {
-                        expandedCharacterIds.remove(item.characterId)
-                    } else {
-                        expandedCharacterIds.insert(item.characterId)
+                HStack(spacing: KnockTokens.spacingS) {
+                    KnockRowGlyph(systemImage: "person.fill", tint: KnockTokens.electric, size: 36)
+                    VStack(alignment: .leading, spacing: 2) {
+                        KnockText(item.name, role: .rowTitle, lineLimit: 1)
+                        KnockText(
+                            "聊天 \(item.chatCount) 条 · \(item.hasState ? "已有状态记录" : "默认状态（等待互动更新）")",
+                            role: .caption,
+                            color: KnockTokens.textTertiary,
+                            lineLimit: 1
+                        )
                     }
-                } label: {
-                    HStack(spacing: KnockTokens.spacingS) {
-                        KnockRowGlyph(systemImage: "person.fill", tint: KnockTokens.electric, size: 36)
-                        VStack(alignment: .leading, spacing: 2) {
-                            KnockText(item.name, role: .rowTitle, lineLimit: 1)
-                            KnockText(
-                                "聊天 \(item.chatCount) 条 · \(item.hasState ? "已有状态记录" : "默认状态（等待互动更新）")",
-                                role: .caption,
-                                color: KnockTokens.textTertiary,
-                                lineLimit: 1
-                            )
-                        }
-                        Spacer(minLength: KnockTokens.spacingS)
-                        KnockBadge(text: item.mood, variant: .neutral)
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 11, weight: .heavy))
-                            .foregroundStyle(KnockTokens.textTertiary)
-                            .accessibilityHidden(true)
-                    }
-                    .contentShape(Rectangle())
-                    .frame(minHeight: 44)
+                    Spacer(minLength: KnockTokens.spacingS)
+                    KnockBadge(text: item.mood, variant: .neutral)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(item.name) 角色状态卡")
-                .accessibilityValue(expanded ? "已展开" : "已折叠")
-                .accessibilityHint("双击展开或收起")
-
-                if expanded {
-                    KnockDivider()
-                    stateLine("情绪", item.emotion)
-                    stateLine("精力", "\(item.energyPercent)% · \(item.energyLabel)")
-                    ProgressView(value: Double(item.energyPercent), total: 100)
-                        .tint(KnockTokens.electric)
-                    stateLine("心情", item.mood)
-                    stateLine("状态 / 动作", item.action)
-                    stateLine("社交电量", "\(item.socialBatteryPercent)% · \(item.socialBatteryLabel)")
-                }
+                KnockDivider()
+                stateLine("情绪", item.emotion)
+                stateLine("精力", "\(item.energyPercent)% · \(item.energyLabel)")
+                ProgressView(value: Double(item.energyPercent), total: 100)
+                    .tint(KnockTokens.electric)
+                stateLine("心情", item.mood)
+                stateLine("状态 / 动作", item.action)
+                stateLine("社交电量", "\(item.socialBatteryPercent)% · \(item.socialBatteryLabel)")
             }
         }
     }
@@ -293,13 +307,6 @@ struct PromptEngineV2StatusView: View {
                 return $0.name < $1.name
             }
             characters = sorted
-            if !didInitExpansion {
-                expandedCharacterIds = Set(sorted.prefix(2).map { $0.characterId })
-                didInitExpansion = true
-            } else {
-                let validIds = Set(sorted.map { $0.characterId })
-                expandedCharacterIds = expandedCharacterIds.intersection(validIds)
-            }
             loadError = ""
             lastRefreshedAt = Date()
         } catch {
