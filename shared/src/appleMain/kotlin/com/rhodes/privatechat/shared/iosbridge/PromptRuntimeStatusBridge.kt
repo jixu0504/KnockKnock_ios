@@ -25,6 +25,12 @@ class PromptRuntimeStatusBridge(
     private val chatRepo: ChatRepository,
     db: RhodesDatabase,
 ) {
+    private val editor = com.rhodes.privatechat.shared.domain.persona.definition.PersonaEditor(db)
+
+    // Local editing only. Never route the contents to status diagnostics.
+    fun editPersona(id: String, action: String, revision: String, target: Long, input: String): String =
+        editor.run(id, action, revision, target, input, clock.nowMillis())
+
     private val stateRepository = CharacterStateRepository(db)
     private val decisionRepository = BehaviorDecisionRepository(db)
     private val clock = SystemChatClock()

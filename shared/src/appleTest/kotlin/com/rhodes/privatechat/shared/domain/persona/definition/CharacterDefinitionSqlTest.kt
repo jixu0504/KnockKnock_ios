@@ -81,6 +81,50 @@ class CharacterDefinitionSqlTest {
     // ---------- tests ----------
 
     @Test
+    fun editorPreviewIsolationConflictsAndRestore() {
+        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        try {
+            val db = RhodesDatabase(driver)
+            val repo = CharacterDefinitionRepository(db)
+            val editor = PersonaEditor(db)
+            val json = kotlinx.serialization.json.Json
+            repeat(5) { index ->
+                val id = "editor_$index"
+                seedOperator(driver, id, "档案员\n性格温柔")
+                fun run(action: String, token: String = "", target: Long = 0, input: String = "") =
+                    editor.run(id, action, token, target, input, 100L + target)
+                fun load() = json.decodeFromString<PersonaSheet>(run("load"))
+                val draft = load()
+                assertEquals(0L, draft.active)
+                val fields = PersonaFields(listOf(TraitSpec("warmth", index / 4.0)), listOf(ValueSpec("原则$index")), listOf("约束$index"))
+                val input = json.encodeToString(PersonaFields.serializer(), fields)
+                val view = json.decodeFromString<PersonaSheet>(run("preview", draft.revision, input = input))
+                assertTrue("原则$index" in view.preview && "约束$index" in view.preview && "warmth" in view.preview)
+                assertTrue(repo.listVersions(id).isEmpty())
+                assertEquals("ok", run("save", draft.revision, input = input))
+                assertEquals("stale", run("save", draft.revision, input = input))
+                val first = load()
+                assertEquals(view.preview, first.preview)
+                assertEquals("invalid", run("save", first.revision, input = "{}"))
+                assertEquals("ok", run("save", first.revision, input = input.replace("原则", "修订")))
+                assertEquals("stale", run("activate", first.revision, 1))
+                assertEquals("missing", run("activate", load().revision, 99))
+                assertEquals(2L, load().active)
+                assertEquals("ok", run("activate", load().revision, 1))
+                assertEquals(fields, load().fields)
+                assertEquals(1L, repo.activeCount(id))
+                assertTrue(CharacterDefinitionResolver(db).resolve(id) is ResolvedPersonaSource.Structured)
+                assertEquals("ok", run("activate", load().revision, 0))
+                assertTrue(CharacterDefinitionResolver(db).resolve(id) is ResolvedPersonaSource.LegacyFallback)
+                assertEquals(2, load().versions.size)
+                assertEquals("档案员\n性格温柔", operatorPrivatePrompt(driver, id))
+                assertEquals("ok", run("activate", load().revision, 2))
+            }
+            repeat(5) { assertEquals("修订$it", (repo.getActive("editor_$it") as ActiveDefinitionLookup.Valid).profile.values.single().value) }
+        } finally { driver.close() }
+    }
+
+    @Test
     fun freshSchemaIsVersion36WithCharacterDefinitionsTableAndIndexes() {
         val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
         try {

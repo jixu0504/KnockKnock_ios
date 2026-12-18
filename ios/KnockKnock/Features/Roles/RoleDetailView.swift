@@ -35,6 +35,7 @@ struct RoleDetailView: View {
     /// T57：关系网编辑入口（角色详情「关系网 · 管理」→ RelationsView）
     @State private var showRelations = false
     /// 提示词引擎 V2 当前角色运行状态（情绪/精力/心情/状态动作/社交电量）
+    @State private var showPersona = false
     @State private var runtimeStatus: CharacterRuntimeStatusItem?
 
     /// 关系网卡片锚点（T57 `--t57-role-detail-scroll` 截图钩子用）
@@ -65,6 +66,17 @@ struct RoleDetailView: View {
                                 if !role.hasSession {
                                     emptySessionCard(role)
                                 }
+                                Button { showPersona = true } label: {
+                                    KnockPanel {
+                                        HStack {
+                                            KnockGroupTitle(title: "人格档案", systemImage: "person.text.rectangle")
+                                            Spacer()
+                                            KnockText("编辑与版本", role: .caption, color: KnockTokens.textSecondary)
+                                            Image(systemName: "chevron.right")
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.plain)
                                 runtimeStatusCard(role)
                                 impressionCard(role)
                                 descriptionCard(role)
@@ -93,6 +105,9 @@ struct RoleDetailView: View {
             }
         }
         .knockHideSystemChrome()
+        .sheet(isPresented: $showPersona) {
+            if let role { PersonaEditorView(characterID: role.id, name: role.name) }
+        }
         .sheet(isPresented: $showRoleEditor) {
             RoleEditView(
                 roleId: role?.id ?? roleId,

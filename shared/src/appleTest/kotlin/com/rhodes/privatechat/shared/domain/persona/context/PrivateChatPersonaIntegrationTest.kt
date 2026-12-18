@@ -27,6 +27,8 @@ import com.rhodes.privatechat.shared.domain.persona.behavior.DecisionStatus
 import com.rhodes.privatechat.shared.domain.persona.behavior.SignalSources
 import com.rhodes.privatechat.shared.domain.persona.behavior.SignalTypes
 import com.rhodes.privatechat.shared.domain.persona.definition.CharacterDefinitionRepository
+import com.rhodes.privatechat.shared.domain.persona.definition.PersonaEditor
+import com.rhodes.privatechat.shared.domain.persona.definition.PersonaSheet
 import com.rhodes.privatechat.shared.domain.persona.state.CharacterStateRepository
 import com.rhodes.privatechat.shared.domain.persona.state.ReplayOutcome
 import com.rhodes.privatechat.shared.domain.persona.state.StateScope
@@ -275,6 +277,26 @@ class PrivateChatPersonaIntegrationTest {
     }
 
     // ---------- 2. V2 Prompt 读取已持久化 pre Decision + 真实 PersonaContext ----------
+
+    @Test
+    fun editorChangesNextRequestAndRollbackRestoresOriginalPrinciples() = runBlocking {
+        val editor = PersonaEditor(db)
+        val f = fixture(v2 = true)
+        val json = kotlinx.serialization.json.Json
+        fun current() = json.decodeFromString<PersonaSheet>(editor.run("op1", "load", "", 0, "", t0))
+        val first = current()
+        val input = """{"traits":[{"id":"reserve","level":0.9,"note":"保持距离"}],"principles":[{"value":"守护档案","priority":1,"note":""}],"canon":["不离开档案馆"]}"""
+        assertEquals("ok", editor.run("op1", "save", first.revision, 0, input, t0 + 1))
+        val second = current()
+        assertTrue(send(f))
+        val changed = f.ai.requests.last().messages.first { it.role == "system" }.content
+        assertTrue("守护档案" in changed && "不离开档案馆" in changed && "保持距离" in changed)
+        assertFalse("保护同伴" in changed)
+        assertEquals("ok", editor.run("op1", "activate", second.revision, first.active, "", t0 + 2))
+        assertTrue(send(f, "下一轮"))
+        val restored = f.ai.requests.last().messages.first { it.role == "system" }.content
+        assertTrue("保护同伴" in restored && "守护档案" !in restored)
+    }
 
     @Test
     fun v2PromptContainsPersistedPreDecisionAndStructuredPersonaContext() = runBlocking {

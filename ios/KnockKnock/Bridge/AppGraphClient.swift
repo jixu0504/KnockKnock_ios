@@ -179,6 +179,10 @@ final class AppGraphClient {
         graph.groups().promptAssemblyDiagnosticsJson()
     }
 
+    func editPersona(_ id: String, action: String, revision: String, target: Int64, input: String) -> String {
+        graph.promptRuntimeStatus().editPersona(id: id, action: action, revision: revision, target: target, input: input)
+    }
+
     /// R4：每个角色当前情绪/精力/心情/状态动作（本机只读；无正文）。
     func characterRuntimeStatesJson() -> String {
         graph.promptRuntimeStatus().characterStatesJson()
