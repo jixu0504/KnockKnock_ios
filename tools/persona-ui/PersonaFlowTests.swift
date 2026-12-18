@@ -1,6 +1,24 @@
 import XCTest
 
 final class PersonaFlowTests: XCTestCase {
+    func testBackgroundMotionOn() { exerciseBackground(staticBackground: false) }
+    func testBackgroundMotionOff() { exerciseBackground(staticBackground: true) }
+
+    private func exerciseBackground(staticBackground: Bool) {
+        let app = XCUIApplication(bundleIdentifier: "com.xsbcjx.knockknock.beta")
+        app.launchArguments = staticBackground ? ["--qa-static-background"] : []
+        app.launch()
+        XCTAssertTrue(app.staticTexts["聊天"].firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["都市秩序部"].firstMatch.waitForExistence(timeout: 10))
+        for _ in 0..<4 {
+            app.swipeUp()
+            app.swipeDown()
+        }
+        XCTAssertTrue(app.staticTexts["都市秩序部"].firstMatch.exists)
+        // One 8 pt/s cycle on this iPhone requires about 40 seconds.
+        Thread.sleep(forTimeInterval: 42)
+    }
+
     func testGroupAuthorizationDoesNotFollowMembers() {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.xsbcjx.knockknock.beta")

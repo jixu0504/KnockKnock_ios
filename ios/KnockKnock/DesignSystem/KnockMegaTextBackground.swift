@@ -1,3 +1,120 @@
+import SwiftUI
+
+#if os(iOS)
+import UIKit
+
+struct KnockMegaTextBackground: View {
+    var opacityScale: Double = 1
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.knockTextureEnabled) private var textureEnabled
+
+    private var shouldAnimate: Bool {
+#if DEBUG && targetEnvironment(simulator)
+        if Bundle.main.bundleIdentifier == "com.xsbcjx.knockknock.beta",
+           ProcessInfo.processInfo.arguments.contains("--qa-static-background") {
+            return false
+        }
+#endif
+        return scenePhase == .active && !reduceMotion
+    }
+
+    var body: some View {
+        if textureEnabled && !reduceTransparency {
+            MegaTextSurface(
+                dark: colorScheme == .dark,
+                animates: shouldAnimate
+            )
+            .opacity(min(1, opacityScale))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+private struct MegaTextSurface: UIViewRepresentable {
+    let dark: Bool
+    let animates: Bool
+
+    func makeUIView(context: Context) -> MegaTextView { MegaTextView() }
+
+    func updateUIView(_ view: MegaTextView, context: Context) {
+        view.update(dark: dark, animates: animates)
+    }
+}
+
+private final class MegaTextView: UIView {
+    private static let darkTile = UIImage(named: "MegaTextDark")?.cgImage
+    private static let lightTile = UIImage(named: "MegaTextLight")?.cgImage
+    private let angled = CALayer()
+    private let columns = CAReplicatorLayer()
+    private let rows = CAReplicatorLayer()
+    private let tile = CALayer()
+    private var period: CGFloat = 0
+    private var animates = false
+
+    init() {
+        super.init(frame: .zero)
+        clipsToBounds = true
+        isUserInteractionEnabled = false
+        layer.addSublayer(angled)
+        angled.addSublayer(columns)
+        columns.addSublayer(rows)
+        rows.addSublayer(tile)
+        angled.setAffineTransform(CGAffineTransform(rotationAngle: -.pi / 4))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
+
+    func update(dark: Bool, animates: Bool) {
+        tile.contents = dark ? Self.darkTile : Self.lightTile
+        self.animates = animates
+        updatePlayback()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let scale = 0.72 * min(1, bounds.width / 760)
+        let width = 849 * scale
+        let height = 561 * scale
+        guard width > 0, height > 0 else { return }
+        let diagonal = hypot(bounds.width, bounds.height)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        angled.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        columns.instanceCount = Int(ceil(diagonal / width)) + 3
+        columns.instanceTransform = CATransform3DMakeTranslation(width, 0, 0)
+        rows.instanceCount = Int(ceil(diagonal / height)) + 2
+        rows.instanceTransform = CATransform3DMakeTranslation(0, height, 0)
+        tile.frame = CGRect(x: -diagonal / 2 - width, y: -diagonal / 2, width: width, height: height)
+        if width != period {
+            columns.removeAnimation(forKey: "scroll")
+            period = width
+        }
+        updatePlayback()
+        CATransaction.commit()
+    }
+
+    private func updatePlayback() {
+        guard animates, period > 0 else {
+            columns.removeAnimation(forKey: "scroll")
+            return
+        }
+        guard columns.animation(forKey: "scroll") == nil else { return }
+        let scroll = CABasicAnimation(keyPath: "transform.translation.x")
+        scroll.fromValue = 0
+        scroll.toValue = period
+        scroll.duration = Double(period) / 8
+        scroll.repeatCount = .infinity
+        scroll.timingFunction = CAMediaTimingFunction(name: .linear)
+        columns.add(scroll, forKey: "scroll")
+    }
+}
+#else
 //
 //  KnockMegaTextBackground.swift
 //  「敲敲」0.3.8 背景层：斜向滚动播放的大字块「ZENLESS ZONE ZERO」。
@@ -203,3 +320,4 @@ private struct MegaDrawnRow: View {
         }
     }
 }
+#endif
