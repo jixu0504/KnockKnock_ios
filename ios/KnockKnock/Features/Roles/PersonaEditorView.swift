@@ -75,6 +75,7 @@ struct PersonaEditorView: View {
                     Button("重新读取") { load() }
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .tint(KnockTokens.textPrimary)
             .navigationTitle(review == nil ? "人格档案" : "确认变更")
             .navigationBarTitleDisplayMode(.inline)

@@ -1,0 +1,4 @@
+<Scheme version="1.7">
+  <BuildAction><BuildActionEntries><BuildActionEntry buildForTesting="YES"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="A00000000000000000000004" BuildableName="KnockPersonaUI.xctest" BlueprintName="KnockPersonaUI" ReferencedContainer="container:KnockPersonaUI.xcodeproj"/></BuildActionEntry></BuildActionEntries></BuildAction>
+  <TestAction buildConfiguration="Debug"><Testables><TestableReference skipped="NO"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="A00000000000000000000004" BuildableName="KnockPersonaUI.xctest" BlueprintName="KnockPersonaUI" ReferencedContainer="container:KnockPersonaUI.xcodeproj"/></TestableReference></Testables></TestAction>
+</Scheme>

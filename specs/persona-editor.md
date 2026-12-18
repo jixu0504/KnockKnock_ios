@@ -17,3 +17,9 @@ Schema 39 不变。事务中校验角色、当前版本、最新版本和原文�
 独立模拟器安装并启动敲敲β。应用内自检通过真实角色桥创建合成角色，验证预览不写库、保存两版、回滚和原人设保留。截图确认人格档案页渲染且显示回滚后的版本 1。Simulator 图形窗口无法打开，未采集按钮点击或手势证据。
 
 iOS 模拟器直接运行 58 项专项测试全部通过，覆盖人格定义 SQLite、下一轮 Prompt 使用的版本、辅助语气信号、摘要窗口和群聊完整请求。语气使用模拟模型。摘要覆盖轮次边界，未调用在线摘要模型。临时群 V2 仅保留本会话摘要等场景上下文，禁止读取成员私聊背景及未经此场景授权的关系、群记忆、公共动态和知识库来源。Legacy 路径继续按既有行为运行。
+
+## 界面交互复验
+
+独立 iOS 27.3 模拟器上的敲敲β通过 XCUITest。测试执行点击文本框、输入英文、预览和确认保存，向上滑动浏览历史版本，最后恢复至版本 1。仅 Debug 模拟器中的 Beta 自检入口生成合成角色。
+
+测试工程位于 tools/persona-ui。先向专用模拟器安装敲敲β Debug 构建，再以该模拟器 UDID 执行 xcodebuild test -project tools/persona-ui/KnockPersonaUI.xcodeproj -scheme KnockPersonaUI -destination 'id=<模拟器 UDID>' -parallel-testing-enabled NO。当前 Xcode 安装缺少 Simulator.app，测试通过 XCUITest 直接与模拟器应用交互。

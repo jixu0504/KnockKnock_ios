@@ -25,7 +25,7 @@ struct PersonaSimulatorCheck: View {
     @MainActor private func check() async -> String {
         let bridge = AppGraphClient.shared
         var draft = OperatorDraft()
-        draft.name = "模拟器合成角色"
+        draft.name = "模拟器合成角色 " + UUID().uuidString
         draft.persona = "档案员\n性格温柔"
         draft.privateSlots[0] = draft.persona
         guard case .success(let role) = await bridge.createOperator(draft) else { return "FAIL create" }
