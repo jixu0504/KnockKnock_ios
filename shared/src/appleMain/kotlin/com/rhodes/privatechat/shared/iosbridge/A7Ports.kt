@@ -13,7 +13,7 @@ import com.rhodes.privatechat.shared.knowledge.KnowledgeBaseContextBuilder
 import com.rhodes.privatechat.shared.domain.knowledge.KnowledgeBaseService
 import com.rhodes.privatechat.shared.knowledge.KnowledgeBaseImportService
 import com.rhodes.privatechat.shared.knowledge.KnowledgeBaseIndexService
-import com.rhodes.privatechat.shared.memory.MaintenancePolicy
+import com.rhodes.privatechat.shared.domain.memory.policy.MaintenancePolicy
 import com.rhodes.privatechat.shared.model.AiMessage
 import com.rhodes.privatechat.shared.model.ChatMessage
 import com.rhodes.privatechat.shared.model.ChatSession
@@ -182,9 +182,7 @@ internal class A7RealSummaryGenerator(
         return try {
             val restartAt = settings.getSessionRestartAt(session.id)
             val configuredTail = if (group) settings.groupSummaryRawTailRounds else settings.privateSummaryRawTailRounds
-            val historyLimit = settings.historyMessages
-            // Group history treats zero as unlimited. Private history treats it as disabled.
-            val retain = if (group && historyLimit == 0) configuredTail else minOf(configuredTail, historyLimit)
+            val retain = MaintenancePolicy.retainedSummaryRounds(configuredTail, settings.historyMessages, group)
             val all = repo.getMessagesSync(session.id).filter {
                 it.type != "system" && it.type != "send_failed" && it.type != "gift_reply_failed" &&
                     (restartAt <= 0L || it.timestamp >= restartAt)
