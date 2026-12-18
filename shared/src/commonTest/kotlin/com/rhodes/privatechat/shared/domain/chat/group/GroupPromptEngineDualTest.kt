@@ -2,6 +2,8 @@ package com.rhodes.privatechat.shared.domain.chat.group
 
 import com.rhodes.privatechat.shared.domain.plf.PlfPromptPort
 import com.rhodes.privatechat.shared.model.AiMessage
+import com.rhodes.privatechat.shared.model.ChatMessage
+import com.rhodes.privatechat.shared.model.ChatSession
 import com.rhodes.privatechat.shared.prompt.contract.GroupPromptContractText
 import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblyReport
 import com.rhodes.privatechat.shared.prompt.engine.TokenBudgetEstimator
@@ -376,13 +378,25 @@ class GroupPromptEngineDualTest {
         val f = fixture(groupId = tempId) { h ->
             richContext(h)
             h.extras.shortTerm[tempId] = groupMemory(tempId, "临时群摘要_UNIQUE")
+            val privateSession = ChatSession(id = "session_amiya", operatorId = "amiya", operatorName = "阿米娅")
+            h.store.seedSession(privateSession)
+            h.extras.sessions = h.extras.sessions + privateSession
+            h.settings.setMemoryInjectionAllowed("private_chat", "PRIVATE_CHAT", true)
+            h.extras.shortTerm[privateSession.id] = groupMemory(privateSession.id, "私聊摘要_UNIQUE")
+            h.store.seedMessage(ChatMessage(id = 901L, sessionId = privateSession.id, senderName = "我",
+                content = "私聊原文_UNIQUE", isMe = true, timestamp = 1_000L))
         }
         f.h.settings.promptEngineV2Enabled = true
         val request = request(groupId = tempId, requestText = "阿米娅在吗？")
+        f.h.settings.promptEngineV2Enabled = false
+        assemble(f, request)
+        assertTrue("私聊原文_UNIQUE" in f.assembler.lastTempGroupPrivateContext())
+        assertTrue("私聊摘要_UNIQUE" in f.assembler.lastTempGroupPrivateContext())
+        f.h.settings.promptEngineV2Enabled = true
         val text = assemble(f, request).apiMessages.joinToString("\n") { it.content }
         assertTrue("临时群摘要_UNIQUE" in text)
         for (marker in listOf("成员私聊背景_UNIQUE", "群记忆_UNIQUE", "公开记忆_UNIQUE",
-            "关系背景_UNIQUE", "动态背景_UNIQUE", "知识库召回_UNIQUE", "滚动摘要_UNIQUE")) {
+            "关系背景_UNIQUE", "动态背景_UNIQUE", "知识库召回_UNIQUE", "滚动摘要_UNIQUE", "私聊原文_UNIQUE", "私聊摘要_UNIQUE")) {
             assertFalse(marker in text)
         }
     }
