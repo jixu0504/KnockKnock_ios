@@ -30,10 +30,7 @@ class DeterministicSignalProvider : PersonaSignalProvider {
         val out = ArrayList<BehaviorSignal>()
         for ((type, rule) in ordered) {
             val (keywords, confidence) = rule
-            if (keywords.any { kw ->
-                    if (kw == "lol" || kw == "thanks" || kw == "thank you" || kw == "sorry") lower.contains(kw)
-                    else text.contains(kw)
-                }) {
+            if (keywords.any { keyword -> matches(lower, keyword) }) {
                 out.add(
                     BehaviorSignal(
                         type = type,
@@ -48,4 +45,21 @@ class DeterministicSignalProvider : PersonaSignalProvider {
         }
         return out.take(4)
     }
+
+    private fun matches(text: String, word: String): Boolean {
+        var start = 0
+        while (start < text.length) {
+            val at = text.indexOf(word, start)
+            if (at < 0) return false
+            start = at + word.length
+            if (word.first() in 'a'..'z' &&
+                (text.getOrNull(at - 1)?.let { it in 'a'..'z' } == true || text.getOrNull(start)?.let { it in 'a'..'z' } == true)) continue
+            if (word == "滚" && (text.getOrNull(start)?.let { it in "动烫筒轮雪球水" } == true ||
+                    text.getOrNull(at - 1)?.let { it in "翻摇打" } == true)) continue
+            if (!negated.containsMatchIn(text.substring(maxOf(0, at - 8), at))) return true
+        }
+        return false
+    }
+
+    private val negated = Regex("(?:不|没|没有|并非|不是|从未|别|不要|不会|不能|not |never )(?:再|真的|很|那么|会|想|说|觉得|一点也)?$")
 }

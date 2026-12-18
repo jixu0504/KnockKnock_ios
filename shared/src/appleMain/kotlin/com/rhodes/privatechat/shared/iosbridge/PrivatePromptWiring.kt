@@ -165,11 +165,21 @@ internal class PrivatePromptWiring(
     )
 
     /** M2-E 生产接线：Coordinator + Builder + Hooks + Prompt Provider。 */
+    private val classifier by lazy {
+        com.rhodes.privatechat.shared.network.RealProviderStreamingClient(providerResolver)
+    }
+
     val personaWiring: PersonaRuntimeWiring? = runCatching {
         PersonaRuntimeWiring(
             dbWrapper.database,
             personaOptionalSources,
-            signalProvider = com.rhodes.privatechat.shared.domain.persona.context.DeterministicSignalProvider(),
+            signalProvider = com.rhodes.privatechat.shared.domain.persona.context.ConversationSignalProvider(
+                enabled = { settings.promptEngineV2Enabled && settings.getBoolean("persona_semantic_opt_in", false) &&
+                    !settings.debugLogPayloadsEnabled && providerResolver.resolve().isConfigured },
+                client = com.rhodes.privatechat.shared.domain.persona.context.SemanticSignalClient { _, prompt ->
+                    classifier.complete(listOf(com.rhodes.privatechat.shared.model.AiMessage("user", prompt)), "persona_semantic")
+                },
+            ),
         )
     }.getOrNull()
 

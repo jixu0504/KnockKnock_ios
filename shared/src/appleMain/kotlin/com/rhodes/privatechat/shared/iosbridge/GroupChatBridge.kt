@@ -143,7 +143,7 @@ class GroupChatBridge internal constructor(
             optionalSources = com.rhodes.privatechat.shared.domain.persona.context.PersonaOptionalSources(
                 impressions = operaImpressionsSource(dbWrapper.database),
             ),
-            signalProvider = com.rhodes.privatechat.shared.domain.persona.context.DeterministicSignalProvider(),
+            signalProvider = com.rhodes.privatechat.shared.domain.persona.context.ConversationSignalProvider(),
         )
     }.getOrNull()
 

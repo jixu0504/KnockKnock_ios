@@ -335,7 +335,7 @@ object BuiltInBehaviorRules {
      */
     object DefinitionBaselineRule : BehaviorRule {
         override val id = "definition_baseline"
-        override val version = 1
+        override val version = 2
         override val priority = 10
         override val allowedFacets: Set<String> = emptySet()
 
@@ -350,11 +350,17 @@ object BuiltInBehaviorRules {
                 candidates.firstOrNull { it !in forbids[field].orEmpty() }
 
             var partial = PartialDecisionContent()
+            // Explicit dimensions override inferred ones. Reserved and warm can coexist.
+            val reserve = levelOf(profile, "reserve") ?: levelOf(profile, "coldness")
+            val expression = levelOf(profile, "expressiveness")
+                ?: levelOf(profile, "reticence")?.let { 1.0 - it }
+                ?: levelOf(profile, "liveliness")
+            val position = levelOf(profile, "assertiveness") ?: levelOf(profile, "independence")
             val style = pick(
                 "interaction_style",
                 *(listOfNotNull(
                     levelOf(profile, "warmth")?.takeIf { it >= 0.7 }?.let { "warm" },
-                    levelOf(profile, "reserve")?.takeIf { it >= 0.7 }?.let { "guarded" },
+                    reserve?.takeIf { it >= 0.7 }?.let { "guarded" },
                 ).toTypedArray()),
             )
             partial = partial.withField("interaction_style", style)
@@ -363,8 +369,8 @@ object BuiltInBehaviorRules {
                 pick(
                     "emotional_expression",
                     *(listOfNotNull(
-                        levelOf(profile, "expressiveness")?.takeIf { it >= 0.7 }?.let { "expressive" },
-                        levelOf(profile, "expressiveness")?.takeIf { it <= 0.3 }?.let { "restrained" },
+                        expression?.takeIf { it >= 0.7 }?.let { "expressive" },
+                        expression?.takeIf { it <= 0.3 }?.let { "restrained" },
                     ).toTypedArray()),
                 ),
             )
@@ -383,7 +389,7 @@ object BuiltInBehaviorRules {
                 pick(
                     "conflict_strategy",
                     *(listOfNotNull(
-                        levelOf(profile, "assertiveness")?.takeIf { it >= 0.7 }?.let { "defend_position" },
+                        position?.takeIf { it >= 0.7 }?.let { "defend_position" },
                     ).toTypedArray()),
                 ),
             )

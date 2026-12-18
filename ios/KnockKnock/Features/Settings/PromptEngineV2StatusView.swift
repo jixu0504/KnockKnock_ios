@@ -36,6 +36,7 @@ struct PromptEngineV2StatusView: View {
     @State private var loadError: String = ""
     @State private var scrollOffset: CGFloat = 0
     @State private var lastRefreshedAt: Date?
+    @State private var semanticOptIn = false
     @State private var showRemainingCharacters = false
 
     var body: some View {
@@ -49,6 +50,20 @@ struct PromptEngineV2StatusView: View {
                     VStack(spacing: KnockTokens.spacingXL) {
                         statusGroup
                         toggleGroup
+                        if v2.isEnabled {
+                            KnockPanel {
+                                VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
+                                    Toggle("辅助判断语气", isOn: Binding(
+                                        get: { semanticOptIn },
+                                        set: { value in
+                                            AppGraphClient.shared.putBoolSetting(key: "persona_semantic_opt_in", value: value)
+                                            semanticOptIn = AppGraphClient.shared.optionalBoolSetting(key: "persona_semantic_opt_in") ?? false
+                                        }
+                                    ))
+                                    KnockText("默认关闭。开启后，遇到难以判断的私聊语气时，会额外将本轮文字发给当前聊天模型，可能产生费用。超时则跳过，群聊不使用。", role: .caption, color: KnockTokens.textSecondary)
+                                }
+                            }
+                        }
                         introGroup
                         characterGroup
                         footerGroup
@@ -69,6 +84,7 @@ struct PromptEngineV2StatusView: View {
         .navigationTitle("提示词引擎 V2")
         .settingsKnockNavigationChrome()
         .task {
+            semanticOptIn = AppGraphClient.shared.optionalBoolSetting(key: "persona_semantic_opt_in") ?? false
             v2.refresh()
             reloadCharacters()
         }

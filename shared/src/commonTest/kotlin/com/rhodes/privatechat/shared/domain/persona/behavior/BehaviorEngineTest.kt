@@ -47,6 +47,24 @@ class BehaviorEngineTest {
         BehaviorSignal(type = type, confidence = confidence, source = source, params = params, issuedAtMs = issuedAtMs, validUntilMs = validUntilMs)
 
     @Test
+    fun temperamentChangesExpressionButNeverCancelsDirectBoundaries() {
+        fun profile(vararg ids: String) = CharacterDefinitionProfile(coreTraits = ids.map { TraitSpec(it, 0.9) })
+        val reserved = profile("independence", "reticence", "coldness")
+        val open = profile("liveliness", "warmth")
+        val quiet = engine.decide(input(definition = reserved)).draft.content
+        assertEquals("defend_position", quiet.conflictStrategy)
+        assertEquals("restrained", quiet.emotionalExpression)
+        assertEquals("guarded", quiet.interactionStyle)
+        assertEquals("expressive", engine.decide(input(definition = open)).draft.content.emotionalExpression)
+        for (person in listOf(open, reserved)) {
+            val conflict = engine.decide(input(signals = listOf(sig(SignalTypes.USER_INSULT)), definition = person))
+            assertEquals("set_boundary", conflict.draft.content.conflictStrategy)
+        }
+        val explicit = reserved.copy(coreTraits = reserved.coreTraits + TraitSpec("expressiveness", 0.85))
+        assertEquals("expressive", engine.decide(input(definition = explicit)).draft.content.emotionalExpression)
+    }
+
+    @Test
     fun noSignalsYieldsNeutralDecisionAndNoProposals() {
         val out = engine.decide(input())
         assertEquals(BehaviorWhitelist.NEUTRAL, out.draft.content)

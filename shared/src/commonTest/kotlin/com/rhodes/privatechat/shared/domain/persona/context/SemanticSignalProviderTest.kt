@@ -47,6 +47,48 @@ class SemanticSignalProviderTest {
         SemanticSignalProvider(SemanticSignalClient.NONE, {}, policy).parse(raw, now)
 
     @Test
+    fun ambiguityDoesNotRewardSarcasmOrPunishReportedSpeech() = runBlocking {
+        val provider = ConversationSignalProvider()
+        for (text in listOf("我从来没有讨厌你", "他刚才让我闭嘴", "你这个小笨蛋，怎么又忘了吃饭",
+            "谢谢你啊，真是帮了倒忙", "对不起，我可没觉得自己做错了", "滚动页面", "not sorry", "lollipop")) {
+            assertTrue(provider.signals(event(text)).isEmpty())
+        }
+        assertEquals(listOf(SignalTypes.USER_INSULT), provider.signals(event("哈哈，你真是个废物")).map { it.type })
+        assertEquals(listOf(SignalTypes.USER_APOLOGY), provider.signals(event("我错了，以后会提前告诉你")).map { it.type })
+        assertTrue(provider.signals(event("你是个废物", surface = "group")).isEmpty())
+    }
+
+    @Test
+    fun auxiliaryClassificationIsOptInAndCannotEscapeItsScope() = runBlocking {
+        var calls = 0
+        var enabled = false
+        var answer = """{"signals":[{"type":"user_playful","confidence":0.92}]}"""
+        var sent = ""
+        val p = ConversationSignalProvider({ enabled }, SemanticSignalClient { _, prompt ->
+            calls++
+            sent = prompt
+            answer
+        })
+        val e = event("小笨蛋", assistantText = "secret_fixture").copy(cause = "private_send")
+        assertTrue(p.signals(e).isEmpty())
+        enabled = true
+        for (blocked in listOf(e.copy(isAuto = true), e.copy(surface = "group"), e.copy(surface = "temporary_group"),
+            e.copy(phase = "post"), e.copy(cause = "regenerate"), e.copy(userText = "他让我闭嘴"))) {
+            assertTrue(p.signals(blocked).isEmpty())
+        }
+        assertEquals(0, calls)
+        assertEquals(SignalTypes.USER_PLAYFUL, p.signals(e).single().type)
+        assertFalse("secret_fixture" in sent || e.characterId in sent || e.turnId in sent)
+        answer = """{"signals":[{"type":"user_insult","confidence":0.99}]}"""
+        assertTrue(p.signals(e).isEmpty())
+        answer = """{"signals":[{"type":"user_playful","confidence":0.70}]}"""
+        assertTrue(p.signals(e).isEmpty())
+        answer = """{"signals":[],"delta":1}"""
+        assertTrue(p.signals(e).isEmpty())
+        assertEquals(4, calls)
+    }
+
+    @Test
     fun acceptsStrictValidSignalsOnlyWithConstrainedFields() = runBlocking {
         val raw = """{"signals":[{"type":"user_playful","confidence":0.82,"issuedAtMs":${now - 1000},"validUntilMs":${now + 60_000}}]}"""
         val p = parse(raw)
