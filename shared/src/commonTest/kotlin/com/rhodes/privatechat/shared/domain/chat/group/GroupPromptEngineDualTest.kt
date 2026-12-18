@@ -7,6 +7,7 @@ import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblyReport
 import com.rhodes.privatechat.shared.prompt.engine.TokenBudgetEstimator
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
+import kotlin.test.assertFalse
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -367,6 +368,26 @@ class GroupPromptEngineDualTest {
         for (id in listOf("relationship.context", "memory.context", "knowledge.context", "user.profile")) {
             assertEquals("empty", report.segments.first { it.id == id }.skipReason)
         }
+    }
+
+    @Test
+    fun disabledMemberMemoryAndUnboundKnowledgeStayOutOfTheEntireRequest() = runBlocking {
+        val f = fixture { h -> richContext(h) }
+        val req = request(mode = "offline", requestText = "阿米娅在吗？")
+        f.h.settings.promptEngineV2Enabled = true
+        f.h.settings.setMemoryInjectionAllowed("group_chat", "MEMBER_PRIVATE_CHAT", false)
+        f.h.context.blocks.remove(GroupOptionalContext.KNOWLEDGE_BINDINGS)
+
+        val restricted = assemble(f, req).apiMessages.joinToString("\n") { it.content }
+        assertTrue("群记忆_UNIQUE" in restricted)
+        assertFalse("成员私聊背景_UNIQUE" in restricted)
+        assertFalse("知识库召回_UNIQUE" in restricted)
+
+        f.h.settings.setMemoryInjectionAllowed("group_chat", "MEMBER_PRIVATE_CHAT", true)
+        f.h.context.blocks[GroupOptionalContext.KNOWLEDGE_BINDINGS] = "book-1"
+        val allowed = assemble(f, req).apiMessages.joinToString("\n") { it.content }
+        assertTrue("成员私聊背景_UNIQUE" in allowed)
+        assertTrue("知识库召回_UNIQUE" in allowed)
     }
 
     @Test
