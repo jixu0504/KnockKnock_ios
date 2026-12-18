@@ -3,8 +3,7 @@
 //  M2-F-08-R1-04：Beta 专用 Prompt Engine V2 显式开关 / 回滚控制器（运行时）。
 //
 //  所有写入决策来自纯函数 `BetaV2Policy`（见 BetaV2Policy.swift）：
-//  - 正式版（com.xsbcjx.knockknock）永不写 `beta_prompt_engine_v2_enabled`，
-//    `prompt_engine_v2_enabled` 只能被强制对齐为 false（启动 / 回滚时纠偏残留 true）；
+//  - 非 Beta 构建不读取或更改此控制器管理的偏好。
 //  - 敲敲β（com.xsbcjx.knockknock.beta）：独立键 `beta_prompt_engine_v2_enabled`（默认 false），
 //    仅显式开启时同步 `prompt_engine_v2_enabled=true`；关闭 / 回滚 / 启动时按显式开关值回退
 //    Legacy（false）。不自动开启。
@@ -18,6 +17,7 @@ import SwiftUI
 final class BetaPromptEngineV2Store: ObservableObject {
     let bundleId: String?
     private let bridge: AppGraphClient
+    var onChange: ((Bool) -> Void)?
 
     /// Beta 显式开关当前值（正式版恒 false）。
     @Published private(set) var betaOptIn: Bool = false
@@ -31,8 +31,7 @@ final class BetaPromptEngineV2Store: ObservableObject {
     init(bridge: AppGraphClient, bundleId: String? = Bundle.main.bundleIdentifier) {
         self.bridge = bridge
         self.bundleId = bundleId
-        // R4：正式版 V2 已成为正式功能（默认开启，由 PromptEngineV2RuntimeStore 管理）；
-        // 旧 Beta 专用控制器不再在启动时强制写 false，仅在旧 Beta 诊断页显式操作时才应用策略。
+        if isBeta { enforcePolicy(reason: "startup") }
     }
 
     /// 仅敲敲β 为 true（正式版不展示任何 V2 开关）。
@@ -53,11 +52,12 @@ final class BetaPromptEngineV2Store: ObservableObject {
     }
 
     private var storedSharedFlag: Bool {
-        bridge.optionalBoolSetting(key: BetaV2Policy.sharedFlagKey) ?? false
+        bridge.optionalBoolSetting(key: BetaV2Policy.sharedFlagKey) ?? true
     }
 
     /// 启动 / 回滚：不留请求入口，完全按已存状态与 bundle 隔离策略对齐。
     func enforcePolicy(reason: String) {
+        guard isBeta else { return }
         let decision = BetaV2Policy.resolveStartup(
             bundleId: bundleId,
             betaOptIn: storedBetaOptIn,
@@ -68,6 +68,7 @@ final class BetaPromptEngineV2Store: ObservableObject {
 
     /// 用户显式切换（仅 Beta UI 可触发；正式版即使被调用也只会得到 false 且不写 Beta 键）。
     func setBetaV2Enabled(_ requested: Bool) {
+        guard isBeta else { return }
         let decision = BetaV2Policy.resolve(
             bundleId: bundleId,
             betaOptIn: storedBetaOptIn,
@@ -79,6 +80,7 @@ final class BetaPromptEngineV2Store: ObservableObject {
 
     /// 回滚：显式关闭 Beta 开关并立即回退 Legacy（同步 `prompt_engine_v2_enabled=false`）。
     func rollbackToLegacy() {
+        guard isBeta else { return }
         let decision = BetaV2Policy.resolve(
             bundleId: bundleId,
             betaOptIn: storedBetaOptIn,
@@ -99,15 +101,17 @@ final class BetaPromptEngineV2Store: ObservableObject {
         if decision.isBeta && decision.shouldWriteBetaOptIn {
             bridge.putBoolSetting(key: BetaV2Policy.betaOptInKey, value: decision.betaOptInDesired)
         }
-        if decision.shouldWriteSharedFlag {
+        let writeShared = decision.shouldWriteSharedFlag || bridge.optionalBoolSetting(key: BetaV2Policy.sharedFlagKey) == nil
+        if writeShared {
             bridge.putBoolSetting(key: BetaV2Policy.sharedFlagKey, value: decision.sharedFlagDesired)
         }
         betaOptIn = decision.betaOptInDesired
         sharedFlagReadBack = storedSharedFlag
         // 生效状态以「策略允许 + 回读到的 shared 值」为准（正式版永远 false）。
         effectiveV2Enabled = decision.v2CanBeEnabled && sharedFlagReadBack
+        onChange?(effectiveV2Enabled)
         lastAction = "\(reason): betaKeyWritten=\(decision.isBeta && decision.shouldWriteBetaOptIn) "
-            + "sharedWritten=\(decision.shouldWriteSharedFlag) target=\(decision.sharedFlagDesired)"
+            + "sharedWritten=\(writeShared) target=\(decision.sharedFlagDesired)"
         SelfTestLog.add("betaV2 \(diagnosticsLine)")
     }
 }

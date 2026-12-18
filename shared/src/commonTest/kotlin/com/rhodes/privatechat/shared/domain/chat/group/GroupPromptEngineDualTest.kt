@@ -97,6 +97,26 @@ class GroupPromptEngineDualTest {
         h.extras.shortTerm[g] = groupMemory(g, "滚动摘要_UNIQUE")
     }
 
+
+    @Test
+    fun v2RespectsBoundariesWithoutRewritingCustomBehavior() {
+        for (mode in listOf("online", "offline", "director")) {
+            val f = runBlocking { fixture() }
+            val settings = f.h.settings
+            fun system() = assemble(f, request(mode = mode, isAuto = false)).apiMessages.first().content
+            settings.promptEngineV2Enabled = false
+            val original = system()
+            assertTrue("宠着接住" in original)
+            settings.promptEngineV2Enabled = true
+            val revised = system()
+            assertTrue("尊重暂停" in revised && "宠着接住" !in revised && "永不主动终结" !in revised)
+            for (value in listOf("自定义：宠着接住", "")) {
+                settings.savePromptModule("behavior", "group", mode, value, 1)
+                val custom = system()
+                assertTrue("尊重暂停" !in custom && ("自定义：宠着接住" in custom) == value.isNotEmpty())
+            }
+        }
+    }
     @Test
     fun legacyIsDefaultAndProducesNoReport() {
         val f = runBlocking { fixture() }

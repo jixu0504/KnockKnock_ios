@@ -75,6 +75,26 @@ class PrivatePromptEngineDualTest {
     private fun systemOf(messages: List<com.rhodes.privatechat.shared.model.AiMessage>): String =
         messages.first { it.role == "system" }.content
 
+
+    @Test
+    fun v2RespectsBoundariesWithoutRewritingCustomBehavior() {
+        for (mode in listOf("online", "offline", "director")) {
+            val f = fixture(v2 = true)
+            val settings = f.harness.settingsRepository
+            fun system() = systemOf(build(f.assembler, mode))
+            settings.promptEngineV2Enabled = false
+            val original = system()
+            assertTrue("宠着接住" in original)
+            settings.promptEngineV2Enabled = true
+            val revised = system()
+            assertTrue("尊重暂停" in revised && "宠着接住" !in revised && "永不主动终结" !in revised)
+            for (value in listOf("自定义：宠着接住", "")) {
+                settings.savePromptModule("behavior", "private", mode, value, 1)
+                val custom = system()
+                assertTrue("尊重暂停" !in custom && ("自定义：宠着接住" in custom) == value.isNotEmpty())
+            }
+        }
+    }
     @Test
     fun legacyIsDefaultAndNoReportIsProduced() {
         val f = fixture(v2 = false)

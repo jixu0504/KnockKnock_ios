@@ -245,6 +245,7 @@ interface GroupPromptSource {
 
     /** 行为模块（oracle getPromptModule("behavior","group",mode)，按真实 mode）。 */
     fun behaviorModule(mode: String): String
+    fun behaviorModule(mode: String, v2: Boolean): String = behaviorModule(mode)
 
     /** 自定义 runtime 模块（null=未自定义）。 */
     fun customModuleOrNull(module: String, templateMode: String): String?
@@ -288,11 +289,13 @@ class SettingsGroupPromptSource(
     override fun isTemplateCustom(templateMode: String): Boolean =
         settings.isPromptTemplateCustom("group", templateMode)
 
-    override fun behaviorModule(mode: String): String =
+    override fun behaviorModule(mode: String): String = behaviorModule(mode, v2 = false)
+
+    override fun behaviorModule(mode: String, v2: Boolean): String =
         if (settings.isPromptModuleCustom("behavior", "group", mode)) {
             settings.getPromptModule("behavior", "group", mode)
         } else {
-            com.rhodes.privatechat.shared.prompt.PromptModuleDefaults.behavior("group", mode)
+            com.rhodes.privatechat.shared.prompt.PromptModuleDefaults.behavior("group", mode, v2 = v2)
         }
 
     override fun customModuleOrNull(module: String, templateMode: String): String? =

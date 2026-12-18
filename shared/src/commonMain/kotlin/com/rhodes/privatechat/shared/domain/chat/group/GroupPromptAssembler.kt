@@ -632,7 +632,8 @@ class DefaultGroupPromptAssembler(
 
         // === 三层 system 拼接（oracle :1441-1493） ===
         val renderedTemplate = promptLayers.system
-        val editableBehavior = promptSource.behaviorModule(mode)
+        val useEngineV2 = settings.promptEngineV2Enabled
+        val editableBehavior = promptSource.behaviorModule(mode, v2 = useEngineV2)
         // 临时群：基础「群聊回复原则」与「历史边界」换成在场中立的临时群版本（既有 group_ 分支原样）。
         val foundationText = if (isTempGroup) TempGroupDirectorFrame.foundation() else GroupPromptTexts.foundation(mode)
         val historyBoundaryText = if (isTempGroup) {
@@ -698,7 +699,6 @@ class DefaultGroupPromptAssembler(
             .filter { it.isNotBlank() }.joinToString("\n\n")
         // Prompt Engine V2（默认关闭）：同一份输入上下文 → GroupPromptSegments 注册表（system 用其 12 段）→
         // PromptAssembler + Assembly Report。Legacy 生产代码原样保留在 else 分支。
-        val useEngineV2 = settings.promptEngineV2Enabled
         val systemWithCustomProtocol: String
         if (useEngineV2) {
             val v2Sanitize: (String) -> String = { text -> if (isTempGroup) TempGroupDirectorFrame.sanitize(text) else text }

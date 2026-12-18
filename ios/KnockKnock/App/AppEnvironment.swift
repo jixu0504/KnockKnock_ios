@@ -32,7 +32,7 @@ final class AppEnvironment: ObservableObject {
         bridge = AppGraphClient.shared
         settings = SettingsStore(bridge: AppGraphClient.shared)
         betaV2 = BetaPromptEngineV2Store(bridge: AppGraphClient.shared)
-        promptEngineV2 = PromptEngineV2RuntimeStore(bridge: AppGraphClient.shared)
+        promptEngineV2 = PromptEngineV2RuntimeStore(bridge: AppGraphClient.shared, beta: betaV2)
     }
 
     /// 幂等启动：加载会话/记忆计数，必要时播种演示数据（仅首次为空时）

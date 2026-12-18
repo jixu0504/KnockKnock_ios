@@ -267,8 +267,9 @@ class PrivatePromptAssembler(
             ?.let { previousReplyShape(it) }
             .orEmpty()
         val previousTurnAdvance = continuityState?.turnAdvance.orEmpty().trim().take(40).takeIf { it.isNotBlank() && it != "无" }
+        val useEngineV2 = settings.promptEngineV2Enabled
         val behavior = settings.getCustomPromptModuleOrNull("behavior", "private", mode)
-            ?: PromptModuleDefaults.behavior("private", mode)
+            ?: PromptModuleDefaults.behavior("private", mode, v2 = useEngineV2)
         val safetyBoundary = applicationSafetyBoundary()
         val foundation = safetyBoundary + "\n\n" + behavior
         val archiveNoteBlock = archiveNote.takeIf { it.isNotBlank() }?.let {
@@ -307,7 +308,6 @@ class PrivatePromptAssembler(
             ),
         )
         val languageModeText = com.rhodes.privatechat.shared.prompt.LanguageModeRule.TEXT
-        val useEngineV2 = settings.promptEngineV2Enabled
         val systemContent: String
         if (useEngineV2) {
             // Prompt Engine V2：同一份输入上下文 → 7 个语义段 → PromptAssembler 组装 + Assembly Report。
