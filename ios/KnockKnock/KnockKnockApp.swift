@@ -31,6 +31,19 @@ struct KnockKnockApp: App {
         AutomationBackgroundTasks.register()
     }
 
+    @ViewBuilder private var applicationRoot: some View {
+#if DEBUG && targetEnvironment(simulator)
+        if Bundle.main.bundleIdentifier == "com.xsbcjx.knockknock.beta",
+           ProcessInfo.processInfo.arguments.contains("--persona-simulator-check") {
+            PersonaSimulatorCheck()
+        } else {
+            RootShell()
+        }
+#else
+        RootShell()
+#endif
+    }
+
     var body: some Scene {
         WindowGroup {
             Group {
@@ -40,7 +53,7 @@ struct KnockKnockApp: App {
                     // 画廊首帧更快、截图更稳定（专项页不再出现启动黑屏）。
                     KnockGalleryView()
                 } else {
-                    RootShell()
+                    applicationRoot
                 }
             }
             // 敲敲自绘长按菜单的唯一宿主（P5 收口）：浮在全部内容之上
