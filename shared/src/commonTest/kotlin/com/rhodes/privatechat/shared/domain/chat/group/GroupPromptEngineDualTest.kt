@@ -7,6 +7,7 @@ import com.rhodes.privatechat.shared.model.ChatSession
 import com.rhodes.privatechat.shared.prompt.contract.GroupPromptContractText
 import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblyReport
 import com.rhodes.privatechat.shared.prompt.engine.TokenBudgetEstimator
+import com.rhodes.privatechat.shared.prompt.engine.comparePromptAssembly
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertFalse
@@ -21,6 +22,19 @@ import kotlin.test.assertTrue
  * 四种模式 + auto、普通群/临时群、自定义模板、上下文注入、OutputContract 唯一注入、Assembly Report 与隐私。
  */
 class GroupPromptEngineDualTest {
+
+    @Test
+    fun measureLocalAssemblyAndEstimatedContentTokens() {
+        val legacy = runBlocking { fixture(configure = ::richContext) }
+        val v2 = runBlocking { fixture(configure = ::richContext) }
+        legacy.h.settings.promptEngineV2Enabled = false
+        v2.h.settings.promptEngineV2Enabled = true
+        comparePromptAssembly(
+            "group-offline",
+            legacy = { assemble(legacy).apiMessages },
+            v2 = { assemble(v2).apiMessages },
+        )
+    }
 
     private val g = GroupEngineHarness.GROUP_ID
 

@@ -8,6 +8,7 @@ import com.rhodes.privatechat.shared.prompt.LanguageModeRule
 import com.rhodes.privatechat.shared.prompt.contract.PrivatePromptContractText
 import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblyReport
 import com.rhodes.privatechat.shared.prompt.engine.TokenBudgetEstimator
+import com.rhodes.privatechat.shared.prompt.engine.comparePromptAssembly
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -21,6 +22,17 @@ import kotlin.test.assertTrue
  * PLF / 三种模式 / 自定义模板 / 字符与估算 token 统计，以及开关回退。
  */
 class PrivatePromptEngineDualTest {
+
+    @Test
+    fun measureLocalAssemblyAndEstimatedContentTokens() {
+        val legacy = fixture(v2 = false)
+        val v2 = fixture(v2 = true)
+        comparePromptAssembly(
+            "private-offline",
+            legacy = { build(legacy.assembler, "offline") },
+            v2 = { build(v2.assembler, "offline") },
+        )
+    }
 
     private val session = ChatSession(id = "s1", operatorId = "op1", operatorName = "金样演示员")
     private val userContent = "好呀，一起。"
