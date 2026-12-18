@@ -1,6 +1,65 @@
 import XCTest
+import UIKit
 
 final class PersonaFlowTests: XCTestCase {
+    func testBackgroundResumesAfterNavigationAndTabSwitches() {
+        let app = XCUIApplication(bundleIdentifier: "com.xsbcjx.knockknock.beta")
+        app.launch()
+        XCTAssertTrue(app.buttons["会话菜单"].waitForExistence(timeout: 20))
+
+        for _ in 0..<3 {
+            for name in ["联系人", "功能", "设置", "聊天"] {
+                let tab = app.buttons[name].firstMatch
+                XCTAssertTrue(tab.waitForExistence(timeout: 8))
+                tab.tap()
+            }
+        }
+
+        app.buttons["联系人"].tap()
+        let role = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label BEGINSWITH %@", "角色 Fairy，")
+        ).firstMatch
+        XCTAssertTrue(role.waitForExistence(timeout: 8))
+        role.tap()
+        let persona = app.buttons["人格档案"]
+        XCTAssertTrue(persona.waitForExistence(timeout: 8))
+        persona.tap()
+        XCTAssertTrue(app.navigationBars["人格档案"].waitForExistence(timeout: 8))
+        app.buttons["关闭"].tap()
+        let back = app.buttons["返回"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 8))
+        back.tap()
+
+        app.buttons["聊天"].tap()
+        XCTAssertTrue(app.buttons["会话菜单"].waitForExistence(timeout: 8))
+        let first = backgroundSample()
+        Thread.sleep(forTimeInterval: 1.5)
+        let second = backgroundSample()
+        XCTAssertEqual(first.count, second.count)
+        let changed = zip(first, second).filter { abs(Int($0) - Int($1)) >= 4 }.count
+        XCTAssertGreaterThan(changed, first.count / 20, "顶部字带应在返回聊天页后继续移动")
+    }
+
+    private func backgroundSample() -> [UInt8] {
+        guard let screen = XCUIScreen.main.screenshot().image.cgImage,
+              let patch = screen.cropping(to: CGRect(
+                x: CGFloat(screen.width) * 0.42,
+                y: CGFloat(screen.height) * 0.085,
+                width: CGFloat(screen.width) * 0.25,
+                height: CGFloat(screen.height) * 0.03
+              )),
+              let context = CGContext(
+                data: nil, width: 48, height: 16, bitsPerComponent: 8, bytesPerRow: 48,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+              ),
+              let pixels = context.data else {
+            XCTFail("无法读取背景截图")
+            return []
+        }
+        context.draw(patch, in: CGRect(x: 0, y: 0, width: 48, height: 16))
+        return Array(UnsafeBufferPointer(start: pixels.assumingMemoryBound(to: UInt8.self), count: 48 * 16))
+    }
+
     func testBackgroundMotionOn() { exerciseBackground(staticBackground: false) }
     func testBackgroundMotionOff() { exerciseBackground(staticBackground: true) }
 

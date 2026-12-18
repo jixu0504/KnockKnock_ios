@@ -63,9 +63,6 @@ struct RoleDetailView: View {
                                 )
                             } else if let role {
                                 profileCard(role)
-                                if !role.hasSession {
-                                    emptySessionCard(role)
-                                }
                                 Button { showPersona = true } label: {
                                     KnockPanel {
                                         HStack {
@@ -77,6 +74,11 @@ struct RoleDetailView: View {
                                     }
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityLabel("人格档案")
+                                .accessibilityHint("编辑人格设定，预览并恢复历史版本")
+                                if !role.hasSession {
+                                    emptySessionCard(role)
+                                }
                                 runtimeStatusCard(role)
                                 impressionCard(role)
                                 descriptionCard(role)

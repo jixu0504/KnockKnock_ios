@@ -188,16 +188,16 @@ struct RootTabView: View {
 
     var body: some View {
         TabView(selection: $router.selectedTab) {
-            TabRootStack(path: $router.chatPath) { ChatListView() }
+            TabRootStack(tab: .chat, path: $router.chatPath) { ChatListView() }
                 .tabItem { Label(AppTab.chat.title, systemImage: AppTab.chat.systemImage) }
                 .tag(AppTab.chat)
-            TabRootStack(path: $router.contactsPath) { RolesView() }
+            TabRootStack(tab: .contacts, path: $router.contactsPath) { RolesView() }
                 .tabItem { Label(AppTab.contacts.title, systemImage: AppTab.contacts.systemImage) }
                 .tag(AppTab.contacts)
-            TabRootStack(path: $router.featuresPath) { FeaturesView() }
+            TabRootStack(tab: .features, path: $router.featuresPath) { FeaturesView() }
                 .tabItem { Label(AppTab.features.title, systemImage: AppTab.features.systemImage) }
                 .tag(AppTab.features)
-            TabRootStack(path: $router.settingsPath) { SettingsView() }
+            TabRootStack(tab: .settings, path: $router.settingsPath) { SettingsView() }
                 .tabItem { Label(AppTab.settings.title, systemImage: AppTab.settings.systemImage) }
                 .tag(AppTab.settings)
         }
@@ -235,6 +235,7 @@ struct RootTabView: View {
 private struct TabRootStack<Root: View>: View {
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var environment: AppEnvironment
+    let tab: AppTab
     @Binding var path: NavigationPath
     @ViewBuilder let root: () -> Root
 
@@ -281,6 +282,7 @@ private struct TabRootStack<Root: View>: View {
     var body: some View {
         NavigationStack(path: $path) {
             root()
+                .environment(\.knockBackgroundMotionVisible, router.selectedTab == tab && path.isEmpty)
                 // 全面屏边缘右划返回：导航栏被隐藏时系统会禁用该手势，这里全局恢复。
                 .knockSwipeBackEnabled()
                 .navigationDestination(for: Route.self) { route in

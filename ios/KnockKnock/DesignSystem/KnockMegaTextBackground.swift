@@ -1,5 +1,16 @@
 import SwiftUI
 
+private struct KnockBackgroundMotionVisibleKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    var knockBackgroundMotionVisible: Bool {
+        get { self[KnockBackgroundMotionVisibleKey.self] }
+        set { self[KnockBackgroundMotionVisibleKey.self] = newValue }
+    }
+}
+
 #if os(iOS)
 import UIKit
 
@@ -8,6 +19,7 @@ struct KnockMegaTextBackground: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.knockBackgroundMotionVisible) private var motionVisible
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.knockTextureEnabled) private var textureEnabled
@@ -19,7 +31,7 @@ struct KnockMegaTextBackground: View {
             return false
         }
 #endif
-        return scenePhase == .active && !reduceMotion
+        return motionVisible && scenePhase == .active && !reduceMotion
     }
 
     var body: some View {
@@ -76,6 +88,13 @@ private final class MegaTextView: UIView {
         updatePlayback()
     }
 
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        // SwiftUI may keep an offscreen tab alive while detaching its layers.
+        columns.removeAnimation(forKey: "scroll")
+        updatePlayback()
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         let scale = 0.72 * min(1, bounds.width / 760)
@@ -100,7 +119,7 @@ private final class MegaTextView: UIView {
     }
 
     private func updatePlayback() {
-        guard animates, period > 0 else {
+        guard window != nil, animates, period > 0 else {
             columns.removeAnimation(forKey: "scroll")
             return
         }
@@ -109,6 +128,9 @@ private final class MegaTextView: UIView {
         scroll.fromValue = 0
         scroll.toValue = period
         scroll.duration = Double(period) / 8
+        let now = CACurrentMediaTime()
+        scroll.beginTime = columns.convertTime(now, from: nil)
+            - now.truncatingRemainder(dividingBy: scroll.duration)
         scroll.repeatCount = .infinity
         scroll.timingFunction = CAMediaTimingFunction(name: .linear)
         columns.add(scroll, forKey: "scroll")
