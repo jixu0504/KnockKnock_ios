@@ -312,6 +312,23 @@ extension AppGraphClient {
         groupBridge.debugLastTempGroupPrivateContext()
     }
 
+    func loadGroupKnowledge(sessionId: String) async -> Result<[String], BridgeError> {
+        await withCheckedContinuation { continuation in
+            groupBridge.loadGroupKnowledge(sessionId: sessionId) { ids, error in
+                if let ids { continuation.resume(returning: .success(ids)) }
+                else { continuation.resume(returning: .failure(BridgeError(message: error ?? "无法读取授权"))) }
+            }
+        }
+    }
+
+    func saveGroupKnowledge(sessionId: String, bookIds: [String]) async -> String? {
+        await withCheckedContinuation { continuation in
+            groupBridge.saveGroupKnowledge(sessionId: sessionId, bookIds: bookIds) {
+                continuation.resume(returning: $0)
+            }
+        }
+    }
+
     func loadGroups() async -> Result<[GroupItem], BridgeError> {
         await withCheckedContinuation { continuation in
             groupBridge.listGroups { dtos, error in

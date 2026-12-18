@@ -1,6 +1,31 @@
 import XCTest
 
 final class PersonaFlowTests: XCTestCase {
+    func testGroupAuthorizationDoesNotFollowMembers() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.xsbcjx.knockknock.beta")
+        app.launchArguments = ["--group-grant-simulator-check"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["合成群准备完成"].waitForExistence(timeout: 20))
+        app.buttons["合成群 1"].tap()
+        let book = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "合成群档案")).firstMatch
+        XCTAssertTrue(book.waitForExistence(timeout: 10))
+        let title = book.label
+        XCTAssertEqual(book.value as? String, "0")
+        book.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertEqual(book.value as? String, "1")
+        app.buttons["保存"].tap()
+        app.buttons["合成群 2"].tap()
+        let other = app.switches[title]
+        XCTAssertTrue(other.waitForExistence(timeout: 5))
+        XCTAssertEqual(other.value as? String, "0")
+        app.buttons["取消"].tap()
+        app.buttons["合成群 1"].tap()
+        let restored = app.switches[title]
+        XCTAssertTrue(restored.waitForExistence(timeout: 5))
+        XCTAssertEqual(restored.value as? String, "1")
+    }
+
     func testEditPreviewSaveAndRestore() {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.xsbcjx.knockknock.beta")

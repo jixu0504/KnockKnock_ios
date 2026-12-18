@@ -128,6 +128,79 @@ class GroupTempGroupBridgeIosTest {
     // ==================================================================
 
     @Test
+    fun ordinaryProductionRequestsKeepGroupGrantsAndMemorySeparate() = runBlocking {
+        val env = newEnvironment()
+        env.settings.promptEngineV2Enabled = true
+        env.settings.setMemoryInjectionAllowed("group_chat", "MEMBER_PRIVATE_CHAT", true)
+        seedOperators(env)
+        val bridge = bridge(env, this)
+        val members = listOf("op_amiya", "op_blaze")
+        suspend fun create(name: String): String = suspendCancellableCoroutine { continuation ->
+            bridge.createGroup(name, members) { id, _ -> continuation.resume(requireNotNull(id)) }
+        }
+        val a = create("合成群甲")
+        val b = create("合成群乙")
+        val query = "紫晶航路档案密码"
+        val now = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
+        val wiring = PrivatePromptWiring(env.repo, env.wrapper, env.settings)
+        suspend fun book(id: String, marker: String) {
+            val text = "$query $marker"
+            env.repo.knowledgeBases.save(
+                com.rhodes.privatechat.shared.model.KnowledgeBase(id, id, text, createdAt = now, updatedAt = now),
+                listOf(com.rhodes.privatechat.shared.model.KnowledgeBaseChunk(
+                    "${id}_chunk", id, 0, content = text, createdAt = now, updatedAt = now,
+                )),
+            )
+            assertEquals(1, wiring.knowledgeBase.indexBook(id).succeeded)
+        }
+        suspend fun grant(id: String, ids: List<String>): String? = suspendCancellableCoroutine { continuation ->
+            bridge.saveGroupKnowledge(id, ids) { continuation.resume(it) }
+        }
+        book("group_a_book", "甲群知识标记")
+        book("group_b_book", "乙群知识标记")
+        book("member_book", "角色知识标记")
+        env.repo.knowledgeBases.replaceAssignments(members.first(), listOf(
+            com.rhodes.privatechat.shared.model.OperatorKnowledgeBaseAssignment(members.first(), "member_book"),
+        ))
+        assertNull(grant(a, listOf("group_a_book")))
+        assertNull(grant(b, listOf("group_b_book")))
+        env.repo.knowledgeBases.replaceAssignmentsForKnowledgeBase("group_a_book", emptyList())
+        suspend fun memory(ownerType: String, owner: String, session: String, kind: MemorySourceKind, marker: String) {
+            env.repo.memoryV2.insertMemoryItem(MemoryItem(
+                ownerType = ownerType, ownerId = owner, sessionId = session, memoryLevel = MemoryLevel.L1,
+                memoryType = "event", sourceKind = kind, sourceRefId = session, content = "$query $marker",
+                importance = 90, privacy = "private", createdAt = now, updatedAt = now,
+            ))
+        }
+        memory("group", a, a, MemorySourceKind.GROUP_CHAT, "甲群记忆标记")
+        memory("group", b, b, MemorySourceKind.GROUP_CHAT, "乙群记忆标记")
+        memory("group", a, b, MemorySourceKind.GROUP_CHAT, "错配会话标记")
+        val privateSession = env.repo.getOrCreateSession(members.first(), "阿米娅")
+        memory("operator", members.first(), privateSession.id, MemorySourceKind.PRIVATE_CHAT, "成员私聊记忆标记")
+        env.repo.replaceShortTermMemory(Memory(sessionId = privateSession.id, operatorId = members.first(),
+            type = MemoryType.SHORT_TERM, content = "成员私聊摘要标记"))
+        assertTrue(wiring.memoryV2.repairMemoryIndex().repaired >= 4)
+        suspend fun request(id: String): String = bridge.promptAssembler.assemble(
+            com.rhodes.privatechat.shared.domain.chat.group.GroupPromptBuildRequest(
+                id, id, "online", false, false,
+                "阿米娅，$query", query, query, emptySet(), null, null, false, { 0L },
+            )
+        ).apiMessages.joinToString("\n") { it.content }
+        val exclusions = listOf("错配会话标记", "成员私聊记忆标记", "成员私聊摘要标记", "角色知识标记")
+        for ((id, own, other) in listOf(Triple(a, "甲", "乙"), Triple(b, "乙", "甲"))) {
+            val text = request(id)
+            assertTrue("${own}群记忆标记" in text)
+            assertTrue("${own}群知识标记" in text)
+            for (marker in exclusions + listOf("${other}群记忆标记", "${other}群知识标记")) {
+                assertFalse(marker in text)
+            }
+        }
+        assertNull(grant(a, emptyList()))
+        assertFalse("甲群知识标记" in request(a))
+        assertTrue("乙群知识标记" in request(b))
+    }
+
+    @Test
     fun createTempGroupStoresDirectorSessionWithAnchorFirstAndSceneRules() = runBlocking {
         val env = newEnvironment()
         seedOperators(env)

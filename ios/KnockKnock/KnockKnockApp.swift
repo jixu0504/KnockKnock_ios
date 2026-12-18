@@ -36,6 +36,9 @@ struct KnockKnockApp: App {
         if Bundle.main.bundleIdentifier == "com.xsbcjx.knockknock.beta",
            ProcessInfo.processInfo.arguments.contains("--persona-simulator-check") {
             PersonaSimulatorCheck()
+        } else if Bundle.main.bundleIdentifier == "com.xsbcjx.knockknock.beta",
+                  ProcessInfo.processInfo.arguments.contains("--group-grant-simulator-check") {
+            GroupGrantSimulatorCheck()
         } else {
             RootShell()
         }

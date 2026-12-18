@@ -453,7 +453,7 @@ class DefaultGroupPromptAssembler(
         val requestText = request.requestText
         val relContext = if (allowExternalContext && settings.isMemoryInjectionAllowed("group_chat", "RELATIONSHIP")) {
             optional(GroupOptionalContext.RELATIONSHIP, request, "") {
-                contextSource.optionalBlock(GroupOptionalContext.RELATIONSHIP, requestText, activeMembers, groupPlotSummary, "")
+                contextSource.scopedBlock(groupId, GroupOptionalContext.RELATIONSHIP, requestText, activeMembers, groupPlotSummary, "")
             }
         } else ""
         val relationHints = relContext.ifBlank { "无" }
@@ -468,7 +468,8 @@ class DefaultGroupPromptAssembler(
             val builder = StringBuilder()
             recalledMembers.forEach { member ->
                 if (!settings.isMemoryInjectionAllowed("group_chat", "MEMBER_PRIVATE_CHAT")) return@forEach
-                val knowledge = contextSource.optionalBlock(
+                val knowledge = contextSource.scopedBlock(
+                    groupId,
                     GroupOptionalContext.MEMBER_PRIVATE, requestText, listOf(member), groupPlotSummary, groupSummary,
                 )
                 if (knowledge.isNotBlank()) {
@@ -481,18 +482,18 @@ class DefaultGroupPromptAssembler(
         val groupVectorMemory = if (allowExternalContext && settings.isMemoryInjectionAllowed("group_chat", "GROUP_CHAT")) {
             optional(GroupOptionalContext.GROUP_MEMORY, request, "无") {
                 val memoryQuery = requestText.ifBlank { groupPlotSummary.ifBlank { groupSummary }.ifBlank { "最近群聊进展" } }
-                contextSource.optionalBlock(GroupOptionalContext.GROUP_MEMORY, memoryQuery, activeMembers, groupPlotSummary, groupSummary)
+                contextSource.scopedBlock(groupId, GroupOptionalContext.GROUP_MEMORY, memoryQuery, activeMembers, groupPlotSummary, groupSummary)
             }.ifBlank { "无" }
         } else "无"
         val publicMemory = if (allowExternalContext && (settings.isMemoryInjectionAllowed("group_chat", "MOMENT") ||
             settings.isMemoryInjectionAllowed("group_chat", "MOMENT_COMMENT"))
         ) {
             optional(GroupOptionalContext.PUBLIC_MEMORY, request, "无") {
-                contextSource.optionalBlock(GroupOptionalContext.PUBLIC_MEMORY, requestText, activeMembers, groupPlotSummary, groupSummary)
+                contextSource.scopedBlock(groupId, GroupOptionalContext.PUBLIC_MEMORY, requestText, activeMembers, groupPlotSummary, groupSummary)
             }.ifBlank { "无" }
         } else "无"
         val recentSocialContext = if (!allowExternalContext) "无" else optional(GroupOptionalContext.RECENT_SOCIAL, request, "无") {
-            contextSource.optionalBlock(GroupOptionalContext.RECENT_SOCIAL, requestText, activeMembers, groupPlotSummary, groupSummary)
+            contextSource.scopedBlock(groupId, GroupOptionalContext.RECENT_SOCIAL, requestText, activeMembers, groupPlotSummary, groupSummary)
         }.ifBlank { "无" }
         val groupDailySummary = optionalSummary("group_daily_summary_read", request, "无") {
             extras.latestDailySummary(groupId)?.takeIf { restartAt <= 0L || it.createdAt >= restartAt }
@@ -517,14 +518,14 @@ class DefaultGroupPromptAssembler(
             }
         }
         val knowledgeBookIds = if (!allowExternalContext) "" else optional(GroupOptionalContext.KNOWLEDGE_BINDINGS, request, "") {
-            contextSource.optionalBlock(GroupOptionalContext.KNOWLEDGE_BINDINGS, requestText, activeMembers, groupPlotSummary, groupSummary)
+            contextSource.scopedBlock(groupId, GroupOptionalContext.KNOWLEDGE_BINDINGS, requestText, activeMembers, groupPlotSummary, groupSummary)
         }
         val groupKnowledgeBaseContext = if (knowledgeBookIds.isBlank()) {
             "无"
         } else {
             optional(GroupOptionalContext.KNOWLEDGE_RECALL, request, "无") {
                 val query = requestText.ifBlank { groupPlotSummary.ifBlank { groupSummary } }
-                contextSource.optionalBlock(GroupOptionalContext.KNOWLEDGE_RECALL, query, activeMembers, groupPlotSummary, groupSummary)
+                contextSource.scopedBlock(groupId, GroupOptionalContext.KNOWLEDGE_RECALL, query, activeMembers, groupPlotSummary, groupSummary)
             }.ifBlank { "无" }
         }
 

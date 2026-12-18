@@ -138,6 +138,9 @@ VALUES (?, ?, ?, ?);
 deleteKnowledgeBaseAssignmentsByOperator:
 DELETE FROM operator_knowledge_bases WHERE operatorId = ?;
 
+deleteRoleAssignmentsByKnowledgeBase:
+DELETE FROM operator_knowledge_bases WHERE knowledgeBaseId = ? AND operatorId NOT LIKE 'group-knowledge:%';
+
 deleteKnowledgeBaseAssignmentsByKnowledgeBase:
 DELETE FROM operator_knowledge_bases WHERE knowledgeBaseId = ?;
 

@@ -79,7 +79,7 @@ class KnowledgeBaseBridge internal constructor(
                 val allChunks = repository.getChunks(knowledgeBaseId)
                 val limit = if (chunkLimit <= 0) allChunks.size else chunkLimit
                 val assigned = repository.getAssignmentsForKnowledgeBase(knowledgeBaseId)
-                    .filter { it.enabled }
+                    .filter { it.enabled && !it.operatorId.startsWith("group-knowledge:") }
                     .map { it.operatorId }
                 val chunks = allChunks.take(limit).map { it.toDto() }
                 val dto = KnowledgeBaseDetailDto(
@@ -174,7 +174,7 @@ class KnowledgeBaseBridge internal constructor(
                 val book = repository.get(knowledgeBaseId) ?: error("知识库不存在或已删除")
                 val chunks = repository.getChunks(knowledgeBaseId)
                 val assigned = repository.getAssignmentsForKnowledgeBase(knowledgeBaseId)
-                    .filter { it.enabled }.map { it.operatorId }
+                    .filter { it.enabled && !it.operatorId.startsWith("group-knowledge:") }.map { it.operatorId }
                 val dto = book.toDto(chunks, assigned)
                 mainScope.launch { onResult(dto, null) }
             } catch (t: Throwable) {
@@ -299,7 +299,7 @@ class KnowledgeBaseBridge internal constructor(
         workScope.launch {
             try {
                 val current = repository.getAssignmentsForKnowledgeBase(knowledgeBaseId)
-                    .filter { it.enabled }
+                    .filter { it.enabled && !it.operatorId.startsWith("group-knowledge:") }
                     .map { it.operatorId }
                 val updated = if (enabled) (current + operatorId).distinct() else current - operatorId
                 repository.replaceAssignmentsForKnowledgeBase(knowledgeBaseId, updated)

@@ -212,6 +212,15 @@ enum class GroupOptionalContext(val module: String, val budgetMs: Long) {
  * 域层只依赖本接口：任一可选块失败/超时/空串都按「跳过」处理，不影响正常回复（oracle :989-1018）。
  */
 interface GroupContextSource {
+    suspend fun scopedBlock(
+        groupId: String,
+        block: GroupOptionalContext,
+        requestText: String,
+        members: List<Operator>,
+        groupPlotSummary: String,
+        groupSummary: String,
+    ): String = optionalBlock(block, requestText, members, groupPlotSummary, groupSummary)
+
     /** AppState 内存名册兜底（oracle :1124-1129）；返回空表示只能用 DB。 */
     suspend fun inMemoryOperators(): List<Operator> = emptyList()
 

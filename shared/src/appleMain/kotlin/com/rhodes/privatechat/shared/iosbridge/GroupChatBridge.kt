@@ -7,7 +7,6 @@ import com.rhodes.privatechat.shared.domain.chat.StreamingClient
 import com.rhodes.privatechat.shared.domain.chat.group.DefaultGroupPromptAssembler
 import com.rhodes.privatechat.shared.domain.chat.group.GroupChatEngine
 import com.rhodes.privatechat.shared.domain.chat.group.GroupChatEngineConfig
-import com.rhodes.privatechat.shared.domain.chat.group.GroupContextSource
 import com.rhodes.privatechat.shared.domain.chat.group.GroupEngineEvent
 import com.rhodes.privatechat.shared.domain.chat.group.GroupImageJsonContract
 import com.rhodes.privatechat.shared.domain.chat.group.GroupReplyParser
@@ -134,8 +133,7 @@ class GroupChatBridge internal constructor(
 
     /**
      * M2-E：群聊 Persona Runtime 接线（复用 M2-D Coordinator / M2-E Builder；成员各自独立 characterId）。
-     * 可选来源：impressions（已有表）；Memory/PLF/Knowledge 群聊通道仍沿既有 GroupContextSource（iOS 当前为 Empty），
-     * 本阶段不在此重复接入；失败时整体回退 NONE（零行为变化）。
+     * 可选来源的群记忆及知识由 GroupRecallSource 装配，避免重复注入。
      */
     private val groupPersonaWiring: PersonaRuntimeWiring? = runCatching {
         PersonaRuntimeWiring(
@@ -147,24 +145,44 @@ class GroupChatBridge internal constructor(
         )
     }.getOrNull()
 
+    private val groupRecall = GroupRecallSource(chatRepo, dbWrapper, settingsRepo)
+    internal val promptAssembler = DefaultGroupPromptAssembler(
+        store = store,
+        extras = extras,
+        contextSource = groupRecall,
+        promptSource = SettingsGroupPromptSource(settingsRepo),
+        settings = settingsRepo,
+        config = config,
+        plf = plf ?: PlfPromptPort.NONE,
+        personaContextProvider = groupPersonaWiring?.groupPromptProvider
+            ?: com.rhodes.privatechat.shared.domain.persona.context.GroupPersonaPromptContextProvider.NONE,
+        assemblySink = promptAssemblySink,
+    )
+
+    fun loadGroupKnowledge(sessionId: String, onDone: (List<String>?, String?) -> Unit) {
+        workScope.launch {
+            try {
+                val ids = groupRecall.bookIds(sessionId)
+                mainScope.launch { onDone(ids, null) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                mainScope.launch { onDone(null, "无法读取群知识授权") }
+            }
+        }
+    }
+
+    fun saveGroupKnowledge(sessionId: String, bookIds: List<String>, onDone: (String?) -> Unit) = runOperation(onDone) {
+        if (groupRecall.saveBooks(sessionId, bookIds)) null else "无法保存群知识授权，请检查群聊和所选资料"
+    }
+
     private val engine = GroupChatEngine(
         scope = workScope,
         store = store,
         extras = extras,
         allocator = MessageIdAllocator(DatabaseMessageMaxIdSource(dbWrapper.database), settingsRepo),
         settings = settingsRepo,
-        assembler = DefaultGroupPromptAssembler(
-            store = store,
-            extras = extras,
-            contextSource = EmptyGroupContextSource,
-            promptSource = SettingsGroupPromptSource(settingsRepo),
-            settings = settingsRepo,
-            config = config,
-            plf = plf ?: PlfPromptPort.NONE,
-            personaContextProvider = groupPersonaWiring?.groupPromptProvider
-                ?: com.rhodes.privatechat.shared.domain.persona.context.GroupPersonaPromptContextProvider.NONE,
-            assemblySink = promptAssemblySink,
-        ),
+        assembler = promptAssembler,
         aiClient = aiRouter,
         config = config,
         events = { event -> onEngineEvent(event) },
@@ -1253,9 +1271,6 @@ class GroupSendResultDto(
     val error: String,
     val demo: Boolean,
 )
-
-/** 群聊可选上下文端口占位（记忆/知识库/关系注入归后续记忆波次；域层缺失时一律按「跳过」）。 */
-private object EmptyGroupContextSource : GroupContextSource
 
 /**
  * 真实/演示路由客户端（与 ChatEngineBridge 的 RoutingStreamingClient 同语义，独立一份避免改动 T44 文件）：

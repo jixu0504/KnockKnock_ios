@@ -138,8 +138,8 @@ class KnowledgeBaseRepository(private val wrapper: DatabaseWrapper) {
     suspend fun replaceAssignmentsForKnowledgeBase(knowledgeBaseId: String, operatorIds: List<String>) = withContext(Dispatchers.Default) {
         require(knowledgeBaseId.isNotBlank()) { "知识库 ID 不能为空" }
         db.transaction {
-            db.knowledgeBasesQueries.deleteKnowledgeBaseAssignmentsByKnowledgeBase(knowledgeBaseId)
-            operatorIds.distinct().forEachIndexed { index, operatorId ->
+            db.knowledgeBasesQueries.deleteRoleAssignmentsByKnowledgeBase(knowledgeBaseId)
+            operatorIds.filterNot { it.startsWith("group-knowledge:") }.distinct().forEachIndexed { index, operatorId ->
                 db.knowledgeBasesQueries.insertKnowledgeBaseAssignmentsForBook(operatorId, knowledgeBaseId, 1L, index.toLong())
             }
         }

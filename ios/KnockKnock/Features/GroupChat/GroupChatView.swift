@@ -954,6 +954,7 @@ struct GroupMembersSheet: View {
     @ObservedObject var model: GroupChatViewModel
 
     @Environment(\.dismiss) private var dismiss
+    @State private var showGroupKnowledge = false
     @State private var autoEnabled: Bool = false
     /// 默认展开为大尺寸（成员列表可见；系统默认会选最小 detent）
     @State private var detent: PresentationDetent = .large
@@ -979,6 +980,10 @@ struct GroupMembersSheet: View {
                     if let detail {
                         infoPanel(detail)
                         autoPanel(detail)
+                        if !model.isTempGroup {
+                            Button("群知识库授权", systemImage: "books.vertical") { showGroupKnowledge = true }
+                                .frame(minHeight: 44)
+                        }
                         if let removeNotice {
                             removeNoticeRow(removeNotice)
                         }
@@ -996,6 +1001,9 @@ struct GroupMembersSheet: View {
         .background(KnockTokens.canvas)
         .knockHideToolbar()
         .presentationDetents([.large, .medium], selection: $detent)
+        .sheet(isPresented: $showGroupKnowledge) {
+            GroupKnowledgeGrantView(sessionId: model.sessionId)
+        }
         .presentationBackground(KnockTokens.canvas)
         // 0.4.3 R1：移出成员二次确认（敲敲自绘面板；文案写明历史发言 / 记忆保留）
         .knockConfirmDialog(
