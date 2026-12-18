@@ -6,6 +6,7 @@ import com.rhodes.privatechat.shared.db.DatabaseWrapper
 import com.rhodes.privatechat.shared.domain.automation.ContextMaintenancePort
 import com.rhodes.privatechat.shared.domain.automation.MomentReplyPort
 import com.rhodes.privatechat.shared.domain.chat.StreamingClient
+import com.rhodes.privatechat.shared.domain.chat.group.GroupReplyParser
 import com.rhodes.privatechat.shared.domain.memory.MemoryPolicy
 import com.rhodes.privatechat.shared.domain.memory.MemoryV2Pipeline
 import com.rhodes.privatechat.shared.knowledge.KnowledgeBaseContextBuilder
@@ -180,14 +181,17 @@ internal class A7RealSummaryGenerator(
         val timelineEpoch = settings.getMemoryTimelineEpoch(session.id)
         return try {
             val restartAt = settings.getSessionRestartAt(session.id)
-            val retain = if (group) settings.groupSummaryRawTailRounds else settings.privateSummaryRawTailRounds
+            val configuredTail = if (group) settings.groupSummaryRawTailRounds else settings.privateSummaryRawTailRounds
+            val historyLimit = settings.historyMessages
+            // Group history treats zero as unlimited. Private history treats it as disabled.
+            val retain = if (group && historyLimit == 0) configuredTail else minOf(configuredTail, historyLimit)
             val all = repo.getMessagesSync(session.id).filter {
                 it.type != "system" && it.type != "send_failed" && it.type != "gift_reply_failed" &&
                     (restartAt <= 0L || it.timestamp >= restartAt)
             }
             val cursor = if (settings.summaryCursorEnabled) settings.getSummaryCursor(session.id) else 0L
             val scoped = if (cursor > 0L) all.filter { it.id > cursor } else all
-            val rounds = chunkRounds(scoped)
+            val rounds = if (group) GroupReplyParser.chunkedByGroupRound(scoped) else chunkRounds(scoped)
             val older = rounds.dropLast(retain).take(30).flatten()
             if (older.isEmpty()) {
                 val prev = settings.getRollingSummaryStatus(session.id)
