@@ -371,6 +371,23 @@ class GroupPromptEngineDualTest {
     }
 
     @Test
+    fun temporaryV2KeepsItsOwnSummaryAndExcludesExternalSources() = runBlocking {
+        val tempId = "tmpgroup_isolation"
+        val f = fixture(groupId = tempId) { h ->
+            richContext(h)
+            h.extras.shortTerm[tempId] = groupMemory(tempId, "临时群摘要_UNIQUE")
+        }
+        f.h.settings.promptEngineV2Enabled = true
+        val request = request(groupId = tempId, requestText = "阿米娅在吗？")
+        val text = assemble(f, request).apiMessages.joinToString("\n") { it.content }
+        assertTrue("临时群摘要_UNIQUE" in text)
+        for (marker in listOf("成员私聊背景_UNIQUE", "群记忆_UNIQUE", "公开记忆_UNIQUE",
+            "关系背景_UNIQUE", "动态背景_UNIQUE", "知识库召回_UNIQUE", "滚动摘要_UNIQUE")) {
+            assertFalse(marker in text)
+        }
+    }
+
+    @Test
     fun disabledMemberMemoryAndUnboundKnowledgeStayOutOfTheEntireRequest() = runBlocking {
         val f = fixture { h -> richContext(h) }
         val req = request(mode = "offline", requestText = "阿米娅在吗？")

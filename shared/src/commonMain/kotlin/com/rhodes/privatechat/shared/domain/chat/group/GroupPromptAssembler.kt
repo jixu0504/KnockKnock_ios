@@ -428,6 +428,9 @@ class DefaultGroupPromptAssembler(
         val isAuto = request.isAuto
         require(plan.groupId == groupId) { "GroupTurnPlan.groupId(${plan.groupId}) 与 request.groupId($groupId) 不一致" }
         val isTempGroup = plan.isTempGroup
+        val useEngineV2 = settings.promptEngineV2Enabled
+        // A temporary encounter has no dedicated binding for external or member-private sources.
+        val allowExternalContext = !(useEngineV2 && isTempGroup)
         val session = plan.session
         val activeMembers = plan.activeMembers
         val perfStartedAt = TimeSource.Monotonic.markNow()
@@ -448,13 +451,13 @@ class DefaultGroupPromptAssembler(
 
         // === 可选上下文（固定顺序，oracle :1180-1288） ===
         val requestText = request.requestText
-        val relContext = if (settings.isMemoryInjectionAllowed("group_chat", "RELATIONSHIP")) {
+        val relContext = if (allowExternalContext && settings.isMemoryInjectionAllowed("group_chat", "RELATIONSHIP")) {
             optional(GroupOptionalContext.RELATIONSHIP, request, "") {
                 contextSource.optionalBlock(GroupOptionalContext.RELATIONSHIP, requestText, activeMembers, groupPlotSummary, "")
             }
         } else ""
         val relationHints = relContext.ifBlank { "无" }
-        val recalledMembers = activeMembers.filter { requestText.contains(it.name) }
+        val recalledMembers = activeMembers.filter { allowExternalContext }.filter { requestText.contains(it.name) }
             .take(settings.groupMemberMemoryCount.coerceAtMost(2))
         val restartAt = settings.getSessionRestartAt(groupId)
         val groupSummary = optionalSummary("group_summary_read", request, "") {
@@ -475,20 +478,20 @@ class DefaultGroupPromptAssembler(
             }
             builder.toString()
         }.takeIf { it.isNotBlank() } ?: "无"
-        val groupVectorMemory = if (settings.isMemoryInjectionAllowed("group_chat", "GROUP_CHAT")) {
+        val groupVectorMemory = if (allowExternalContext && settings.isMemoryInjectionAllowed("group_chat", "GROUP_CHAT")) {
             optional(GroupOptionalContext.GROUP_MEMORY, request, "无") {
                 val memoryQuery = requestText.ifBlank { groupPlotSummary.ifBlank { groupSummary }.ifBlank { "最近群聊进展" } }
                 contextSource.optionalBlock(GroupOptionalContext.GROUP_MEMORY, memoryQuery, activeMembers, groupPlotSummary, groupSummary)
             }.ifBlank { "无" }
         } else "无"
-        val publicMemory = if (settings.isMemoryInjectionAllowed("group_chat", "MOMENT") ||
-            settings.isMemoryInjectionAllowed("group_chat", "MOMENT_COMMENT")
+        val publicMemory = if (allowExternalContext && (settings.isMemoryInjectionAllowed("group_chat", "MOMENT") ||
+            settings.isMemoryInjectionAllowed("group_chat", "MOMENT_COMMENT"))
         ) {
             optional(GroupOptionalContext.PUBLIC_MEMORY, request, "无") {
                 contextSource.optionalBlock(GroupOptionalContext.PUBLIC_MEMORY, requestText, activeMembers, groupPlotSummary, groupSummary)
             }.ifBlank { "无" }
         } else "无"
-        val recentSocialContext = optional(GroupOptionalContext.RECENT_SOCIAL, request, "无") {
+        val recentSocialContext = if (!allowExternalContext) "无" else optional(GroupOptionalContext.RECENT_SOCIAL, request, "无") {
             contextSource.optionalBlock(GroupOptionalContext.RECENT_SOCIAL, requestText, activeMembers, groupPlotSummary, groupSummary)
         }.ifBlank { "无" }
         val groupDailySummary = optionalSummary("group_daily_summary_read", request, "无") {
@@ -513,7 +516,7 @@ class DefaultGroupPromptAssembler(
                 append("名字：${m.name}${genderStr}${titleStr}\n发言标识：${m.id}\n人设：${m.groupPrompt.ifBlank { m.privatePrompt.ifBlank { m.description } }}\n\n")
             }
         }
-        val knowledgeBookIds = optional(GroupOptionalContext.KNOWLEDGE_BINDINGS, request, "") {
+        val knowledgeBookIds = if (!allowExternalContext) "" else optional(GroupOptionalContext.KNOWLEDGE_BINDINGS, request, "") {
             contextSource.optionalBlock(GroupOptionalContext.KNOWLEDGE_BINDINGS, requestText, activeMembers, groupPlotSummary, groupSummary)
         }
         val groupKnowledgeBaseContext = if (knowledgeBookIds.isBlank()) {
@@ -617,7 +620,7 @@ class DefaultGroupPromptAssembler(
 
         // === 0.4.3 临时群聊（偶遇）：成员私聊背景块（仅 tmpgroup_ 会话；group_ 分支零变化） ===
         // 严格按会话 id 前缀分流：非临时群恒为空串 → 后续 layer 拼接被 filter 掉，既有群聊提示词逐字节不变。
-        val tempGroupPrivateContext = if (isTempGroup) {
+        val tempGroupPrivateContext = if (isTempGroup && !useEngineV2) {
             try {
                 tempGroupPrivateContextBuilder.build(groupId, session, activeMembers)
             } catch (error: Exception) {
@@ -632,7 +635,6 @@ class DefaultGroupPromptAssembler(
 
         // === 三层 system 拼接（oracle :1441-1493） ===
         val renderedTemplate = promptLayers.system
-        val useEngineV2 = settings.promptEngineV2Enabled
         val editableBehavior = promptSource.behaviorModule(mode, v2 = useEngineV2)
         // 临时群：基础「群聊回复原则」与「历史边界」换成在场中立的临时群版本（既有 group_ 分支原样）。
         val foundationText = if (isTempGroup) TempGroupDirectorFrame.foundation() else GroupPromptTexts.foundation(mode)
