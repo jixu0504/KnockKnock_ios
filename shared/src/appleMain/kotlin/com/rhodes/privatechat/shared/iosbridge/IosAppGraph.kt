@@ -490,6 +490,16 @@ class IosAppGraph internal constructor() {
     fun roles(): RoleBridge = roleBridge
 
     /** R4：提示词引擎 V2 运行状态（每个角色当前情绪/精力/心情/状态动作；只读）。 */
+    suspend fun evaluateSyntheticPersona(network: Boolean): String {
+        if (platform.Foundation.NSBundle.mainBundle.bundleIdentifier != "com.xsbcjx.knockknock.beta" ||
+            "--persona-device-evaluation" !in NSProcessInfo.processInfo.arguments
+        ) return "QA_UNAVAILABLE"
+        return if (network) PersonaDeviceEvaluation.comparePrivate(
+            com.rhodes.privatechat.shared.domain.chat.RepositoryChatStore(chatRepo),
+            com.rhodes.privatechat.shared.network.ProviderConfigResolver(settingsRepo),
+        ) else PersonaDeviceEvaluation.verifyTone()
+    }
+
     fun promptRuntimeStatus(): PromptRuntimeStatusBridge = promptRuntimeStatusBridge
 
     /** 角色人设编辑（T49：新建/编辑/内置头像/相册头像/提示词槽位/删除）。 */

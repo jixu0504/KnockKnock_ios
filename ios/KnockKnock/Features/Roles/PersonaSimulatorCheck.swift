@@ -1,7 +1,25 @@
-#if DEBUG && targetEnvironment(simulator)
+#if DEBUG
 import SwiftUI
 
-/// Runs against an empty, isolated simulator app container with a synthetic role.
+struct PersonaDeviceEvaluationView: View {
+    @State private var tone = "running"
+    @State private var network = "pending"
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Text(tone).accessibilityIdentifier("persona-qa-tone")
+            Text(network).accessibilityIdentifier("persona-qa-network")
+        }
+        .task {
+            tone = await AppGraphClient.shared.evaluateSyntheticPersona(network: false)
+            if tone == "PASS tone" {
+                network = await AppGraphClient.shared.evaluateSyntheticPersona(network: true)
+            }
+        }
+    }
+}
+
+/// Exercises a newly created synthetic role in the debug Beta container.
 struct PersonaSimulatorCheck: View {
     @State private var character: OperatorEditItem?
     @State private var result = "running"
@@ -25,7 +43,7 @@ struct PersonaSimulatorCheck: View {
     @MainActor private func check() async -> String {
         let bridge = AppGraphClient.shared
         var draft = OperatorDraft()
-        draft.name = "模拟器合成角色 " + UUID().uuidString
+        draft.name = "测试合成角色 " + UUID().uuidString
         draft.persona = "档案员\n性格温柔"
         draft.privateSlots[0] = draft.persona
         guard case .success(let role) = await bridge.createOperator(draft) else { return "FAIL create" }

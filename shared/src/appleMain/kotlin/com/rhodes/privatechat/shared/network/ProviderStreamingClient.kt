@@ -5,6 +5,7 @@ import com.rhodes.privatechat.shared.domain.chat.ChatStageTimeoutException
 import com.rhodes.privatechat.shared.domain.chat.StreamingClient
 import com.rhodes.privatechat.shared.model.AiMessage
 import com.rhodes.privatechat.shared.model.ChatCompletionRequest
+import com.rhodes.privatechat.shared.model.StreamUsageOptions
 import com.rhodes.privatechat.shared.settings.SettingsRepository
 import io.ktor.client.HttpClient
 import io.ktor.client.request.header
@@ -28,13 +29,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.time.TimeSource
@@ -217,8 +217,16 @@ internal object ProviderErrorMapper {
 // SSE 解析（纯逻辑，iosTest 可直接测）
 // ---------------------------------------------------------------------------
 
+internal data class ProviderTokenUsage(val input: Int, val output: Int)
+
+internal data class ProviderStreamMetrics(
+    val firstContentMs: Long?,
+    val usage: ProviderTokenUsage?,
+)
+
 internal sealed interface SseEvent {
-    data class Content(val text: String) : SseEvent
+    data class Content(val text: String, val usage: ProviderTokenUsage? = null) : SseEvent
+    data class Usage(val value: ProviderTokenUsage) : SseEvent
     data object Done : SseEvent
     data class Failure(val message: String) : SseEvent
     data object Ignore : SseEvent
@@ -299,8 +307,23 @@ internal object SseEventParser {
         }
 
         val content = extractContent(obj)
-        return if (content.isNullOrEmpty()) SseEvent.Ignore else SseEvent.Content(content)
+        val usage = extractUsage(obj)
+        return when {
+            !content.isNullOrEmpty() -> SseEvent.Content(content, usage)
+            usage != null -> SseEvent.Usage(usage)
+            else -> SseEvent.Ignore
+        }
     }
+
+    private fun extractUsage(obj: JsonObject): ProviderTokenUsage? {
+        val usage = obj["usage"] as? JsonObject ?: return null
+        val input = (usage["prompt_tokens"] as? JsonPrimitive)?.intOrNull ?: return null
+        val output = (usage["completion_tokens"] as? JsonPrimitive)?.intOrNull ?: return null
+        return if (input >= 0 && output >= 0) ProviderTokenUsage(input, output) else null
+    }
+
+    fun extractUsage(rawJson: String): ProviderTokenUsage? =
+        runCatching { extractUsage(json.parseToJsonElement(rawJson).jsonObject) }.getOrNull()
 
     /** choices[0].delta.content（流式）→ choices[0].message.content（非流式 JSON）→ choices[0].text（legacy）。 */
     fun extractContent(obj: JsonObject): String? {
@@ -352,11 +375,18 @@ internal class SseStreamReader(private val channel: ByteReadChannel) {
     var sawDoneMarker = false
         private set
 
+    var usage: ProviderTokenUsage? = null
+        private set
+
     suspend fun nextContent(): String? {
         while (true) {
             while (events.isNotEmpty()) {
                 when (val event = events.removeFirst()) {
-                    is SseEvent.Content -> return event.text
+                    is SseEvent.Content -> {
+                        event.usage?.let { usage = it }
+                        return event.text
+                    }
+                    is SseEvent.Usage -> usage = event.value
                     SseEvent.Done -> {
                         sawDoneMarker = true
                         finished = true
@@ -370,13 +400,15 @@ internal class SseStreamReader(private val channel: ByteReadChannel) {
                     SseEvent.Ignore -> Unit
                 }
             }
-            if (finished || eof) return null
+            if (finished || eof) {
+                finished = true
+                return null
+            }
             val read = channel.readAvailable(readBuffer)
             if (read == -1) {
                 drainEofTail()
                 eof = true
-                finished = true
-                return null
+                continue
             }
             if (read > 0) {
                 events.addAll(decoder.feed(readBuffer, read).map { SseEventParser.parseLine(it) })
@@ -385,8 +417,7 @@ internal class SseStreamReader(private val channel: ByteReadChannel) {
             if (!channel.awaitContent()) {
                 drainEofTail()
                 eof = true
-                finished = true
-                return null
+                continue
             }
         }
     }
@@ -500,6 +531,7 @@ internal class ProviderHttpStreamer(
         config: ProviderRuntimeConfig,
         messages: List<AiMessage>,
         stage: String,
+        onMetrics: ((ProviderStreamMetrics) -> Unit)? = null,
         onFirstContent: () -> Unit = {},
     ): String {
         lastError = ""
@@ -513,6 +545,7 @@ internal class ProviderHttpStreamer(
             model = config.model,
             messages = messages,
             stream = true,
+            stream_options = onMetrics?.let { StreamUsageOptions(include_usage = true) },
             temperature = config.temperature,
             thinking = ModelCapabilities.thinkingParameter(
                 config.providerId,
@@ -538,7 +571,7 @@ internal class ProviderHttpStreamer(
                 }
                 setBody(body)
             }.execute { response ->
-                handleResponse(config, response, stage, { startedAt.elapsedNow().inWholeMilliseconds }, onFirstContent)
+                handleResponse(config, response, { startedAt.elapsedNow().inWholeMilliseconds }, onFirstContent, onMetrics)
             }
         } catch (cancellation: CancellationException) {
             throw cancellation
@@ -551,9 +584,9 @@ internal class ProviderHttpStreamer(
     private suspend fun handleResponse(
         config: ProviderRuntimeConfig,
         response: HttpResponse,
-        stage: String,
         elapsedMs: () -> Long,
         onFirstContent: () -> Unit,
+        onMetrics: ((ProviderStreamMetrics) -> Unit)?,
     ): String {
         providerLog("stream headers received elapsed=${elapsedMs()}ms")
 
@@ -589,19 +622,20 @@ internal class ProviderHttpStreamer(
                 )
             }
             onFirstContent()
+            onMetrics?.invoke(ProviderStreamMetrics(null, SseEventParser.extractUsage(text)))
             lastError = ""
             return content
         }
 
         val reader = SseStreamReader(response.bodyAsChannel())
         val content = StringBuilder()
-        var firstSeen = false
+        var firstContentMs: Long? = null
         while (true) {
             val next = reader.nextContent() ?: break
-            if (!firstSeen) {
-                firstSeen = true
-                providerLog("stream first content elapsed=${elapsedMs()}ms")
-                onFirstContent()
+            if (content.isEmpty()) onFirstContent()
+            if (firstContentMs == null && next.isNotBlank()) {
+                firstContentMs = elapsedMs()
+                providerLog("stream first content elapsed=${firstContentMs}ms")
             }
             content.append(next)
         }
@@ -614,6 +648,7 @@ internal class ProviderHttpStreamer(
                 "done=${reader.sawDoneMarker}",
         )
         if (text.isBlank()) throw fail(ProviderErrorMapper.empty(config.model))
+        onMetrics?.invoke(ProviderStreamMetrics(firstContentMs, reader.usage))
         lastError = ""
         return text
     }
@@ -643,6 +678,7 @@ internal class ProviderRequestRunner(private val streamer: ProviderHttpStreamer)
         stage: String,
         timeouts: ProviderTimeouts,
         surfaceName: String = surface,
+        onMetrics: ((ProviderStreamMetrics) -> Unit)? = null,
     ): String {
         val requestJob = Job()
         val scope = CoroutineScope(requestJob + Dispatchers.Default)
@@ -650,7 +686,7 @@ internal class ProviderRequestRunner(private val streamer: ProviderHttpStreamer)
         val startedAt = TimeSource.Monotonic.markNow()
         val work = scope.async {
             try {
-                streamer.stream(config, messages, stage) {
+                streamer.stream(config, messages, stage, onMetrics) {
                     if (!firstContent.isCompleted) firstContent.complete(Unit)
                 }
             } catch (error: Throwable) {
@@ -717,6 +753,14 @@ internal class RealProviderStreamingClient(
         val config = fixedConfig ?: resolver.resolve()
         val timeouts = timeoutsOverride ?: ProviderTimeouts.forConfig(config)
         return runner.execute(config, messages, stage, timeouts, surface)
+    }
+
+    suspend fun measure(messages: List<AiMessage>, stage: String): ProviderStreamMetrics {
+        val config = fixedConfig ?: resolver.resolve()
+        val timeouts = timeoutsOverride ?: ProviderTimeouts.forConfig(config)
+        var metrics: ProviderStreamMetrics? = null
+        runner.execute(config, messages, stage, timeouts, surface) { metrics = it }
+        return checkNotNull(metrics)
     }
 }
 

@@ -142,7 +142,7 @@ final class AppGraphClient {
 
     private init() {
         graph = IosAppGraphKt.makeAppGraph()
-        NSLog("[KnockKnock][Bridge] graph created db=%@", graph.databasePath())
+        NSLog("[KnockKnock][Bridge] graph created")
     }
 
     var databasePath: String { graph.databasePath() }
@@ -178,6 +178,16 @@ final class AppGraphClient {
     func groupPromptAssemblyDiagnosticsJson() -> String {
         graph.groups().promptAssemblyDiagnosticsJson()
     }
+
+#if DEBUG
+    func evaluateSyntheticPersona(network: Bool) async -> String {
+        do {
+            return try await graph.evaluateSyntheticPersona(network: network)
+        } catch {
+            return "QA_EXECUTION_FAILED"
+        }
+    }
+#endif
 
     func editPersona(_ id: String, action: String, revision: String, target: Int64, input: String) -> String {
         graph.promptRuntimeStatus().editPersona(id: id, action: action, revision: revision, target: target, input: input)

@@ -2,6 +2,27 @@ import XCTest
 import UIKit
 
 final class PersonaFlowTests: XCTestCase {
+    func testSyntheticToneAndModelMeasurement() {
+        let app = XCUIApplication(bundleIdentifier: "com.xsbcjx.knockknock.beta")
+        app.launchArguments = ["--persona-device-evaluation"]
+        app.launch()
+        let tone = app.staticTexts["persona-qa-tone"]
+        XCTAssertTrue(tone.waitForExistence(timeout: 20))
+        let ready = NSPredicate(format: "label == %@", "PASS tone")
+        expectation(for: ready, evaluatedWith: tone)
+        waitForExpectations(timeout: 15)
+
+        let network = app.staticTexts["persona-qa-network"]
+        let finished = NSPredicate(format: "label != %@", "pending")
+        expectation(for: finished, evaluatedWith: network)
+        waitForExpectations(timeout: 180)
+        let result = XCTAttachment(string: network.label)
+        result.name = "persona-provider-measurements"
+        result.lifetime = .keepAlways
+        add(result)
+        XCTAssertTrue(network.label == "NO_CONFIGURED_MODEL" || network.label.contains("V2 "))
+    }
+
     func testBackgroundResumesAfterNavigationAndTabSwitches() {
         let app = XCUIApplication(bundleIdentifier: "com.xsbcjx.knockknock.beta")
         app.launch()

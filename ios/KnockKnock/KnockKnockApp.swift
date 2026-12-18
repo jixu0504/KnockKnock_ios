@@ -32,15 +32,24 @@ struct KnockKnockApp: App {
     }
 
     @ViewBuilder private var applicationRoot: some View {
-#if DEBUG && targetEnvironment(simulator)
+#if DEBUG
         if Bundle.main.bundleIdentifier == "com.xsbcjx.knockknock.beta",
-           ProcessInfo.processInfo.arguments.contains("--persona-simulator-check") {
-            PersonaSimulatorCheck()
+           ProcessInfo.processInfo.arguments.contains("--persona-device-evaluation") {
+            PersonaDeviceEvaluationView()
         } else if Bundle.main.bundleIdentifier == "com.xsbcjx.knockknock.beta",
-                  ProcessInfo.processInfo.arguments.contains("--group-grant-simulator-check") {
-            GroupGrantSimulatorCheck()
+                  ProcessInfo.processInfo.arguments.contains("--persona-simulator-check") {
+            PersonaSimulatorCheck()
         } else {
+#if targetEnvironment(simulator)
+            if Bundle.main.bundleIdentifier == "com.xsbcjx.knockknock.beta",
+               ProcessInfo.processInfo.arguments.contains("--group-grant-simulator-check") {
+                GroupGrantSimulatorCheck()
+            } else {
+                RootShell()
+            }
+#else
             RootShell()
+#endif
         }
 #else
         RootShell()

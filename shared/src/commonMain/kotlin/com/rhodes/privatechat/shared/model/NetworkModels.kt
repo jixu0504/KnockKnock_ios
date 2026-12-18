@@ -19,8 +19,13 @@ data class ChatCompletionRequest(
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
     val enable_thinking: Boolean? = null,
     @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
-    val reasoning_effort: String? = null
+    val reasoning_effort: String? = null,
+    @kotlinx.serialization.EncodeDefault(kotlinx.serialization.EncodeDefault.Mode.NEVER)
+    val stream_options: StreamUsageOptions? = null,
 )
+
+@Serializable
+data class StreamUsageOptions(val include_usage: Boolean)
 
 @Serializable
 data class ThinkingParam(val type: String)

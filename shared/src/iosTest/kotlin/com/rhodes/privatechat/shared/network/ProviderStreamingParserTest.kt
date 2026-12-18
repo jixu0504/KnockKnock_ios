@@ -1,5 +1,7 @@
 package com.rhodes.privatechat.shared.network
 
+import io.ktor.utils.io.ByteReadChannel
+import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -13,6 +15,28 @@ import kotlin.test.assertTrue
  * 流内 error 事件、非 SSE JSON 回落、供应商目录/端点归一。
  */
 class ProviderStreamingParserTest {
+
+    @Test
+    fun readsReportedUsageFromFinalUnterminatedFrame() = runBlocking {
+        val body = """
+            data: {"choices":[{"delta":{"content":"合成回复"}}],"usage":null}
+            data: {"choices":[],"usage":{"prompt_tokens":17,"completion_tokens":3}}
+        """.trimIndent()
+        val reader = SseStreamReader(ByteReadChannel(body.encodeToByteArray()))
+        assertEquals("合成回复", reader.nextContent())
+        assertNull(reader.nextContent())
+        assertEquals(ProviderTokenUsage(17, 3), reader.usage)
+    }
+
+    @Test
+    fun missingOrMalformedUsageStaysMissing() {
+        assertNull(SseEventParser.extractUsage("""{"usage":{"prompt_tokens":17}}"""))
+        assertNull(SseEventParser.extractUsage("""{"usage":{"prompt_tokens":-1,"completion_tokens":3}}"""))
+        assertEquals(
+            SseEvent.Content("合成回复", ProviderTokenUsage(17, 3)),
+            SseEventParser.parseLine("""data: {"choices":[{"delta":{"content":"合成回复"}}],"usage":{"prompt_tokens":17,"completion_tokens":3}}"""),
+        )
+    }
 
     // ------------------------------------------------------------------
     // 1. 行解码：半包 + \r\n
