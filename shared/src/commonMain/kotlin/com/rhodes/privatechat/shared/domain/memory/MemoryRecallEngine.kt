@@ -61,6 +61,7 @@ internal class MemoryRecallEngine(
         query: String,
         allowedSources: Set<String> = privateChatAllowedSources(),
         allowPrivateVisualRecall: Boolean = settings.privateRecallPrivateChatMemory,
+        allowedMemoryIds: (suspend (List<Long>) -> Set<Long>)? = null,
     ): String {
         if (!settings.memoryV2Enabled) return ""
         if (query.isBlank()) return ""
@@ -104,7 +105,12 @@ internal class MemoryRecallEngine(
         val lexicalThreshold = lexicalAdmissionThreshold(intent)
         // 同一记忆可能同时出现在两条通道：按向量 id 合并，保留两边的信号（不能丢掉词法分，
         // 否则「向量相似度低但词法很强」的条目会被当作纯向量候选拒掉）。
-        val mergedRaw = (candidates + lexicalCandidates)
+        val combined = candidates + lexicalCandidates
+        val scoped = if (allowedMemoryIds == null) combined else {
+            val ids = allowedMemoryIds(combined.mapNotNull { it.originMemoryId.takeIf { id -> id > 0 } }.distinct())
+            combined.filter { it.originMemoryId in ids }
+        }
+        val mergedRaw = scoped
             .groupBy { it.id }
             .map { (_, group) ->
                 val vector = group.firstOrNull { it.similarity > 0.0 } ?: group.first()

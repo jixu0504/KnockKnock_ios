@@ -408,9 +408,13 @@ class GroupPromptEngineDualTest {
         f.h.settings.promptEngineV2Enabled = true
         f.h.settings.setMemoryInjectionAllowed("group_chat", "MEMBER_PRIVATE_CHAT", false)
         f.h.context.blocks.remove(GroupOptionalContext.KNOWLEDGE_BINDINGS)
+        f.h.extras.shortTerm["group_other_same_members"] =
+            groupMemory("group_other_same_members", "其他普通群摘要_UNIQUE")
 
         val restricted = assemble(f, req).apiMessages.joinToString("\n") { it.content }
         assertTrue("群记忆_UNIQUE" in restricted)
+        assertTrue("滚动摘要_UNIQUE" in restricted)
+        assertFalse("其他普通群摘要_UNIQUE" in restricted)
         assertFalse("成员私聊背景_UNIQUE" in restricted)
         assertFalse("知识库召回_UNIQUE" in restricted)
 

@@ -202,7 +202,7 @@ internal class PrivatePromptWiring(
         val operatorId = request.characterId
         val query = request.queryText
         runCatching {
-            if (memoryAllowed("PRIVATE_CHAT")) memoryV2.buildPrivateStableImpression(operatorId).takeIf { it.isNotBlank() }?.let { parts += it }
+            if (memoryAllowed("PRIVATE_CHAT")) memoryV2.buildPrivateStableImpression(operatorId, sessionId = request.sessionId).takeIf { it.isNotBlank() }?.let { parts += it }
         }
         runCatching {
             val sources = memoryV2.privateChatAllowedSources()
@@ -210,11 +210,12 @@ internal class PrivatePromptWiring(
                 memoryV2.buildPrivateChatMemoryContext(
                     operatorId = operatorId, query = query, allowedSources = sources,
                     allowPrivateVisualRecall = MemorySourceKind.PRIVATE_CHAT.name in sources,
+                    sessionId = request.sessionId,
                 ).takeIf { it.isNotBlank() }?.let { parts += it }
             }
         }
         runCatching {
-            if (memoryAllowed("RELATIONSHIP")) memoryV2.buildRelationshipPrivateMemoryContext(operatorId, query).takeIf { it.isNotBlank() }?.let { parts += it }
+            if (!settings.promptEngineV2Enabled && memoryAllowed("RELATIONSHIP")) memoryV2.buildRelationshipPrivateMemoryContext(operatorId, query).takeIf { it.isNotBlank() }?.let { parts += it }
         }
         if (parts.isEmpty()) return null
         return PersonaOptionalBlock(
@@ -252,7 +253,10 @@ internal class PrivatePromptWiring(
         shortTermMemory = { sessionId ->
             runCatching { repo.getShortTermMemory(sessionId)?.content?.takeIf { it.isNotBlank() } }.getOrNull()
         },
-        groupContext = { operatorId, query -> buildPrivateGroupContext(operatorId, query) },
+        groupContext = { operatorId, query ->
+            if (settings.promptEngineV2Enabled || !memoryAllowed("GROUP_CHAT")) "无"
+            else buildPrivateGroupContext(operatorId, query)
+        },
         stableImpression = { operatorId ->
             if (memoryAllowed("PRIVATE_CHAT")) memoryV2.buildPrivateStableImpression(operatorId) else ""
         },
@@ -266,7 +270,7 @@ internal class PrivatePromptWiring(
             )
         },
         relationshipMemory = { operatorId, query ->
-            if (memoryAllowed("RELATIONSHIP")) memoryV2.buildRelationshipPrivateMemoryContext(operatorId, query) else ""
+            if (!settings.promptEngineV2Enabled && memoryAllowed("RELATIONSHIP")) memoryV2.buildRelationshipPrivateMemoryContext(operatorId, query) else ""
         },
         publicMemory = { query ->
             val sources = memoryV2.privateChatAllowedSources()
@@ -275,6 +279,17 @@ internal class PrivatePromptWiring(
             else memoryV2.buildPublicMemoryContext(query, limit = 2, allowedSources = sources).ifBlank { "无" }
         },
         knowledgeContext = { operatorId, query -> buildKnowledgeContext(operatorId, query) },
+        scopedStableImpression = { session ->
+            if (memoryAllowed("PRIVATE_CHAT")) memoryV2.buildPrivateStableImpression(session.operatorId, sessionId = session.id)
+            else ""
+        },
+        scopedPersonalMemory = { session, query ->
+            if (memoryAllowed("PRIVATE_CHAT")) memoryV2.buildPrivateChatMemoryContext(
+                operatorId = session.operatorId,
+                query = query,
+                sessionId = session.id,
+            ) else ""
+        },
     )
 
     /** oracle `buildPrivateGroupContext` :3708-3728：该干员所在群聊的最近滚动摘要。 */
@@ -304,7 +319,7 @@ internal class PrivatePromptWiring(
      * `private_chat` 场景的启用开关过滤，再走知识库召回。无分配 → "无"（不触发向量请求）。
      */
     private suspend fun buildKnowledgeContext(operatorId: String, query: String): String {
-        if (operatorId.isBlank() || query.isBlank()) return "无"
+        if (operatorId.isBlank() || query.isBlank() || !settings.isKnowledgeBaseEnabled("private_chat")) return "无"
         val books = runCatching {
             repo.knowledgeBases.getAssignments(operatorId)
                 .filter { it.enabled && settings.isKnowledgeBaseEnabledForBook(it.knowledgeBaseId, "private_chat") }

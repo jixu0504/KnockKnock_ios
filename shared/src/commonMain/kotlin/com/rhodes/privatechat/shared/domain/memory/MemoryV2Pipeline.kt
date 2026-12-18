@@ -726,10 +726,10 @@ class MemoryV2Pipeline(
         return recallEngine.buildRelationshipContextText(candidates)
     }
 
-    suspend fun buildPrivateStableImpression(operatorId: String, limit: Int = 3): String {
+    suspend fun buildPrivateStableImpression(operatorId: String, limit: Int = 3, sessionId: String? = null): String {
         if (!settings.memoryV2Enabled) return ""
         val items = repository.getActiveMemoryItemsByLevel("operator", operatorId, MemoryLevel.L3, nowMillis())
-            .filter { it.sourceKind == MemorySourceKind.PRIVATE_CHAT }
+            .filter { it.sourceKind == MemorySourceKind.PRIVATE_CHAT && (sessionId == null || it.sessionId == sessionId) }
             .take(limit)
         return recallEngine.buildStableImpressionText(items)
     }
@@ -740,7 +740,18 @@ class MemoryV2Pipeline(
         query: String,
         allowedSources: Set<String> = recallEngine.privateChatAllowedSources(),
         allowPrivateVisualRecall: Boolean = settings.privateRecallPrivateChatMemory,
-    ): String = recallEngine.buildPrivateChatMemoryContext(operatorId, query, allowedSources, allowPrivateVisualRecall)
+        sessionId: String? = null,
+    ): String {
+        val filter: (suspend (List<Long>) -> Set<Long>)? = sessionId?.let { scopedSession ->
+            { ids ->
+                repository.memoryV2.getActiveMemoryItemsByIds(ids, nowMillis())
+                    .filter { it.ownerType == "operator" && it.ownerId == operatorId && it.sessionId == scopedSession &&
+                        it.sourceKind.name in allowedSources }
+                    .mapTo(mutableSetOf()) { it.id }
+            }
+        }
+        return recallEngine.buildPrivateChatMemoryContext(operatorId, query, allowedSources, allowPrivateVisualRecall, filter)
+    }
 
     fun privateChatAllowedSources(): Set<String> = recallEngine.privateChatAllowedSources()
 

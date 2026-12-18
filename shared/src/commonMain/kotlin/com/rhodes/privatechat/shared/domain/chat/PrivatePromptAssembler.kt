@@ -62,6 +62,8 @@ data class PrivateContextProviders(
     val publicMemory: suspend (query: String) -> String = { "无" },
     /** 知识库上下文（可选池）。 */
     val knowledgeContext: suspend (operatorId: String, query: String) -> String = { _, _ -> "无" },
+    val scopedStableImpression: (suspend (ChatSession) -> String)? = null,
+    val scopedPersonalMemory: (suspend (ChatSession, String) -> String)? = null,
 )
 
 /**
@@ -171,15 +173,18 @@ class PrivatePromptAssembler(
             .ifBlank { request.userContent }
 
         // —— 3. 可选增强上下文（共享 12s 池；oracle :3117-3200）——
+        val useEngineV2 = settings.promptEngineV2Enabled
         onStage("prompt_memory_context_start")
         val groupContext = optionalRead(session.id, "group_context_read", "prompt_group_context", 10_000L, "无", ::remainingPromptBudgetMs, onStage) {
             providers.groupContext(session.operatorId, request.userContent)
         }
         val stableImpression = optionalRead(session.id, "stable_impression_read", "prompt_stable_impression", 10_000L, "", ::remainingPromptBudgetMs, onStage) {
-            providers.stableImpression(session.operatorId)
+            if (useEngineV2 && providers.scopedStableImpression != null) providers.scopedStableImpression.invoke(session)
+            else providers.stableImpression(session.operatorId)
         }
         val personalMemoryContext = optionalRead(session.id, "private_memory_read", "prompt_private_memory", 20_000L, "", ::remainingPromptBudgetMs, onStage) {
-            providers.personalMemory(session.operatorId, recallQuery)
+            if (useEngineV2 && providers.scopedPersonalMemory != null) providers.scopedPersonalMemory.invoke(session, recallQuery)
+            else providers.personalMemory(session.operatorId, recallQuery)
         }
         val relationshipMemoryContext = optionalRead(session.id, "relationship_memory_read", "prompt_relationship_memory", 20_000L, "", ::remainingPromptBudgetMs, onStage) {
             providers.relationshipMemory(session.operatorId, recallQuery)
@@ -267,7 +272,6 @@ class PrivatePromptAssembler(
             ?.let { previousReplyShape(it) }
             .orEmpty()
         val previousTurnAdvance = continuityState?.turnAdvance.orEmpty().trim().take(40).takeIf { it.isNotBlank() && it != "无" }
-        val useEngineV2 = settings.promptEngineV2Enabled
         val behavior = settings.getCustomPromptModuleOrNull("behavior", "private", mode)
             ?: PromptModuleDefaults.behavior("private", mode, v2 = useEngineV2)
         val safetyBoundary = applicationSafetyBoundary()

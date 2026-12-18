@@ -12,6 +12,8 @@ import platform.posix.getpid
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertTrue
+import kotlin.test.assertFalse
+import com.rhodes.privatechat.shared.model.*
 
 /**
  * T45 iOS 路径测试（`:shared:iosSimulatorArm64Test`，模拟器真实运行）：
@@ -77,8 +79,63 @@ class T45PromptWiringIosTest {
         assertTrue(text.contains("T45测试用户"), "提示词缺少用户档案昵称")
         assertTrue(text.contains("【本轮参考资料】") || text.contains("【资料开始】"), "提示词缺少参考资料边界块")
         assertTrue(text.contains("【用户本轮消息】"), "提示词缺少用户本轮消息块")
-        println("T45-IOSTEST prompt chars=${text.length} hasL3=true memorySection=" +
-            text.substringAfter("长期印象", "").substringBefore("【").take(120).replace("\n", " "))
+
+    }
+
+    @Test
+    fun privateRequestKeepsCurrentSessionMemoryAndAssignedKnowledgeOnly() = runBlocking {
+        val (repo, wrapper, settings) = newEnvironment()
+        settings.promptEngineV2Enabled = true
+        val wiring = PrivatePromptWiring(repo, wrapper, settings)
+        suspend fun session(id: String, role: String): ChatSession =
+            ChatSession(id, role, role).also { repo.sessions.insertSession(it) }
+        repo.operators.insertOperator(Operator(id = "scope_a", name = "档案员甲"))
+        repo.operators.insertOperator(Operator(id = "scope_b", name = "档案员乙"))
+        val here = session("scope_here", "scope_a")
+        val otherSession = session("scope_other", "scope_a")
+        val otherRole = session("scope_foreign", "scope_b")
+        for ((scope, tag) in listOf(here to "本会话", otherSession to "其他会话", otherRole to "其他角色")) {
+            repo.replaceShortTermMemory(Memory(sessionId = scope.id, operatorId = scope.operatorId,
+                type = MemoryType.SHORT_TERM, content = "${tag}短记标记"))
+            wiring.debugSeedL3Memory(scope, "${tag}长记标记")
+        }
+        val group = ChatSession("group_scope_sibling", "group_scope_sibling", "档案组", members = here.operatorId)
+        repo.sessions.insertSession(group)
+        repo.replaceShortTermMemory(Memory(sessionId = group.id, operatorId = group.operatorId,
+            type = MemoryType.SHORT_TERM, content = "其他群摘要标记"))
+        val query = "查询紫晶航路档案密码及路线"
+        val now = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
+        for ((scope, marker) in listOf(here to "本会话向量标记", otherSession to "其他会话向量标记", otherRole to "其他角色向量标记")) {
+            repo.memoryV2.insertMemoryItem(MemoryItem(
+                ownerType = "operator", ownerId = scope.operatorId, memoryLevel = MemoryLevel.L1,
+                memoryType = "event", sourceKind = MemorySourceKind.PRIVATE_CHAT,
+                sourceRefId = scope.id, sessionId = scope.id, content = "$query $marker",
+                importance = 85, privacy = "private", createdAt = now, updatedAt = now,
+            ))
+        }
+        assertTrue(wiring.memoryV2.repairMemoryIndex().repaired >= 3)
+        suspend fun book(id: String, role: String, marker: String) {
+            val content = "$query，$marker"
+            repo.knowledgeBases.save(KnowledgeBase(id, id, content, createdAt = 1, updatedAt = 1),
+                listOf(KnowledgeBaseChunk("${id}_chunk", id, 0, content = content, createdAt = 1, updatedAt = 1)))
+            repo.knowledgeBases.replaceAssignments(role, listOf(OperatorKnowledgeBaseAssignment(role, id)))
+            assertTrue(wiring.knowledgeBase.indexBook(id).succeeded == 1)
+        }
+        book("scope_book_a", here.operatorId, "本角色书签标记")
+        book("scope_book_b", otherRole.operatorId, "其他角色书签标记")
+        settings.saveCustomPromptTemplate("private", here.mode,
+            "当前摘要：{{SHORT_TERM_SUMMARY}}\n长期印象：{{LONG_TERM_IMPRESSION}}\n{{MEMORY_V2_CONTEXT}}", 0)
+        suspend fun prompt() = wiring.debugBuildPrompt(here, query).joinToString("\n") { it.content }
+        val request = prompt()
+        assertTrue("本会话短记标记" in request)
+        assertTrue("本会话长记标记" in request)
+        assertTrue("本角色书签标记" in request)
+        assertTrue("本会话向量标记" in request)
+        for (tag in listOf("其他会话短记标记", "其他会话长记标记", "其他角色短记标记", "其他角色长记标记", "其他角色书签标记", "其他群摘要标记", "其他会话向量标记", "其他角色向量标记")) {
+            assertFalse(tag in request)
+        }
+        settings.setKnowledgeBaseEnabled("private_chat", false)
+        assertFalse("本角色书签标记" in prompt())
     }
 
     @Test
