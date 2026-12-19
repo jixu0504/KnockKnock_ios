@@ -179,11 +179,11 @@ class PrivatePromptAssembler(
             providers.groupContext(session.operatorId, request.userContent)
         }
         val stableImpression = optionalRead(session.id, "stable_impression_read", "prompt_stable_impression", 10_000L, "", ::remainingPromptBudgetMs, onStage) {
-            if (useEngineV2 && providers.scopedStableImpression != null) providers.scopedStableImpression.invoke(session)
+            if (providers.scopedStableImpression != null) providers.scopedStableImpression.invoke(session)
             else providers.stableImpression(session.operatorId)
         }
         val personalMemoryContext = optionalRead(session.id, "private_memory_read", "prompt_private_memory", 20_000L, "", ::remainingPromptBudgetMs, onStage) {
-            if (useEngineV2 && providers.scopedPersonalMemory != null) providers.scopedPersonalMemory.invoke(session, recallQuery)
+            if (providers.scopedPersonalMemory != null) providers.scopedPersonalMemory.invoke(session, recallQuery)
             else providers.personalMemory(session.operatorId, recallQuery)
         }
         val relationshipMemoryContext = optionalRead(session.id, "relationship_memory_read", "prompt_relationship_memory", 20_000L, "", ::remainingPromptBudgetMs, onStage) {

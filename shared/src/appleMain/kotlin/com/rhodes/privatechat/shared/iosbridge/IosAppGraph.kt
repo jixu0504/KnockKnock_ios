@@ -494,10 +494,12 @@ class IosAppGraph internal constructor() {
         if (platform.Foundation.NSBundle.mainBundle.bundleIdentifier != "com.xsbcjx.knockknock.beta" ||
             "--persona-device-evaluation" !in NSProcessInfo.processInfo.arguments
         ) return "QA_UNAVAILABLE"
-        return if (network) PersonaDeviceEvaluation.comparePrivate(
-            com.rhodes.privatechat.shared.domain.chat.RepositoryChatStore(chatRepo),
+        if (!network) return PersonaDeviceEvaluation.verifyTone()
+        val audit = PersonaRecallDeviceFixture.auditImported(chatRepo, dbWrapper.database)
+        val metrics = PersonaRecallDeviceFixture.compare(
             com.rhodes.privatechat.shared.network.ProviderConfigResolver(settingsRepo),
-        ) else PersonaDeviceEvaluation.verifyTone()
+        )
+        return "$audit\n$metrics"
     }
 
     fun promptRuntimeStatus(): PromptRuntimeStatusBridge = promptRuntimeStatusBridge

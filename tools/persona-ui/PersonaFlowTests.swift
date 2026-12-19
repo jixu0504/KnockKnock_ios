@@ -15,12 +15,23 @@ final class PersonaFlowTests: XCTestCase {
         let network = app.staticTexts["persona-qa-network"]
         let finished = NSPredicate(format: "label != %@", "pending")
         expectation(for: finished, evaluatedWith: network)
-        waitForExpectations(timeout: 180)
+        waitForExpectations(timeout: 300)
         let result = XCTAttachment(string: network.label)
         result.name = "persona-provider-measurements"
         result.lifetime = .keepAlways
         add(result)
-        XCTAssertTrue(network.label == "NO_CONFIGURED_MODEL" || network.label.contains("V2 "))
+        XCTAssertTrue(network.label.hasPrefix("IMPORT "))
+        if network.label.contains("NO_CONFIGURED_MODEL") {
+            return
+        }
+        XCTAssertTrue(network.label.contains("PASS recall and scope"))
+        let samples = network.label.split(separator: "\n").filter { $0.hasPrefix("private ") || $0.hasPrefix("group ") }
+        XCTAssertEqual(samples.count, 12)
+        XCTAssertTrue(samples.allSatisfy {
+            let fields = $0.split(separator: " ")
+            return fields.count == 6 && fields.suffix(3).allSatisfy { Int($0) != nil }
+        }, "部分请求缺少供应商用量或流式首段数据")
+        XCTAssertTrue(network.label.contains("TONE attempted="))
     }
 
     func testBackgroundResumesAfterNavigationAndTabSwitches() {
