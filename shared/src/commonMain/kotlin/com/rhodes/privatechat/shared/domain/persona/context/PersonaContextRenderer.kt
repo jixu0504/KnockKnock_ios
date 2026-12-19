@@ -61,7 +61,12 @@ object PersonaContextRenderer {
         if (values.isEmpty()) return ""
         val lines = values.map { v ->
             val note = v.note.trim()
-            "- ${v.value.trim()}" + if (note.isNotEmpty()) "（$note）" else ""
+            val importance = when (v.priority) {
+                1 -> "最重要"
+                2 -> "重要"
+                else -> "一般"
+            }
+            "- ${v.value.trim()}（$importance）" + if (note.isNotEmpty()) "（$note）" else ""
         }
         return "\n【角色价值观与行事原则】\n" + lines.joinToString("\n")
     }
@@ -69,8 +74,18 @@ object PersonaContextRenderer {
     fun renderDefinitionCanon(context: PersonaContext): String {
         val profile = context.definition?.profile ?: return ""
         val canon = profile.canonConstraints.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
-        if (canon.isEmpty()) return ""
-        return "\n【角色原作事实约束（必须遵守，不得违背或改写）】\n" + canon.joinToString("\n") { "- $it" }
+        val lines = ArrayList<String>()
+        if (canon.isNotEmpty()) {
+            lines += "【角色原作事实约束（必须遵守，不得违背或改写）】"
+            lines += canon.map { "- $it" }
+        }
+        if (context.surface == PersonaContextRequest.SURFACE_PRIVATE) {
+            val identity = profile.identity
+            val details = (listOf(identity.role) + identity.affiliation + identity.background)
+                .map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            if (details.isNotEmpty()) lines += "身份与经历：" + details.joinToString("、")
+        }
+        return if (lines.isEmpty()) "" else lines.joinToString("\n", prefix = "\n")
     }
 
     // ---------- Runtime ----------

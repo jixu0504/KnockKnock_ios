@@ -206,7 +206,7 @@ struct RoleDetailView: View {
                 HStack(spacing: KnockTokens.spacingS) {
                     KnockInfoCell(title: "位置", value: role.location)
                     KnockInfoCell(title: "状态", value: role.activity)
-                    KnockInfoCell(title: "心情", value: role.emotion)
+                    KnockInfoCell(title: "心情", value: runtimeStatus?.mood ?? "平静")
                 }
             }
         }
@@ -232,7 +232,7 @@ struct RoleDetailView: View {
 
     private func runtimeStatusCard(_ role: RoleItem) -> some View {
         let status = runtimeStatus
-        let emotion = status?.emotion ?? (role.emotion.isEmpty ? "平静" : role.emotion)
+        let emotion = status?.emotion ?? "平静"
         let energy = status?.energyPercent ?? 80
         let energyLabel = status?.energyLabel ?? defaultEnergyLabel(energy)
         let fallbackAction = [role.activity, role.location]

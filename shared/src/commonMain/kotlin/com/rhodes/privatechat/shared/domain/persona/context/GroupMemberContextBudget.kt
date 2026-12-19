@@ -15,6 +15,7 @@ import com.rhodes.privatechat.shared.prompt.engine.GroupMemberReport
  */
 object GroupMemberContextBudget {
     const val BLOCK_TRAITS = "traits"
+    const val BLOCK_VALUES = "values"
     const val BLOCK_CANON = "canon"
     const val BLOCK_DECISION = "decision"
     const val BLOCK_EMOTION = "emotion"
@@ -37,6 +38,7 @@ object GroupMemberContextBudget {
         val raw = listOf(
             BLOCK_TRAITS to PersonaContextRenderer.renderDefinitionTraits(ctx).trim(),
             BLOCK_CANON to PersonaContextRenderer.renderDefinitionCanon(ctx).trim(),
+            BLOCK_VALUES to PersonaContextRenderer.renderDefinitionValues(ctx).trim(),
             BLOCK_DECISION to PersonaContextRenderer.renderBehaviorDecision(ctx).trim(),
             BLOCK_EMOTION to PersonaContextRenderer.renderStateEmotion(ctx).trim(),
             BLOCK_ENERGY to PersonaContextRenderer.renderStateEnergy(ctx).trim(),
@@ -92,6 +94,7 @@ object GroupMemberContextBudget {
         members: List<PersonaContext>,
         maxChars: Int,
         minPerMemberChars: Int = DEFAULT_MIN_PER_MEMBER_CHARS,
+        memberNames: Map<String, String> = emptyMap(),
         transform: (String) -> String = { it },
     ): MemberResult {
         val ordered = members.filter { it.characterId.isNotBlank() }.sortedWith(compareBy({ it.characterId }, { it.turnId }))
@@ -102,7 +105,8 @@ object GroupMemberContextBudget {
         val seen = HashSet<String>()
         for (ctx in ordered) {
             if (!seen.add(ctx.characterId)) continue
-            val prefix = "成员 ${ctx.characterId}：\n"
+            val name = memberNames[ctx.characterId]?.lineSequence()?.firstOrNull()?.trim()?.take(32).orEmpty()
+            val prefix = "成员 ${ctx.characterId}：" + (if (name.isBlank()) "" else transform(name)) + "\n"
             val sections = sectionsOf(ctx, transform)
             if (sections.isEmpty()) continue
             drafts += MemberDraft(ctx, prefix, sections, blockOf(prefix, sections))

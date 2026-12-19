@@ -9,6 +9,8 @@ import com.russhwolf.settings.NSUserDefaultsSettings
 import kotlinx.coroutines.runBlocking
 import platform.Foundation.NSUserDefaults
 import platform.posix.getpid
+import com.rhodes.privatechat.shared.domain.chat.group.GroupPromptBuildRequest
+import kotlinx.serialization.json.*
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertTrue
@@ -23,7 +25,6 @@ import com.rhodes.privatechat.shared.domain.persona.definition.CharacterDefiniti
 import com.rhodes.privatechat.shared.domain.persona.definition.PersonaEditor
 import com.rhodes.privatechat.shared.domain.persona.definition.PersonaSheet
 import com.rhodes.privatechat.shared.domain.persona.definition.profileOrNull
-import kotlinx.serialization.json.Json
 import com.rhodes.privatechat.shared.model.*
 
 /**
@@ -58,6 +59,78 @@ class T45PromptWiringIosTest {
         val settings = SettingsRepository(NSUserDefaultsSettings(NSUserDefaults(suiteName = suiteName)))
         val repo = ChatRepository(wrapper, settings)
         return Triple(repo, wrapper, settings)
+    }
+
+    @Test
+    fun freshPresetStateAndPrivateMessagesMatchActiveProfiles() = runBlocking {
+        val (repo, wrapper, settings) = newEnvironment()
+        settings.promptEngineV2Enabled = true
+        repo.operators.ensurePresetOperators()
+        val wiring = PrivatePromptWiring(repo, wrapper, settings)
+        val status = PromptRuntimeStatusBridge(repo, wrapper.database)
+        val states = Json.parseToJsonElement(status.characterStatesJson()).jsonArray
+            .associate { it.jsonObject.getValue("characterId").jsonPrimitive.content to it.jsonObject }
+        for ((id, raw) in ZzzPersonaProfiles.byOperatorId) {
+            val state = states.getValue(id)
+            assertFalse(state.getValue("hasState").jsonPrimitive.boolean, id)
+            assertEquals("平静", state.getValue("emotion").jsonPrimitive.content, id)
+            assertEquals(80, state.getValue("energyPercent").jsonPrimitive.int, id)
+            assertEquals(80, state.getValue("socialBatteryPercent").jsonPrimitive.int, id)
+            val profile = requireNotNull(CharacterDefinitionCodec.parse(raw).profileOrNull)
+            val op = requireNotNull(repo.operators.getOperator(id))
+            val session = repo.getOrCreateSession(id, op.name, op.avatarUri)
+            val system = wiring.debugBuildPrompt(session, "今天过得怎么样？")
+                .filter { it.role == "system" }.joinToString("\n") { it.content }
+            val expected = profile.coreTraits.map { it.note } + profile.socialTraits.map { it.behavior } +
+                profile.values.map { it.value } + profile.canonConstraints + profile.identity.background +
+                profile.behavioralPatterns.map { it.tendency } + profile.identity.role
+            assertTrue(expected.all { it.trim() in system }, "Missing definition content for $id")
+        }
+    }
+
+    @Test
+    fun editedTraitsAndPrinciplesFollowTheirOwnMemberAcrossRequests() = runBlocking {
+        val (repo, wrapper, settings) = newEnvironment()
+        settings.promptEngineV2Enabled = true
+        val bridge = PromptRuntimeStatusBridge(repo, wrapper.database)
+        val privateChat = PrivatePromptWiring(repo, wrapper, settings)
+        val groups = GroupChatBridge(repo, wrapper, settings, this, this, SessionListBridge(repo, settings, this, this))
+        val group = ChatSession("group_check", "group_check", "测试组", members = "qa1,qa2")
+        repo.sessions.insertSession(group)
+        for (i in 1..2) repo.operators.insertOperator(Operator(id = "qa$i", name = "成员$i"))
+        val session = repo.getOrCreateSession("qa1", "成员1", "")
+        for (round in 1..3) {
+            val high = round != 2
+            for (i in 1..2) {
+                val id = "qa$i"
+                val sheet = Json.decodeFromString<PersonaSheet>(bridge.editPersona(id, "load", "", 0, ""))
+                val strong = (i == 1) == high
+                val raw = """{"schema_version":1,"identity":{"background":["私聊背景$i"]},
+                    "core_traits":[{"id":"warmth","level":${if (strong) 0.9 else 0.1},"note":"倾向$i"}],
+                    "values":[{"value":"原则$i","priority":${if (strong) 1 else 3}}],
+                    "canon_constraints":["事实$i"]}"""
+                assertEquals("ok", bridge.editPersona(id, "saveImport", sheet.revision, 0, raw))
+            }
+            val query = "第${round}轮，今天有什么计划？"
+            val privateText = privateChat.debugBuildPrompt(session, query).joinToString("\n") { it.content }
+            val groupText = groups.promptAssembler.assemble(GroupPromptBuildRequest(
+                group.id, group.operatorName, "online", false, false, query, query, query,
+                emptySet(), null, null, false, { 0L }, "round-$round",
+            )).apiMessages.joinToString("\n") { it.content }
+            assertTrue("私聊背景1" in privateText && "原则2" !in privateText)
+            assertFalse("私聊背景" in groupText)
+            for (i in 1..2) {
+                val strong = (i == 1) == high
+                val strength = if (strong) "很高" else "很低"
+                val priority = if (strong) "最重要" else "一般"
+                val block = groupText.substringAfter("成员 qa$i：成员$i", "").substringBefore("成员 qa")
+                for (text in if (i == 1) listOf(block, privateText) else listOf(block)) {
+                    assertTrue("warmth：$strength" in text, "strength round $round member $i")
+                    assertTrue("原则$i（$priority）" in text, "priority round $round member $i")
+                    assertTrue("事实$i" in text && "事实${3-i}" !in text)
+                }
+            }
+        }
     }
 
     @Test

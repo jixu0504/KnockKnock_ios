@@ -758,6 +758,7 @@ class DefaultGroupPromptAssembler(
                 val spec = PersonaContextPromptSegments.GROUP_SPECS.first()
                 val memberResult = GroupMemberContextBudget.build(
                     members = personaContexts,
+                    memberNames = activeMembers.associate { it.id to it.name },
                     maxChars = spec.maxChars ?: 1100,
                     transform = v2Sanitize,
                 )

@@ -15,7 +15,7 @@ import kotlinx.serialization.json.put
  * R4：正式版「提示词引擎 V2」状态页的数据桥（本地只读，无网络）。
  *
  * 为每个角色汇总：
- * - 情绪（character_state 衰减后主要情绪；无状态时回退 operator.emotion）
+ * - 情绪（character_state 衰减后主要情绪；无动态情绪时显示平静）
  * - 精力（energy 百分比/中文档位）、社交电量（social_battery）
  * - 心情（按主要情绪/精力/社交电量归并的简短标签）
  * - 状态或动作（最近一次 BehaviorDecision 的 intent/interactionStyle；无决策时回退 operator.activity/location）
@@ -62,9 +62,9 @@ class PromptRuntimeStatusBridge(
                 val emotions = state?.emotion?.filter { it.intensity > 0.05 }?.sortedByDescending { it.intensity }.orEmpty()
                 val emotionLabel = if (emotions.isNotEmpty()) {
                     emotions.take(2).joinToString("、") { "${emotionTypeLabel(it.type)} ${(it.intensity * 100).toInt()}%" }
-                } else op.emotion.ifBlank { "平静" }
-                val energy = state?.energy ?: CharacterStateDefaults.ENERGY_BASELINE
-                val social = state?.socialBattery ?: CharacterStateDefaults.SOCIAL_BATTERY_BASELINE
+                } else "平静"
+                val energy = state?.energy ?: CharacterStateDefaults.INITIAL_ENERGY
+                val social = state?.socialBattery ?: CharacterStateDefaults.INITIAL_SOCIAL_BATTERY
                 val latestDecision = runCatching { decisionRepository.listByCharacter(op.id).maxByOrNull { it.createdAt } }.getOrNull()
                 val action = if (latestDecision != null) {
                     "${intentLabel(latestDecision.content.intent)} · ${styleLabel(latestDecision.content.interactionStyle)}"
@@ -80,7 +80,7 @@ class PromptRuntimeStatusBridge(
                     put("energyLabel", energyLabel(energy))
                     put("socialBatteryPercent", (social.coerceIn(0.0, 1.0) * 100).toInt())
                     put("socialBatteryLabel", socialLabel(social))
-                    put("mood", moodLabel(emotions.map { it.type }, energy, social, op.emotion))
+                    put("mood", moodLabel(emotions.map { it.type }, energy, social))
                     put("action", action)
                     put("hasState", snapshotExists)
                     put("updatedAt", state?.updatedAt ?: 0L)
@@ -119,14 +119,14 @@ class PromptRuntimeStatusBridge(
         else -> "需要独处"
     }
 
-    private fun moodLabel(types: List<String>, energy: Double, social: Double, fallback: String): String {
+    private fun moodLabel(types: List<String>, energy: Double, social: Double): String {
         val t = types.map { it.lowercase() }.toSet()
         return when {
             t.any { it in setOf("anger", "angry", "fear", "anxiety", "anxious") } -> "有些紧绷"
             t.any { it in setOf("sad", "sadness", "guilt", "shame") } -> "偏低落"
             t.any { it in setOf("joy", "happy", "happiness", "affection", "love", "warmth") } -> "心情不错"
             energy < 0.35 || social < 0.35 -> "有些累"
-            else -> fallback.ifBlank { "平静" }
+            else -> "平静"
         }
     }
 
