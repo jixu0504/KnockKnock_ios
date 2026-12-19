@@ -7,6 +7,7 @@ import com.rhodes.privatechat.shared.domain.knowledge.KnowledgeBaseService
 import com.rhodes.privatechat.shared.knowledge.KnowledgeBaseContextBuilder
 import com.rhodes.privatechat.shared.knowledge.KnowledgeBaseImportService
 import com.rhodes.privatechat.shared.knowledge.KnowledgeBaseIndexService
+import com.rhodes.privatechat.shared.knowledge.KnowledgeBaseRecallPolicy
 import com.rhodes.privatechat.shared.model.KnowledgeBase
 import com.rhodes.privatechat.shared.model.KnowledgeBaseChunk
 import com.rhodes.privatechat.shared.settings.SettingsRepository
@@ -81,9 +82,10 @@ class KnowledgeBaseBridge internal constructor(
                 val assigned = repository.getAssignmentsForKnowledgeBase(knowledgeBaseId)
                     .filter { it.enabled && !it.operatorId.startsWith("group-knowledge:") }
                     .map { it.operatorId }
-                val chunks = allChunks.take(limit).map { it.toDto() }
+                val status = book.displayIndexStatus()
+                val chunks = allChunks.take(limit).map { it.toDto(status != "needs_reindex") }
                 val dto = KnowledgeBaseDetailDto(
-                    book = book.toDto(allChunks, assigned),
+                    book = book.toDto(allChunks, assigned, status),
                     chunks = chunks,
                     totalChunks = allChunks.size,
                     assignedOperatorIds = assigned,
@@ -101,12 +103,13 @@ class KnowledgeBaseBridge internal constructor(
             try {
                 val book = repository.get(knowledgeBaseId) ?: error("知识库不存在或已删除")
                 val chunks = repository.getChunks(knowledgeBaseId)
-                val indexed = chunks.count { it.enabled && it.indexedAt > 0L && it.indexError.isBlank() }
+                val status = book.displayIndexStatus()
+                val indexed = countCurrentIndexedChunks(chunks, status)
                 val failed = chunks.count { it.indexError.isNotBlank() }
                 val dto = KnowledgeBaseStatusDto(
                     knowledgeBaseId = book.id,
-                    indexStatus = book.indexStatus,
-                    indexStatusText = indexStatusText(book.indexStatus),
+                    indexStatus = status,
+                    indexStatusText = indexStatusText(status),
                     chunkCount = chunks.size,
                     indexedChunkCount = indexed,
                     failedChunkCount = failed,
@@ -355,14 +358,26 @@ class KnowledgeBaseBridge internal constructor(
 
     // ------------------------------------------------------------------ 内部映射
 
-    private fun KnowledgeBase.toDto(chunks: List<KnowledgeBaseChunk>, assignedOperatorIds: List<String>) = KnowledgeBaseDto(
+    private fun KnowledgeBase.displayIndexStatus(): String =
+        if (KnowledgeBaseRecallPolicy.hasUsableIndexStatus(indexStatus) &&
+            indexedEmbeddingSignature != vectorService.currentEmbeddingSignature()
+        ) "needs_reindex" else indexStatus
+
+    private fun countCurrentIndexedChunks(chunks: List<KnowledgeBaseChunk>, status: String): Int =
+        if (status == "needs_reindex") 0 else chunks.count { it.enabled && it.indexedAt > 0L && it.indexError.isBlank() }
+
+    private fun KnowledgeBase.toDto(
+        chunks: List<KnowledgeBaseChunk>,
+        assignedOperatorIds: List<String>,
+        status: String = displayIndexStatus(),
+    ) = KnowledgeBaseDto(
         id = id,
         name = name,
         chunkCount = chunks.size,
-        indexedChunkCount = chunks.count { it.enabled && it.indexedAt > 0L && it.indexError.isBlank() },
+        indexedChunkCount = countCurrentIndexedChunks(chunks, status),
         failedChunkCount = chunks.count { it.indexError.isNotBlank() },
-        indexStatus = indexStatus,
-        indexStatusText = indexStatusText(indexStatus),
+        indexStatus = status,
+        indexStatusText = indexStatusText(status),
         sourceFormat = sourceFormat,
         sourceFileName = sourceFileName,
         rawContentLength = rawContent.length,
@@ -372,13 +387,13 @@ class KnowledgeBaseBridge internal constructor(
         assignedOperatorCount = assignedOperatorIds.size,
     )
 
-    private fun KnowledgeBaseChunk.toDto() = KnowledgeChunkDto(
+    private fun KnowledgeBaseChunk.toDto(indexCurrent: Boolean = true) = KnowledgeChunkDto(
         id = id,
         ordinal = ordinal,
         heading = sourceHeading,
         content = content,
         enabled = enabled,
-        indexedAt = indexedAt,
+        indexedAt = if (indexCurrent) indexedAt else 0L,
         indexError = indexError,
     )
 
@@ -396,6 +411,7 @@ class KnowledgeBaseBridge internal constructor(
     private fun indexStatusText(status: String): String = when {
         status == "ready" -> "已索引"
         status == "pending" -> "待索引"
+        status == "needs_reindex" -> "索引与当前向量配置不匹配"
         status == "pending_confirm" -> "待确认（远程嵌入）"
         status == "processing" -> "切块中"
         status.startsWith("indexing") -> "索引中"

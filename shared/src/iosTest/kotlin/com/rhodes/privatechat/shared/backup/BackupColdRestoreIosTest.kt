@@ -5,11 +5,15 @@ import com.rhodes.privatechat.shared.data.ChatRepository
 import com.rhodes.privatechat.shared.db.DatabaseLocations
 import com.rhodes.privatechat.shared.db.DatabaseWrapper
 import com.rhodes.privatechat.shared.db.RhodesDatabase
+import com.rhodes.privatechat.shared.domain.chat.PromptBuildRequest
 import com.rhodes.privatechat.shared.domain.persona.definition.CharacterDefinitionResolver
 import com.rhodes.privatechat.shared.domain.persona.definition.ResolvedPersonaSource
 import com.rhodes.privatechat.shared.iosbridge.BackupBridge
 import com.rhodes.privatechat.shared.iosbridge.BackupColdRestoreResult
 import com.rhodes.privatechat.shared.iosbridge.IosFileSupport
+import com.rhodes.privatechat.shared.iosbridge.KnowledgeBaseBridge
+import com.rhodes.privatechat.shared.iosbridge.KnowledgeBaseStatusDto
+import com.rhodes.privatechat.shared.iosbridge.PrivatePromptWiring
 import com.rhodes.privatechat.shared.model.KnowledgeBase
 import com.rhodes.privatechat.shared.model.KnowledgeBaseChunk
 import com.rhodes.privatechat.shared.model.MemoryItem
@@ -17,12 +21,15 @@ import com.rhodes.privatechat.shared.model.MemoryLevel
 import com.rhodes.privatechat.shared.model.MemorySourceKind
 import com.rhodes.privatechat.shared.model.Operator
 import com.rhodes.privatechat.shared.model.OperatorKnowledgeBaseAssignment
+import com.rhodes.privatechat.shared.settings.SettingsRepository
+import com.russhwolf.settings.NSUserDefaultsSettings
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSUUID
+import platform.Foundation.NSUserDefaults
 import kotlin.coroutines.resume
 import kotlin.test.*
 
@@ -41,13 +48,15 @@ class BackupColdRestoreIosTest {
         repo.memoryV2.insertMemoryItem(MemoryItem(
             ownerType = "operator", ownerId = "restore-role", sessionId = session.id,
             memoryLevel = MemoryLevel.L1, memoryType = "event", sourceKind = MemorySourceKind.PRIVATE_CHAT,
-            sourceRefId = session.id, content = "合成记忆", importance = 80, privacy = "private",
+            sourceRefId = session.id, content = "紫晶航路档案 合成记忆标记", importance = 80, privacy = "private",
             createdAt = 100, updatedAt = 100,
         ))
-        backup.sql("INSERT INTO impressions(ownerType,ownerId,factKey,value) VALUES ('operator','restore-role','qa','合成印象')")
+        backup.sql("INSERT INTO impressions(ownerType,ownerId,characterId,factKey,subject,predicate,value) VALUES ('operator','restore-role','restore-role','qa','合成访客','习惯','合成印象')")
         repo.knowledgeBases.save(
-            KnowledgeBase("restore-book", "合成知识库", "合成知识", createdAt = 100, updatedAt = 100),
-            listOf(KnowledgeBaseChunk("restore-chunk", "restore-book", 0, content = "合成知识", createdAt = 100, updatedAt = 100)),
+            KnowledgeBase("restore-book", "合成知识库", "合成知识", indexStatus = "ready",
+                indexedEmbeddingSignature = "synthetic-old-signature", createdAt = 100, updatedAt = 100),
+            listOf(KnowledgeBaseChunk("restore-chunk", "restore-book", 0, content = "紫晶航路档案 合成知识标记",
+                indexedAt = 100, createdAt = 100, updatedAt = 100)),
         )
         repo.knowledgeBases.replaceAssignments("restore-role", listOf(
             OperatorKnowledgeBaseAssignment("restore-role", "restore-book"),
@@ -82,13 +91,53 @@ class BackupColdRestoreIosTest {
         val restoredDriver = DatabaseLocations.createDriverAt(target)
         try {
             val restoredDb = RhodesDatabase(restoredDriver)
-            val restored = ChatRepository(DatabaseWrapper().also { it.injectForTest(restoredDb) })
-            assertEquals("合成记忆", restored.memoryV2.getAllMemoryItems().single().content)
+            val restoredWrapper = DatabaseWrapper().also { it.injectForTest(restoredDb) }
+            val settings = SettingsRepository(NSUserDefaultsSettings(
+                NSUserDefaults(suiteName = "backup-recall-test-" + NSUUID().UUIDString),
+            ))
+            val restored = ChatRepository(restoredWrapper, settings)
+            assertEquals("紫晶航路档案 合成记忆标记", restored.memoryV2.getAllMemoryItems().single().content)
             assertEquals(1L, restoredDb.impressionsQueries.countAll("operator").executeAsOne())
-            assertEquals("合成知识", restored.knowledgeBases.getChunks("restore-book").single().content)
+            assertEquals("紫晶航路档案 合成知识标记", restored.knowledgeBases.getChunks("restore-book").single().content)
             assertEquals("restore-book", restored.knowledgeBases.getAssignments("restore-role").single().knowledgeBaseId)
             assertEquals("合成旧版设定",
                 assertIs<ResolvedPersonaSource.LegacyFallback>(CharacterDefinitionResolver(restoredDb).resolve("restore-role")).privatePrompt)
+            val wiring = PrivatePromptWiring(restored, restoredWrapper, settings)
+            suspend fun status(): KnowledgeBaseStatusDto = coroutineScope {
+                val bridge = KnowledgeBaseBridge(restored, restoredWrapper, settings, this, this)
+                withTimeout(5_000) {
+                    suspendCancellableCoroutine { continuation ->
+                        bridge.status("restore-book") { result, _ -> continuation.resume(assertNotNull(result)) }
+                    }
+                }
+            }
+            suspend fun prompt(id: String): String {
+                val restoredSession = assertNotNull(restored.getSession(id))
+                return wiring.promptAssembler.build(
+                    PromptBuildRequest(restoredSession, "紫晶航路档案", mode = "online"),
+                ).joinToString("\n") { it.content }
+            }
+
+            assertEquals("needs_reindex", status().indexStatus)
+            assertEquals(0, status().indexedChunkCount)
+            assertFalse("合成知识标记" in prompt(session.id))
+            assertEquals(1, wiring.memoryV2.repairMemoryIndex().repaired)
+            assertEquals(1, wiring.knowledgeBase.indexBook("restore-book").succeeded)
+            assertEquals("ready", status().indexStatus)
+            assertEquals(1, status().indexedChunkCount)
+
+            restored.insertOperator(Operator(id = "other-role", name = "合成对照角色"))
+            val other = restored.getOrCreateSession("other-role", "合成对照角色")
+            for (v2 in listOf(false, true)) {
+                settings.promptEngineV2Enabled = v2
+                val recalled = prompt(session.id)
+                assertTrue("合成旧版设定" in recalled, "旧人设未进入请求")
+                assertTrue("合成知识标记" in recalled, "已授权知识正文未进入请求")
+                assertTrue("合成记忆标记" in recalled, "未召回恢复后的记忆")
+                if (v2) assertTrue("合成印象" in recalled, "有效印象未进入 V2 请求")
+                val control = prompt(other.id)
+                assertFalse("合成知识标记" in control || "合成记忆标记" in control || "合成印象" in control)
+            }
         } finally {
             restoredDriver.close()
         }

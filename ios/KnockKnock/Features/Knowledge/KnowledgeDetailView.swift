@@ -256,7 +256,7 @@ struct KnowledgeDetailView: View {
                     Button {
                         Task { await runIndex() }
                     } label: {
-                        Label(book?.isIndexed == true ? "重建索引" : "开始索引", systemImage: "arrow.triangle.2.circlepath")
+                        Label(book?.isIndexed == true || book?.indexStatus == "needs_reindex" ? "重建索引" : "开始索引", systemImage: "arrow.triangle.2.circlepath")
                             .knockFont(.captionStrong)
                     }
                     .buttonStyle(KnockPrimaryButtonStyle(fullWidth: false, height: 36))

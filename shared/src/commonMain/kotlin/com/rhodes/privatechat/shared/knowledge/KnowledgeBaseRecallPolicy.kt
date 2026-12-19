@@ -11,7 +11,10 @@ object KnowledgeBaseRecallPolicy {
     const val PRIVATE_PER_BOOK_TIMEOUT_MS = 750L
 
     fun isUsableIndex(status: String, indexedSignature: String, activeSignature: String): Boolean =
-        status.substringBefore(':') in USABLE_INDEX_STATUSES && indexedSignature == activeSignature
+        hasUsableIndexStatus(status) && indexedSignature == activeSignature
+
+    fun hasUsableIndexStatus(status: String): Boolean =
+        status.substringBefore(':') in USABLE_INDEX_STATUSES
 
     data class Candidate(
         val bookName: String,
