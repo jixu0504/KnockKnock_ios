@@ -24,6 +24,7 @@ struct KnowledgeListView: View {
     @State private var isLoading = false
     @State private var errorText: String?
     @State private var showCreate = false
+    @State private var showGlossary = false
     @State private var deleteTarget: KnowledgeBookItem?
     @State private var isDeleting = false
     @State private var actionError: String?
@@ -52,6 +53,20 @@ struct KnowledgeListView: View {
                 })
 
                 List {
+                    Button { showGlossary = true } label: {
+                        HStack(spacing: KnockTokens.spacingS) {
+                            Image(systemName: "book.closed.fill").foregroundStyle(KnockTokens.electric)
+                            KnockText("成年伴侣亲密活动", role: .body)
+                            Spacer()
+                            KnockBadge(text: "内置 · 仅私聊", variant: .neutral)
+                            Image(systemName: "chevron.right").foregroundStyle(KnockTokens.textSecondary)
+                        }
+                        .frame(minHeight: 48)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .knockListRow()
+
                     if selftestEnabled {
                         selftestPanel
                             .knockListRow()
@@ -67,14 +82,14 @@ struct KnowledgeListView: View {
                             .knockListRow()
                     } else if books.isEmpty {
                         KnockEmptyState(
-                            title: "还没有知识库",
+                            title: "还没有自建知识库",
                             message: "把设定集、世界观文档或资料粘贴/导入为知识库，索引后聊天（私聊/群聊）会按相关度自动召回引用。",
                             actionTitle: "新建知识库",
                             action: { showCreate = true }
                         )
                         .knockListRow()
                     } else {
-                        KnockGroupTitle(title: "共 \(books.count) 本 · 索引后聊天自动召回")
+                        KnockGroupTitle(title: "自建 \(books.count) 本 · 索引后聊天自动召回")
                             .knockListRow(top: 8, bottom: 2)
 
                         ForEach(books) { book in
@@ -117,6 +132,9 @@ struct KnowledgeListView: View {
         .onAppear {
             guard loadedOnce else { return }
             Task { await reload() }
+        }
+        .navigationDestination(isPresented: $showGlossary) {
+            PartnerGlossaryView().environmentObject(environment)
         }
         .sheet(isPresented: $showCreate) {
             NewKnowledgeView { created in
@@ -277,7 +295,7 @@ struct KnowledgeListView: View {
 
 // MARK: - List 行样式（去分隔线/底色，行内自带胶囊卡片）
 
-private extension View {
+extension View {
     /// List 行：去掉系统分隔线/底色/默认内边距，保留胶囊行自身视觉。
     func knockListRow(top: CGFloat = 4, bottom: CGFloat = 4) -> some View {
         listRowSeparator(.hidden)

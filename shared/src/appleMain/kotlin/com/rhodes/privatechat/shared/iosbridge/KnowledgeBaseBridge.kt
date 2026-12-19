@@ -40,10 +40,18 @@ import kotlinx.coroutines.launch
 class KnowledgeBaseBridge internal constructor(
     private val chatRepo: ChatRepository,
     dbWrapper: DatabaseWrapper,
-    settingsRepo: SettingsRepository,
+    private val settingsRepo: SettingsRepository,
     private val workScope: CoroutineScope,
     private val mainScope: CoroutineScope,
 ) {
+    fun partnerTermCount(): Int = partnerGlossary?.entries?.size ?: 0
+
+    fun partnerEnabled(operatorId: String): Boolean = settingsRepo.partnerGlossaryEnabled(operatorId)
+
+    fun setPartnerEnabled(operatorId: String, enabled: Boolean) {
+        settingsRepo.setPartnerGlossaryEnabled(operatorId, enabled)
+    }
+
     private val repository: KnowledgeBaseRepository = chatRepo.knowledgeBases
     private val vectorService = MemoryVectorService(settingsRepo, LocalVectorStoreGateway(dbWrapper))
     private val indexService = KnowledgeBaseIndexService(repository, vectorService, settingsRepo)

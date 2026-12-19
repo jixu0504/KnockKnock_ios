@@ -64,6 +64,7 @@ data class PrivateContextProviders(
     val knowledgeContext: suspend (operatorId: String, query: String) -> String = { _, _ -> "无" },
     val scopedStableImpression: (suspend (ChatSession) -> String)? = null,
     val scopedPersonalMemory: (suspend (ChatSession, String) -> String)? = null,
+    val privateGlossary: (current: String, previousUser: String) -> String = { _, _ -> "" },
 )
 
 /**
@@ -403,10 +404,21 @@ class PrivatePromptAssembler(
         val customRuntime = settings.getCustomPromptModuleOrNull("runtime", "private", mode)
             ?.let { PromptRender.applyTemplate(it, replacements) }
         val knowledgeBaseReference = knowledgeBaseContext.takeIf { it.isNotBlank() && it != "无" }.orEmpty()
+        // Match only the current user turn. Limit a direct follow-up to the previous user input
+        // in this already restart-/retry-filtered window. Never put the dictionary in shared vectors.
+        val glossary = if (request.glossaryUserText.isNotBlank() && operator != null && operator.id == session.operatorId &&
+            session.members.isBlank() && !session.id.startsWith("group_") &&
+            settings.isKnowledgeBaseEnabled("private_chat") && settings.partnerGlossaryEnabled(operator.id)) {
+            val previous = sessionMessages.takeLast(3).asReversed().firstOrNull {
+                it.isMe && it.type == "text"
+            }?.content.orEmpty()
+            providers.privateGlossary(request.glossaryUserText, previous)
+        } else ""
         val trustedContext = listOf(
             archiveNoteBlock,
             customRuntime ?: naturalRuntimeContext,
             if (customRuntime != null) knowledgeBaseReference else "",
+            glossary,
             previousReplyShape.takeIf { it.isNotBlank() }?.let {
                 "【上一轮回复形态（只用于换节奏，不要复述内容）】$it"
             }.orEmpty(),

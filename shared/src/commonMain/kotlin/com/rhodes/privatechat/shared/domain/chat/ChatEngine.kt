@@ -539,6 +539,9 @@ class ChatEngine(
                             PromptBuildRequest(
                                 session = session,
                                 userContent = text,
+                                glossaryUserText = batchMessages.lastOrNull {
+                                    it.isMe && it.type == "text" && it.id == msgId
+                                }?.content.orEmpty(),
                                 historyLimitOverride = effectiveHistoryMessages,
                                 excludeMessageIds = batchIds,
                                 mode = mode,

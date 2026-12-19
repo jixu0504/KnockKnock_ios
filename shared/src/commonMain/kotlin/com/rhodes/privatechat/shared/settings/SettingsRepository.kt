@@ -971,6 +971,14 @@ class SettingsRepository(private val settings: ObservableSettings) {
         get() = getBoolean("knowledge_base_remote_index_wifi_only", false)
         set(value) = putBoolean("knowledge_base_remote_index_wifi_only", value)
 
+    // Local opt-in belongs to one operator. Never infer it from intimacy or a group assignment.
+    fun partnerGlossaryEnabled(operatorId: String): Boolean =
+        operatorId.isNotBlank() && getBoolean("private_partner_terms_v1_$operatorId", false)
+
+    fun setPartnerGlossaryEnabled(operatorId: String, enabled: Boolean) {
+        if (operatorId.isNotBlank()) putBoolean("private_partner_terms_v1_$operatorId", enabled)
+    }
+
     fun isKnowledgeBaseEnabled(surface: String): Boolean = getBoolean("knowledge_base_$surface", surface in setOf("private_chat", "group_chat"))
     fun setKnowledgeBaseEnabled(surface: String, enabled: Boolean) = putBoolean("knowledge_base_$surface", enabled)
 

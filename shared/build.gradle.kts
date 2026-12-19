@@ -65,6 +65,7 @@ kotlin {
 // iOS 测试资源：KGP 不会把 commonTest resources 拷入 debugTest bundle 目录，
 // 资源型测试（golden 金样等 35 件）依赖此 copy task（clean build 后自动补齐）。
 val copyIosTestResources = tasks.register<Copy>("copyIosTestResources") {
+    from("../ios/KnockKnock/Resources/PartnerGlossary.tsv")
     from("src/commonTest/resources")
     into(layout.buildDirectory.dir("bin/iosSimulatorArm64/debugTest"))
 }

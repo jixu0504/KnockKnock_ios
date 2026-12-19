@@ -279,6 +279,9 @@ internal class PrivatePromptWiring(
             else memoryV2.buildPublicMemoryContext(query, limit = 2, allowedSources = sources).ifBlank { "无" }
         },
         knowledgeContext = { operatorId, query -> buildKnowledgeContext(operatorId, query) },
+        privateGlossary = { current, previous ->
+            partnerGlossary?.reference(current, previous).orEmpty()
+        },
         scopedStableImpression = { session ->
             if (memoryAllowed("PRIVATE_CHAT")) memoryV2.buildPrivateStableImpression(session.operatorId, sessionId = session.id)
             else ""

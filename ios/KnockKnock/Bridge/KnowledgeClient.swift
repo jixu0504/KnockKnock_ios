@@ -213,6 +213,16 @@ struct KnowledgeRecallItem {
 // MARK: - AppGraphClient 包装
 
 extension AppGraphClient {
+    var partnerTermCount: Int { Int(knowledgeBridge.partnerTermCount()) }
+
+    func partnerEnabled(_ id: String) -> Bool {
+        knowledgeBridge.partnerEnabled(operatorId: id)
+    }
+
+    func setPartnerEnabled(_ id: String, enabled: Bool) {
+        knowledgeBridge.setPartnerEnabled(operatorId: id, enabled: enabled)
+    }
+
     // MARK: 列表 / 详情 / 状态
 
     func loadKnowledgeBases() async -> Result<[KnowledgeBookItem], BridgeError> {
