@@ -142,6 +142,14 @@ final class AppGraphClient {
 
     private init() {
         graph = IosAppGraphKt.makeAppGraph()
+#if os(iOS)
+        if Bundle.main.bundleIdentifier == "com.xsbcjx.knockknock.beta",
+           !ProcessInfo.processInfo.arguments.contains("--backup-selftest") {
+            _ = BackupSelfCheck.evaluateAfterLaunch(
+                dbPath: graph.databasePath(), result: graph.backupColdRestoreResult()
+            )
+        }
+#endif
         NSLog("[KnockKnock][Bridge] graph created")
     }
 

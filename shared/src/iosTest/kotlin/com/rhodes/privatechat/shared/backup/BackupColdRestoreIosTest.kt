@@ -8,6 +8,7 @@ import com.rhodes.privatechat.shared.db.RhodesDatabase
 import com.rhodes.privatechat.shared.domain.persona.definition.CharacterDefinitionResolver
 import com.rhodes.privatechat.shared.domain.persona.definition.ResolvedPersonaSource
 import com.rhodes.privatechat.shared.iosbridge.BackupBridge
+import com.rhodes.privatechat.shared.iosbridge.BackupColdRestoreResult
 import com.rhodes.privatechat.shared.iosbridge.IosFileSupport
 import com.rhodes.privatechat.shared.model.KnowledgeBase
 import com.rhodes.privatechat.shared.model.KnowledgeBaseChunk
@@ -74,7 +75,7 @@ class BackupColdRestoreIosTest {
             }
         }
         assertEquals("staged", staged)
-        assertTrue(BackupBridge.applyPendingRestoreIfAny(target))
+        assertEquals(BackupColdRestoreResult.APPLIED, BackupBridge.restoreAtColdLaunch(target))
         assertFalse(IosFileSupport.exists(BackupBridge.pendingPath(target)))
         assertContentEquals(originalBytes, IosFileSupport.readBytes(source))
 
@@ -100,8 +101,9 @@ class BackupColdRestoreIosTest {
         driver.sql("INSERT INTO impressions(ownerType,ownerId,factKey) VALUES ('operator','keep','keep')")
         driver.close()
         val original = assertNotNull(IosFileSupport.readBytes(path))
+        assertEquals(BackupColdRestoreResult.NONE, BackupBridge.restoreAtColdLaunch(path))
         assertTrue(IosFileSupport.writeBytes(BackupBridge.pendingPath(path), "invalid".encodeToByteArray()))
-        assertFalse(BackupBridge.applyPendingRestoreIfAny(path))
+        assertEquals(BackupColdRestoreResult.INVALID, BackupBridge.restoreAtColdLaunch(path))
         assertContentEquals(original, IosFileSupport.readBytes(path))
     }
 

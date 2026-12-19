@@ -54,7 +54,7 @@ class IosAppGraph internal constructor() {
     private val dbPath: String = DatabaseLocations.defaultDatabasePath()
 
     /** 两阶段恢复：在第一次打开数据库之前换入 pending 备份（否则驱动会锁文件）。 */
-    private val restoredFromPending: Boolean = BackupBridge.applyPendingRestoreIfAny(dbPath)
+    private val coldRestoreResult = BackupBridge.restoreAtColdLaunch(dbPath)
 
     private val dbWrapper: DatabaseWrapper = DatabaseWrapper()
     private val settingsRepo: SettingsRepository = SettingsRepository(createPlatformSettings())
@@ -69,7 +69,7 @@ class IosAppGraph internal constructor() {
     init {
         // 文件级恢复（冷启动换入备份）后，向量索引可能来自旧嵌入签名或与恢复的记忆不匹配：
         // 标记一次重建，由下次活跃的维护任务分批补齐（不阻塞启动）。
-        if (restoredFromPending) {
+        if (coldRestoreResult == BackupColdRestoreResult.APPLIED) {
             settingsRepo.memoryIndexRebuildPending = true
             NSLog("[RhodesLink][Memory] pending restore applied → index rebuild scheduled")
         }
@@ -598,6 +598,8 @@ class IosAppGraph internal constructor() {
     init {
         maybeRunMomentReplyHooks()
     }
+
+    fun backupColdRestoreResult(): String = coldRestoreResult.name
 
     fun databasePath(): String = dbPath
 

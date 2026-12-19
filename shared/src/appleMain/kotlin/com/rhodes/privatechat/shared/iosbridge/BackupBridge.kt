@@ -17,6 +17,8 @@ import platform.Foundation.dataWithBytes
 import platform.Foundation.dataWithContentsOfFile
 import platform.Foundation.writeToFile
 
+internal enum class BackupColdRestoreResult { NONE, APPLIED, INVALID, COPY_FAILED }
+
 /**
  * 备份桥（最小可用版）：真实 DB 文件的导出 + 两阶段恢复。
  *
@@ -105,17 +107,18 @@ class BackupBridge internal constructor(
 
         /**
          * 冷启动换入（在 [IosAppGraph] 打开数据库之前调用）。
-         * 返回 true 表示本次启动执行过换入。
+         * 返回冷启动阶段的实际结果，供恢复报告使用。
          */
-        internal fun applyPendingRestoreIfAny(dbPath: String): Boolean {
+        internal fun restoreAtColdLaunch(dbPath: String): BackupColdRestoreResult {
             val pending = pendingPath(dbPath)
-            if (!IosFileSupport.looksLikeSqlite(pending)) return false
+            if (!IosFileSupport.exists(pending)) return BackupColdRestoreResult.NONE
+            if (!IosFileSupport.looksLikeSqlite(pending)) return BackupColdRestoreResult.INVALID
             // copyFile uses NSData's atomic write. Keep the existing main file and its
             // WAL available until the incoming snapshot has replaced the main file.
             val applied = runCatching { IosFileSupport.copyFile(pending, dbPath) }.getOrDefault(false)
             if (!applied) {
                 NSLog("[IosBridge][Backup] replacement failed")
-                return false
+                return BackupColdRestoreResult.COPY_FAILED
             }
             // This runs before any driver opens the database. Discard sidecars from
             // the previous database and then consume the pending file.
@@ -123,7 +126,7 @@ class BackupBridge internal constructor(
             IosFileSupport.deleteIfExists("$dbPath-shm")
             IosFileSupport.deleteIfExists(pending)
             NSLog("[IosBridge][Backup] pending restore applied")
-            return true
+            return BackupColdRestoreResult.APPLIED
         }
     }
 }

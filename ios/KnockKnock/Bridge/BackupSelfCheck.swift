@@ -222,7 +222,7 @@ struct RestoreSelfCheckReport: Codable, Identifiable, Equatable {
 
     var summary: String {
         passed
-            ? "恢复后自检通过：表计数与恢复前期望一致，integrity_check = ok"
+            ? "恢复后自检通过：各表计数与备份一致，数据库完整性正常"
             : "恢复后自检未通过：\(mismatchesText)"
     }
 }
@@ -287,16 +287,22 @@ enum BackupSelfCheck {
 
     // MARK: 换入后自检
 
-    /// 启动后调用：若上次 staging 的 pending 文件已消失（= 本次冷启动已换入），比对计数并落盘报告。
-    static func evaluateAfterLaunch(dbPath: String) -> RestoreSelfCheckReport? {
+    /// Compare the actual cold-start outcome and source counts before normal UI work.
+    static func evaluateAfterLaunch(dbPath: String, result: String? = nil) -> RestoreSelfCheckReport? {
         guard let marker = stagedMarker() else { return nil }
-        // pending 仍在 → 尚未换入（等待重启），本轮不评估
-        if FileManager.default.fileExists(atPath: marker.pendingPath) { return nil }
+        let pending = FileManager.default.fileExists(atPath: marker.pendingPath)
+        if pending && (result == nil || result == "NONE") { return nil }
         let actualInspection = BackupSQLite.inspect(path: dbPath)
         let expected = marker.expectedCounts
         let actual = actualInspection.counts
         let keys = Set(expected.keys).union(actual.keys)
         var mismatches: [String] = []
+        switch result {
+        case "INVALID": mismatches.append("暂存文件的 SQLite 文件头无效，当前数据库未换入")
+        case "COPY_FAILED": mismatches.append("冷启动复制失败，当前数据库未换入")
+        case "NONE": mismatches.append("冷启动未找到待恢复文件")
+        default: break
+        }
         for key in keys.sorted() {
             // pending 文件里不存在的表（例如老库没有 knowledge_bases）不计为差异
             guard let expectedValue = expected[key] else { continue }
@@ -322,7 +328,7 @@ enum BackupSelfCheck {
             passed: mismatches.isEmpty
         )
         saveLastReport(report)
-        clearStagedMarker()
+        if !pending { clearStagedMarker() }
         return report
     }
 #else
