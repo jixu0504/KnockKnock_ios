@@ -125,6 +125,38 @@ class CharacterDefinitionSqlTest {
     }
 
     @Test
+    fun profileImportPreviewsWithoutWritingAndPreservesTheOriginalJson() {
+        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        try {
+            val db = RhodesDatabase(driver)
+            val editor = PersonaEditor(db)
+            val repo = CharacterDefinitionRepository(db)
+            val json = kotlinx.serialization.json.Json
+            val id = "import_target"
+            seedOperator(driver, id, "原始人设")
+            seedOperator(driver, "other", "另一位角色")
+            fun run(action: String, revision: String = "", input: String = "") =
+                editor.run(id, action, revision, 0, input, 100L)
+
+            val original = json.decodeFromString<PersonaSheet>(run("load"))
+            val input = profileJson.trimEnd().dropLast(1) + ",\"future_extension\":true}"
+            assertEquals("invalidImport", run("previewImport", original.revision, "# 目录"))
+            val preview = json.decodeFromString<PersonaSheet>(run("previewImport", original.revision, input))
+            assertEquals("independence", preview.fields.traits.single().id)
+            assertTrue(repo.listVersions(id).isEmpty())
+            assertEquals("ok", run("saveImport", original.revision, input))
+            assertEquals("stale", run("saveImport", original.revision, input))
+            assertEquals(input, repo.getActiveRecord(id)?.profileJson)
+            assertTrue(repo.listVersions("other").isEmpty())
+            assertEquals("原始人设", operatorPrivatePrompt(driver, id))
+            val imported = json.decodeFromString<PersonaSheet>(run("load"))
+            assertEquals("ok", run("activate", imported.revision))
+            assertNull(repo.getActiveRecord(id))
+            assertEquals(input, repo.getVersion(id, 1)?.profileJson)
+        } finally { driver.close() }
+    }
+
+    @Test
     fun freshSchemaIsVersion36WithCharacterDefinitionsTableAndIndexes() {
         val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
         try {

@@ -52,7 +52,7 @@ internal class PersonaEditor(private val db: RhodesDatabase) {
             }
             val row = when (action) {
                 "history", "activate" -> repo.getVersion(id, target) ?: reject("missing")
-                "load", "save", "preview" -> active
+                "load", "save", "preview", "previewImport", "saveImport" -> active
                 else -> reject("invalid")
             }
             val base = if (row == null) CharacterDefinitionDraftExtractor.extractDraft(original).profile else {
@@ -72,7 +72,10 @@ internal class PersonaEditor(private val db: RhodesDatabase) {
                 if (input.length > CharacterDefinitionCodec.MAX_PROFILE_JSON_CHARS) reject("invalid")
                 runCatching { json.decodeFromString<PersonaFields>(input) }.getOrNull() ?: reject("invalid")
             } else PersonaFields(base.coreTraits, base.values, base.canonConstraints)
-            val profile = base.copy(coreTraits = fields.traits, values = fields.principles, canonConstraints = fields.canon)
+            val importing = action == "previewImport" || action == "saveImport"
+            val profile = if (importing) {
+                CharacterDefinitionCodec.parse(input).profileOrNull ?: reject("invalidImport")
+            } else base.copy(coreTraits = fields.traits, values = fields.principles, canonConstraints = fields.canon)
             val encoded = CharacterDefinitionCodec.encode(profile)
             if (editing && CharacterDefinitionCodec.parse(encoded).profileOrNull == null) reject("invalid")
             val ctx = PersonaContext(id, "", "", "pre", "private", "online", now,
@@ -83,11 +86,11 @@ internal class PersonaEditor(private val db: RhodesDatabase) {
                 renderer.renderDefinitionCanon(ctx)).map { it.trim() }
             val visible = listOf("persona.traits", "persona.values", "persona.canon").map { segments[it].orEmpty() }
             val preview = visible.filter { it.isNotBlank() }.joinToString("\n\n")
-            if (editing && preview.isBlank()) reject("empty")
-            if (action == "save") {
-                if (active != null && profile == base) reject("unchanged")
+            if ((editing || importing) && preview.isBlank()) reject("empty")
+            if (action == "save" || action == "saveImport") {
+                if (active != null && (if (importing) active.profileJson == input else profile == base)) reject("unchanged")
                 // Retain extension fields outside the three editable sections.
-                val updated = if (active == null) encoded else {
+                val updated = if (importing) input else if (active == null) encoded else {
                     val originalJson = json.parseToJsonElement(active.profileJson).jsonObject
                     val patch = json.parseToJsonElement(encoded).jsonObject.filterKeys {
                         it in setOf("core_traits", "values", "canon_constraints")
@@ -100,7 +103,7 @@ internal class PersonaEditor(private val db: RhodesDatabase) {
             }
             val versions = if (action == "load") repo.listVersions(id).map { PersonaEdition(it.version, it.createdAt) }
                 else emptyList()
-            json.encodeToString(PersonaSheet(token, number, versions, fields, preview, raw != visible))
+            json.encodeToString(PersonaSheet(token, number, versions, PersonaFields(profile.coreTraits, profile.values, profile.canonConstraints), preview, raw != visible))
         }
     } catch (e: Rejected) {
         e.code

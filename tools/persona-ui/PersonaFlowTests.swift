@@ -173,6 +173,10 @@ final class PersonaFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["当前使用版本 3"].waitForExistence(timeout: 5))
         app.swipeUp()
         app.swipeUp()
+        let history = app.buttons["历史版本"]
+        XCTAssertTrue(history.waitForExistence(timeout: 5))
+        history.tap()
+        app.swipeUp()
         let old = app.buttons.containing(.staticText, identifier: "版本 1").firstMatch
         XCTAssertTrue(old.waitForExistence(timeout: 5))
         old.tap()

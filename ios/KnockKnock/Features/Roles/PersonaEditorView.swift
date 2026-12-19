@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 private struct PersonaFields: Codable, Equatable {
     struct Trait: Codable, Equatable {
@@ -41,6 +42,10 @@ struct PersonaEditorView: View {
     @State private var discard = false
     @State private var confirm = false
     @State private var stale = false
+    @State private var choosingFile = false
+    @State private var importedProfile: String?
+    @State private var showHistory = false
+    private let strengths = ["很少表现", "偶尔表现", "视情况而定", "经常表现", "非常明显"]
 
     private let labels = [
         "warmth": "温柔", "reserve": "戒备", "initiative": "主动性",
@@ -50,8 +55,17 @@ struct PersonaEditorView: View {
         "timidity": "胆小", "conscientiousness": "认真", "cheerfulness": "开朗",
         "pessimism": "悲观", "cunning": "狡黠", "frankness": "直率"
     ]
+    private func principleImportance(_ priority: Int) -> String {
+        switch priority {
+        case 1: "最重要"
+        case 2: "重要"
+        default: "一般"
+        }
+    }
+
     private var dirty: Bool { original.map { $0.fields != fields } ?? false }
     private var actionTitle: String {
+        if importedProfile != nil { return "导入并启用" }
         guard let restore else { return "保存为新版本并启用" }
         return restore == 0 ? "恢复原人设" : "启用版本 \(restore)"
     }
@@ -61,20 +75,31 @@ struct PersonaEditorView: View {
             Form {
                 if let original {
                     Section {
-                        Label(name, systemImage: "person.text.rectangle").font(.headline)
+                        KnockGroupTitle(title: name, systemImage: "person.text.rectangle")
                         Text(original.active == 0 ? "使用原人设 · 以下为待确认草稿" : "当前使用版本 \(original.active)")
                             .font(.subheadline).foregroundStyle(.secondary)
-                    }
+                        if review == nil {
+                            Button("从文件导入人格档案", systemImage: "square.and.arrow.down") { choosingFile = true }
+                                .disabled(dirty)
+                        }
+                    }.listRowBackground(KnockTokens.panel)
                     if let review {
                         comparison(original, review)
                     } else {
                         editor
-                        history(original)
+                        Section {
+                            history(original)
+                        } footer: {
+                            Text(dirty ? "预览并保存当前修改后，即可导入文件或切换版本。" : "选择旧版本可以先预览，再决定是否启用。")
+                        }
                     }
                 } else {
                     Button("重新读取") { load() }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(KnockTokens.canvas)
+            .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.json], onCompletion: importProfile)
             .scrollDismissesKeyboard(.interactively)
             .tint(KnockTokens.textPrimary)
             .navigationTitle(review == nil ? "人格档案" : "确认变更")
@@ -82,7 +107,7 @@ struct PersonaEditorView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(review == nil ? "关闭" : "返回") {
-                        if review != nil { review = nil; restore = nil }
+                        if review != nil { review = nil; restore = nil; importedProfile = nil }
                         else if dirty { discard = true }
                         else { dismiss() }
                     }
@@ -122,10 +147,12 @@ struct PersonaEditorView: View {
                     HStack {
                         Text(labels[trait.id] ?? trait.id)
                         Spacer()
-                        Text(trait.level, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+                        Menu(strengths[Int((trait.level * 4).rounded())]) {
+                            ForEach(strengths.indices, id: \.self) { index in
+                                Button(strengths[index]) { trait.level = Double(index) / 4 }
+                            }
+                        }.accessibilityLabel("\(labels[trait.id] ?? trait.id)强度")
                     }
-                    Slider(value: $trait.level, in: 0...1, step: 0.05)
-                        .accessibilityLabel(labels[trait.id] ?? trait.id)
                     TextField("例如，意见不同时会怎么做？", text: $trait.note, axis: .vertical)
                 }
             }.onDelete { fields.traits.remove(atOffsets: $0) }
@@ -136,31 +163,36 @@ struct PersonaEditorView: View {
                     }
                 }
             }
-        } header: { Text("性格倾向") } footer: {
+        } header: { KnockGroupTitle(title: "性格倾向", systemImage: "person.text.rectangle") } footer: {
             Text("首次草稿在本机从私聊人设提取，可能理解有误。请核对后再启用。左滑可移除条目。")
-        }
-        Section("价值观与原则") {
+        }.listRowBackground(KnockTokens.panel)
+        Section {
             ForEach(fields.principles.indices, id: \.self) { i in
                 VStack {
                     TextField("重视什么？", text: $fields.principles[i].value, axis: .vertical)
                     TextField("补充说明", text: $fields.principles[i].note, axis: .vertical)
-                    Stepper("优先级 \(fields.principles[i].priority) · 1 最高", value: $fields.principles[i].priority, in: 1...100)
+                    Menu(principleImportance(fields.principles[i].priority)) {
+                        Button("最重要") { fields.principles[i].priority = 1 }
+                        Button("重要") { fields.principles[i].priority = 2 }
+                        Button("一般") { fields.principles[i].priority = 3 }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }.onDelete { fields.principles.remove(atOffsets: $0) }
             Button("添加原则", systemImage: "plus") {
-                fields.principles.append(.init(value: "", priority: 1, note: ""))
+                fields.principles.append(.init(value: "", priority: 2, note: ""))
             }
-        }
-        Section("原作事实与底线") {
+        } header: { KnockGroupTitle(title: "价值观与原则", systemImage: "heart.text.square") }.listRowBackground(KnockTokens.panel)
+        Section {
             ForEach(fields.canon.indices, id: \.self) { i in
                 TextField("需要始终遵守的设定", text: $fields.canon[i], axis: .vertical)
             }.onDelete { fields.canon.remove(atOffsets: $0) }
             Button("添加设定", systemImage: "plus") { fields.canon.append("") }
-        }
+        } header: { KnockGroupTitle(title: "原作事实与底线", systemImage: "book.closed") }.listRowBackground(KnockTokens.panel)
     }
 
     @ViewBuilder private func history(_ sheet: PersonaSheet) -> some View {
-        Section {
+        DisclosureGroup("历史版本", isExpanded: $showHistory) {
             ForEach(sheet.versions, id: \.number) { item in
                 Button {
                     restore = item.number
@@ -178,12 +210,18 @@ struct PersonaEditorView: View {
             if sheet.active != 0 {
                 Button("恢复原人设") { restore = 0; review = sheet }.disabled(dirty)
             }
-        } header: { Text("历史版本") } footer: {
-            Text(dirty ? "请先保存或放弃草稿，再切换版本。" : "启用过的版本保存在本机。切换版本不重置角色状态。")
+            if sheet.versions.isEmpty { Text("还没有保存的版本").foregroundStyle(.secondary) }
         }
     }
 
     @ViewBuilder private func comparison(_ current: PersonaSheet, _ next: PersonaSheet) -> some View {
+        if importedProfile != nil {
+            Section("将导入至 \(name)") {
+                Text("\(next.fields.traits.count) 项性格 · \(next.fields.principles.count) 项原则 · \(next.fields.canon.count) 项设定")
+                Text("确认后会创建并启用新版本。请核对文件与角色是否对应。")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
         Section("当前 · 私聊人格片段") {
             Text(current.active == 0 ? "仅使用原人设" : current.preview)
         }
@@ -205,6 +243,7 @@ struct PersonaEditorView: View {
         case "stale": "角色资料已有更新。请重新读取后编辑。"
         case "empty": "请至少添加一项性格、原则或设定。"
         case "unchanged": "与当前版本相同，无需重复保存。"
+        case "invalidImport": "请选择格式正确的人格档案 JSON。草案目录和普通人设文档无法导入。"
         case "invalid": "请检查空白条目、重复原则或过长的内容。"
         case "missing": "找不到角色或版本。"
         default: "操作未完成，请稍后重试。"
@@ -226,6 +265,7 @@ struct PersonaEditorView: View {
         fields = sheet.fields
         review = nil
         restore = nil
+        importedProfile = nil
         stale = false
     }
 
@@ -239,8 +279,31 @@ struct PersonaEditorView: View {
         review = read("preview", input: encoded())
     }
 
+    private func importProfile(_ result: Result<URL, Error>) {
+        do {
+            let url = try result.get()
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let handle = try FileHandle(forReadingFrom: url)
+            defer { try? handle.close() }
+            let limit = 4 * 64 * 1024
+            let data = try handle.read(upToCount: limit + 1) ?? Data()
+            guard data.count <= limit, let input = String(data: data, encoding: .utf8) else {
+                report("invalidImport")
+                return
+            }
+            guard let next = read("previewImport", input: input) else { return }
+            restore = nil
+            importedProfile = input
+            review = next
+        } catch {
+            report("invalidImport")
+        }
+    }
+
     private func apply() {
-        let result = request(restore == nil ? "save" : "activate", target: restore ?? 0, input: encoded())
+        let action = importedProfile != nil ? "saveImport" : (restore == nil ? "save" : "activate")
+        let result = request(action, target: restore ?? 0, input: importedProfile ?? encoded())
         guard result == "ok" else { report(result); return }
         load()
     }

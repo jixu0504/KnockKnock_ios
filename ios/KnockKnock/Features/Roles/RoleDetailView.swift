@@ -66,9 +66,11 @@ struct RoleDetailView: View {
                                 Button { showPersona = true } label: {
                                     KnockPanel {
                                         HStack {
-                                            KnockGroupTitle(title: "人格档案", systemImage: "person.text.rectangle")
+                                            VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
+                                                KnockGroupTitle(title: "人格档案", systemImage: "person.text.rectangle")
+                                                KnockText("性格、价值观与原作设定", role: .caption, color: KnockTokens.textSecondary)
+                                            }
                                             Spacer()
-                                            KnockText("编辑与版本", role: .caption, color: KnockTokens.textSecondary)
                                             Image(systemName: "chevron.right")
                                         }
                                     }
