@@ -198,6 +198,13 @@ extension AppGraphClient {
     /// 两阶段恢复第一步：校验源文件（SQLite 头）→ 复制为 `rhodes.db.restore-pending`，返回待恢复状态。
     /// 真正换入发生在**下次冷启动**（`IosAppGraph` 打开 DB 之前）。
     func stageFullRestore(sourcePath: String) async -> Result<PendingRestoreState, BridgeError> {
+        // Validate before exposing a pending file to cold-start recovery.
+        let source = await Task.detached {
+            BackupSQLite.inspect(path: sourcePath, immutable: true)
+        }.value
+        guard source.headerValid, source.integrityResult.lowercased() == "ok" else {
+            return .failure(BridgeError(message: "备份文件未通过 SQLite 完整性校验。"))
+        }
         let (stage, message): (String, String) = await withCheckedContinuation { continuation in
             backupBridge.restoreFromFile(sourcePath: sourcePath) { progress in
                 if progress.stage == "staged" || progress.stage == "failed" {

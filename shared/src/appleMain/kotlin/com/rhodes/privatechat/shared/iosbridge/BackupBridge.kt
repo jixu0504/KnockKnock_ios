@@ -13,8 +13,6 @@ import kotlinx.coroutines.launch
 import platform.Foundation.NSData
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSLog
-import platform.Foundation.NSString
-import platform.Foundation.create
 import platform.Foundation.dataWithBytes
 import platform.Foundation.dataWithContentsOfFile
 import platform.Foundation.writeToFile
@@ -111,21 +109,21 @@ class BackupBridge internal constructor(
          */
         internal fun applyPendingRestoreIfAny(dbPath: String): Boolean {
             val pending = pendingPath(dbPath)
-            if (!IosFileSupport.exists(pending)) return false
-            return try {
-                IosFileSupport.deleteIfExists("$dbPath-wal")
-                IosFileSupport.deleteIfExists("$dbPath-shm")
-                IosFileSupport.deleteIfExists(dbPath)
-                val moved = IosFileSupport.copyFile(pending, dbPath)
-                if (moved) IosFileSupport.deleteIfExists(pending)
-                // K/N 2.3 interop：NSString 不再自动映射 Kotlin String，%@ 变参必须显式 NSString.create；
-                // 否则运行到此处会 SIGSEGV（T38 两阶段恢复换入实测，T29 遗留缺陷）。
-                NSLog("[IosBridge][Backup] pending restore applied=%@", NSString.create(string = moved.toString()))
-                moved
-            } catch (t: Throwable) {
-                NSLog("[IosBridge][Backup] pending restore failed: %@", NSString.create(string = t.message ?: "unknown"))
-                false
+            if (!IosFileSupport.looksLikeSqlite(pending)) return false
+            // copyFile uses NSData's atomic write. Keep the existing main file and its
+            // WAL available until the incoming snapshot has replaced the main file.
+            val applied = runCatching { IosFileSupport.copyFile(pending, dbPath) }.getOrDefault(false)
+            if (!applied) {
+                NSLog("[IosBridge][Backup] replacement failed")
+                return false
             }
+            // This runs before any driver opens the database. Discard sidecars from
+            // the previous database and then consume the pending file.
+            IosFileSupport.deleteIfExists("$dbPath-wal")
+            IosFileSupport.deleteIfExists("$dbPath-shm")
+            IosFileSupport.deleteIfExists(pending)
+            NSLog("[IosBridge][Backup] pending restore applied")
+            return true
         }
     }
 }

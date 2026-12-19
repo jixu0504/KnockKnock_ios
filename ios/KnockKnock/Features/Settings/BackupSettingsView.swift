@@ -178,7 +178,7 @@ struct BackupSettingsView: View {
             case .fullBackup(_, let inspection):
                 title = "恢复完整备份？"
                 message = "将用所选备份覆盖当前全部数据（角色/会话/聊天/记忆/设置等）。\n\n文件校验：\(inspection.headerValid ? "通过" : "未通过") · \(inspection.countsText)\n\n恢复会在重启 App 后换入；暂存本身不修改当前数据，可随时撤销。"
-                confirmTitle = "暂存并重启后恢复"
+                confirmTitle = "确认暂存备份"
             case .roleCard(_, let preview):
                 title = "导入角色卡？"
                 message = "将新建角色「\(preview.operatorName)」\(preview.hasAvatar ? "（含头像）" : "")，关系 \(preview.relationshipCount) 条（目标端不存在的角色关系会自动跳过）。不会覆盖现有角色。"
@@ -347,7 +347,7 @@ struct BackupSettingsView: View {
                             .buttonStyle(KnockDangerButtonStyle())
 
                             KnockText(
-                                "重启 App 后自动换入；换入后本页显示恢复后自检结果",
+                                "请在 App 切换器中关闭敲敲，再重新打开。回到本页可查看恢复结果。",
                                 role: .caption,
                                 color: KnockTokens.textSecondary,
                                 lineSpacing: 2
@@ -759,7 +759,7 @@ struct BackupSettingsView: View {
             case .success(let state):
                 stagedRestore = state
                 lastRestoreReport = nil
-                statusText = "恢复已暂存，重启 App 后生效（可撤销）"
+                statusText = "备份已暂存。请在 App 切换器中关闭敲敲，再重新打开。"
             case .failure(let error):
                 errorText = "恢复未开始：\(error.message)\n两阶段恢复在暂存阶段失败，当前数据未被修改。"
             }

@@ -57,7 +57,10 @@ enum BackupSQLite {
     /// 自检关键表（与备份恢复覆盖范围一致；表不存在时跳过计数）
     static let trackedTables = [
         "operators", "chat_sessions", "chat_messages", "memories", "relationships",
-        "chat_archives", "chat_history_segments", "knowledge_bases",
+        "chat_archives", "chat_history_segments",
+        "memory_items", "impressions", "impression_history", "memory_impression_evidence",
+        "knowledge_bases", "knowledge_base_chunks", "operator_knowledge_bases",
+        "character_definitions",
     ]
 
     /// 读取文件头 16 字节判断 SQLite 魔数。
@@ -102,7 +105,7 @@ enum BackupSQLite {
                 return db
             }
             if let db { sqlite3_close(db) }
-            db = nil
+            return nil
         }
         if sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK {
             return db
