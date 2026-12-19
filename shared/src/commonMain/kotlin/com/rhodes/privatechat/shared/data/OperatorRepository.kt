@@ -2,6 +2,8 @@ package com.rhodes.privatechat.shared.data
 import com.rhodes.privatechat.shared.ioDispatcher
 
 import com.rhodes.privatechat.shared.db.DatabaseWrapper
+import com.rhodes.privatechat.shared.domain.persona.definition.CharacterDefinitionRepository
+import com.rhodes.privatechat.shared.domain.persona.definition.CharacterDefinitionSource
 import com.rhodes.privatechat.shared.db.DatabaseDispatcher
 import com.rhodes.privatechat.shared.db.RhodesDatabase
 import com.rhodes.privatechat.shared.model.*
@@ -73,6 +75,13 @@ class OperatorRepository(private val wrapper: DatabaseWrapper) {
         presetOperators.forEach { op ->
             if (op.id !in excludedIds && db.operatorsQueries.getOperator(op.id, ::mapOperator).executeAsOneOrNull() == null) {
                 db.operatorsQueries.insertOperator(op.id, op.name, op.title, op.description, op.gender, op.avatarUri, op.location, op.activity, op.emotion, op.intimacy.toLong(), op.privatePrompt, op.groupPrompt, op.memoryInjection, op.userRelation, op.lmb.toLong(), op.attack.toDouble(), op.defense.toDouble(), op.meldPref, op.activityLevel.toDouble(), op.voiceName, op.voiceSpeed, op.voicePitch)
+            }
+        }
+        val nowMs = Clock.System.now().toEpochMilliseconds()
+        val definitions = CharacterDefinitionRepository(db)
+        ZzzPersonaProfiles.byOperatorId.forEach { (id, profile) ->
+            if (id !in excludedIds) {
+                definitions.createVersion(id, profile, source = CharacterDefinitionSource.BUILTIN, nowMs = nowMs, activate = true)
             }
         }
     }

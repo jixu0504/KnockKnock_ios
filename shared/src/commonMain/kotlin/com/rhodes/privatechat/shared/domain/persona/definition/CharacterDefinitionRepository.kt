@@ -112,6 +112,7 @@ class CharacterDefinitionRepository(private val db: RhodesDatabase) {
     sealed interface CreateResult {
         data class Created(val record: CharacterDefinitionRecord) : CreateResult
         data class InvalidProfile(val error: DefinitionValidation.Invalid) : CreateResult
+        data object HistoryExists : CreateResult
         data object CharacterNotFound : CreateResult
         data object UnknownSource : CreateResult
         /** 可识别的冲突（版本号/active 条件）且重试耗尽。 */
@@ -128,7 +129,7 @@ class CharacterDefinitionRepository(private val db: RhodesDatabase) {
      * 创建新的 Definition 版本。
      *
      * @param profileJson 必须是通过 [CharacterDefinitionCodec.parse] 的合法定义；无效 → [CreateResult.InvalidProfile]（不写库）。
-     * @param source 见 [CharacterDefinitionSource]；未知 → [CreateResult.UnknownSource]。
+     * @param source 见 [CharacterDefinitionSource]。BUILTIN 仅允许无任何历史版本的角色。
      * @param privatePromptHash **显式覆盖值**（默认 null = 自动）。null/空白 → 事务内读 operators.privatePrompt
      *   原文自动计算 FNV-1a 64（UTF-8，不 trim/不规范化）；非空 → 采用给定值（导入/迁移等）。
      * @param groupPromptHash 同上，对应 operators.groupPrompt；与 privatePromptHash 独立计算，不共用。
@@ -145,6 +146,7 @@ class CharacterDefinitionRepository(private val db: RhodesDatabase) {
         activate: Boolean = false,
     ): CreateResult {
         if (source !in CharacterDefinitionSource.ALL) return CreateResult.UnknownSource
+        val isDefault = source == CharacterDefinitionSource.BUILTIN
         val validation = CharacterDefinitionCodec.parse(profileJson)
         if (validation is DefinitionValidation.Invalid) return CreateResult.InvalidProfile(validation)
         val profileSchemaVersion = (validation as DefinitionValidation.Valid).profile.schemaVersion.toLong()
@@ -170,6 +172,10 @@ class CharacterDefinitionRepository(private val db: RhodesDatabase) {
 
                     val existingActive = q.getActiveForCharacter(characterId, mapper).executeAsOneOrNull()
                     val nextVersion = q.getMaxVersion(characterId).executeAsOne() + 1L
+                    if (isDefault && nextVersion != 1L) {
+                        outcome = CreateResult.HistoryExists
+                        return@transaction
+                    }
                     // 创建时顺手激活：先按条件清旧 active（受影响行数不符 → 冲突）
                     if (activate && existingActive != null) {
                         val cleared = q.clearActiveVersion(nowMs, characterId, existingActive.version).value

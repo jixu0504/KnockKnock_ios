@@ -101,7 +101,8 @@ object CharacterDefinitionSource {
     const val EXTRACTED = "extracted"
     const val IMPORTED = "imported"
     const val MIGRATED = "migrated"
-    val ALL: Set<String> = setOf(MANUAL, EXTRACTED, IMPORTED, MIGRATED)
+    const val BUILTIN = "builtin"
+    val ALL: Set<String> = setOf(MANUAL, EXTRACTED, IMPORTED, MIGRATED, BUILTIN)
 }
 
 /** 校验失败的稳定错误码（可进日志/UI；不抛到聊天主链路）。 */

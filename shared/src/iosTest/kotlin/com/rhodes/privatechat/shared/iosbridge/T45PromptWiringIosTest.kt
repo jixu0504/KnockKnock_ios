@@ -13,6 +13,17 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertTrue
 import kotlin.test.assertFalse
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import com.rhodes.privatechat.shared.data.ZzzPersonaProfiles
+import com.rhodes.privatechat.shared.data.ZzzPresets
+import com.rhodes.privatechat.shared.domain.persona.definition.CharacterDefinitionCodec
+import com.rhodes.privatechat.shared.domain.persona.definition.CharacterDefinitionRepository
+import com.rhodes.privatechat.shared.domain.persona.definition.CharacterDefinitionSource
+import com.rhodes.privatechat.shared.domain.persona.definition.PersonaEditor
+import com.rhodes.privatechat.shared.domain.persona.definition.PersonaSheet
+import com.rhodes.privatechat.shared.domain.persona.definition.profileOrNull
+import kotlinx.serialization.json.Json
 import com.rhodes.privatechat.shared.model.*
 
 /**
@@ -47,6 +58,66 @@ class T45PromptWiringIosTest {
         val settings = SettingsRepository(NSUserDefaultsSettings(NSUserDefaults(suiteName = suiteName)))
         val repo = ChatRepository(wrapper, settings)
         return Triple(repo, wrapper, settings)
+    }
+
+    @Test
+    fun presetProfilesInitializeOnlyMissingHistoryAndAppearInV2Chat() = runBlocking {
+        val (repo, wrapper, settings) = newEnvironment()
+        val db = wrapper.database
+        val definitions = CharacterDefinitionRepository(db)
+        val editor = PersonaEditor(db)
+        val custom = """{"schema_version":1,"canon_constraints":["自定义设定保留"]}"""
+        val presets = ZzzPresets.operators.associateBy { it.id }
+        val profiles = ZzzPersonaProfiles.byOperatorId
+        val target = presets.getValue("zzz035")
+        assertEquals("雅", target.name)
+        assertEquals(64, profiles.size)
+        assertEquals(setOf("zzz063", "zzz066", "zzz067", "zzz068", "zzz069"), presets.keys - profiles.keys)
+        assertEquals(presets.size - 5, profiles.keys.intersect(presets.keys).size)
+
+        repo.operators.insertOperator(target.copy(privatePrompt = "原始私聊底稿", groupPrompt = "原始群聊底稿"))
+        repo.operators.insertOperator(presets.getValue("zzz001"))
+        repo.operators.insertOperator(presets.getValue("zzz002"))
+        repo.operators.insertOperator(Operator(id = "custom-lookalike", name = target.name))
+        assertTrue(definitions.createVersion("zzz001", custom, nowMs = 1, activate = true)
+            is CharacterDefinitionRepository.CreateResult.Created)
+        assertTrue(definitions.createVersion("zzz002", custom, nowMs = 1)
+            is CharacterDefinitionRepository.CreateResult.Created)
+        val existing = definitions.listVersions("zzz001")
+        val inactive = definitions.listVersions("zzz002")
+
+        repo.operators.ensurePresetOperators(excludedIds = setOf("zzz003"))
+        assertNull(repo.operators.getOperator("zzz003"))
+        assertNull(definitions.getActiveRecord("zzz003"))
+        repeat(2) { repo.operators.ensurePresetOperators() }
+        for ((id, profile) in profiles) {
+            if (id == "zzz001" || id == "zzz002") continue
+            val record = requireNotNull(definitions.getActiveRecord(id))
+            assertEquals(CharacterDefinitionSource.BUILTIN, record.source)
+            assertTrue(record.profileJson == profile, "Incorrect profile assigned: $id")
+            assertEquals(1, definitions.listVersions(id).size, "Duplicate seed: $id")
+        }
+        assertEquals(existing, definitions.listVersions("zzz001"))
+        assertEquals(inactive, definitions.listVersions("zzz002"))
+        assertNull(definitions.getActiveRecord("zzz002"))
+        assertNull(definitions.getActiveRecord("custom-lookalike"))
+        assertEquals("原始私聊底稿", repo.operators.getOperator(target.id)?.privatePrompt)
+        assertEquals("原始群聊底稿", repo.operators.getOperator(target.id)?.groupPrompt)
+
+        val profile = requireNotNull(CharacterDefinitionCodec.parse(profiles.getValue(target.id)).profileOrNull)
+        val canon = profile.canonConstraints.sorted().first()
+        val session = requireNotNull(repo.getOrCreateSession(target.id, target.name, target.avatarUri))
+        val wiring = PrivatePromptWiring(repo, wrapper, settings)
+        suspend fun prompt() = wiring.debugBuildPrompt(session, "晚安。").joinToString("\n") { it.content }
+        settings.promptEngineV2Enabled = true
+        assertTrue(canon in prompt(), "Built-in persona canon missing from the V2 request")
+        settings.promptEngineV2Enabled = false
+        assertFalse(canon in prompt(), "The legacy engine rendered a V2 persona segment")
+        val snapshot = Json.decodeFromString<PersonaSheet>(editor.run(target.id, "load", "", 0, "", 5))
+        assertEquals("ok", editor.run(target.id, "activate", snapshot.revision, 0, "", 6))
+        repo.operators.ensurePresetOperators()
+        assertNull(definitions.getActiveRecord(target.id))
+        assertEquals(1, definitions.listVersions(target.id).size)
     }
 
     @Test
