@@ -13,7 +13,10 @@ import com.rhodes.privatechat.shared.domain.persona.context.PersonaTurnEvent
 import com.rhodes.privatechat.shared.domain.persona.context.SemanticSignalClient
 import com.rhodes.privatechat.shared.domain.persona.definition.CharacterDefinitionResolver
 import com.rhodes.privatechat.shared.domain.persona.definition.ResolvedPersonaSource
+import com.rhodes.privatechat.shared.knowledge.KnowledgeBaseRecallPolicy
 import com.rhodes.privatechat.shared.model.*
+import com.rhodes.privatechat.shared.vector.LocalVectorStoreGateway
+import com.rhodes.privatechat.shared.vector.MemoryVectorService
 import com.rhodes.privatechat.shared.network.ProviderConfigResolver
 import com.rhodes.privatechat.shared.network.RealProviderStreamingClient
 import com.rhodes.privatechat.shared.settings.SettingsRepository
@@ -27,6 +30,21 @@ import kotlin.coroutines.resume
 import kotlin.time.Clock
 
 internal object PersonaRecallDeviceFixture {
+    suspend fun auditKnowledgeIndexes(repo: ChatRepository, wrapper: DatabaseWrapper, settings: SettingsRepository): String {
+        val signature = MemoryVectorService(settings, LocalVectorStoreGateway(wrapper)).currentEmbeddingSignature()
+        val books = repo.knowledgeBases.getAll()
+        val ready = books.count {
+            KnowledgeBaseRecallPolicy.isUsableIndex(it.indexStatus, it.indexedEmbeddingSignature, signature)
+        }
+        val stale = books.count {
+            KnowledgeBaseRecallPolicy.hasUsableIndexStatus(it.indexStatus) && it.indexedEmbeddingSignature != signature
+        }
+        val chunks = books.sumOf { repo.knowledgeBases.getChunks(it.id).size }
+        val mode = if (settings.vectorProviderMode == "local") "local" else "remote"
+        return "KNOWLEDGE books=${books.size} chunks=$chunks ready=$ready stale=$stale " +
+            "pending=${books.size - ready - stale} mode=$mode"
+    }
+
     suspend fun auditImported(repo: ChatRepository, db: RhodesDatabase): String {
         val operators = repo.operators.getAllOperatorsSync().filter { it.id != "user" && !it.id.startsWith("group") }
         val persona = operators.map { CharacterDefinitionResolver(db).resolve(it.id) }
@@ -55,7 +73,7 @@ internal object PersonaRecallDeviceFixture {
         try {
             val db = RhodesDatabase(driver)
             val wrapper = DatabaseWrapper().also { it.injectForTest(db) }
-            val settings = SettingsRepository(NSUserDefaultsSettings(defaults))
+            val settings = SettingsRepository(NSUserDefaultsSettings(defaults)).apply { vectorProviderMode = "local" }
             val repo = ChatRepository(wrapper, settings)
             return coroutineScope {
                 val wiring = PrivatePromptWiring(repo, wrapper, settings)

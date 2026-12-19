@@ -14,6 +14,7 @@ import com.rhodes.privatechat.shared.iosbridge.IosFileSupport
 import com.rhodes.privatechat.shared.iosbridge.KnowledgeBaseBridge
 import com.rhodes.privatechat.shared.iosbridge.KnowledgeBaseStatusDto
 import com.rhodes.privatechat.shared.iosbridge.PrivatePromptWiring
+import com.rhodes.privatechat.shared.iosbridge.PersonaRecallDeviceFixture
 import com.rhodes.privatechat.shared.model.KnowledgeBase
 import com.rhodes.privatechat.shared.model.KnowledgeBaseChunk
 import com.rhodes.privatechat.shared.model.MemoryItem
@@ -118,11 +119,19 @@ class BackupColdRestoreIosTest {
                 ).joinToString("\n") { it.content }
             }
 
+            assertEquals(
+                "KNOWLEDGE books=1 chunks=1 ready=0 stale=1 pending=0 mode=local",
+                PersonaRecallDeviceFixture.auditKnowledgeIndexes(restored, restoredWrapper, settings),
+            )
             assertEquals("needs_reindex", status().indexStatus)
             assertEquals(0, status().indexedChunkCount)
             assertFalse("合成知识标记" in prompt(session.id))
             assertEquals(1, wiring.memoryV2.repairMemoryIndex().repaired)
             assertEquals(1, wiring.knowledgeBase.indexBook("restore-book").succeeded)
+            assertEquals(
+                "KNOWLEDGE books=1 chunks=1 ready=1 stale=0 pending=0 mode=local",
+                PersonaRecallDeviceFixture.auditKnowledgeIndexes(restored, restoredWrapper, settings),
+            )
             assertEquals("ready", status().indexStatus)
             assertEquals(1, status().indexedChunkCount)
 

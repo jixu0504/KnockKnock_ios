@@ -2,6 +2,24 @@ import XCTest
 import UIKit
 
 final class PersonaFlowTests: XCTestCase {
+    func testOfflineRestoreRecallAndKnowledgeStatus() {
+        let app = XCUIApplication(bundleIdentifier: "com.xsbcjx.knockknock.beta")
+        app.launchArguments = ["--persona-offline-restore-check"]
+        app.launch()
+        let result = app.staticTexts["persona-offline-restore-summary"]
+        XCTAssertTrue(result.waitForExistence(timeout: 20))
+        let finished = NSPredicate(format: "label != %@", "pending")
+        expectation(for: finished, evaluatedWith: result)
+        waitForExpectations(timeout: 60)
+        let summary = XCTAttachment(string: result.label)
+        summary.name = "persona-offline-restore-summary"
+        summary.lifetime = .keepAlways
+        add(summary)
+        XCTAssertTrue(result.label.hasPrefix("KNOWLEDGE "))
+        XCTAssertTrue(result.label.contains("PASS recall and scope"))
+        XCTAssertTrue(result.label.contains("UNCHANGED=true"))
+    }
+
     func testSyntheticToneAndModelMeasurement() {
         let app = XCUIApplication(bundleIdentifier: "com.xsbcjx.knockknock.beta")
         app.launchArguments = ["--persona-device-evaluation"]

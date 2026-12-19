@@ -1,6 +1,16 @@
 #if DEBUG
 import SwiftUI
 
+struct PersonaOfflineRestoreCheckView: View {
+    @State private var summary = "pending"
+
+    var body: some View {
+        Text(summary)
+            .accessibilityIdentifier("persona-offline-restore-summary")
+            .task { summary = await AppGraphClient.shared.runOfflineRecallDeviceCheck() }
+    }
+}
+
 struct PersonaDeviceEvaluationView: View {
     @State private var tone = "running"
     @State private var network = "pending"

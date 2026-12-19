@@ -34,7 +34,10 @@ struct KnockKnockApp: App {
     @ViewBuilder private var applicationRoot: some View {
 #if DEBUG
         if Bundle.main.bundleIdentifier == "com.xsbcjx.knockknock.beta",
-           ProcessInfo.processInfo.arguments.contains("--persona-device-evaluation") {
+           ProcessInfo.processInfo.arguments.contains("--persona-offline-restore-check") {
+            PersonaOfflineRestoreCheckView()
+        } else if Bundle.main.bundleIdentifier == "com.xsbcjx.knockknock.beta",
+                  ProcessInfo.processInfo.arguments.contains("--persona-device-evaluation") {
             PersonaDeviceEvaluationView()
         } else if Bundle.main.bundleIdentifier == "com.xsbcjx.knockknock.beta",
                   ProcessInfo.processInfo.arguments.contains("--persona-simulator-check") {

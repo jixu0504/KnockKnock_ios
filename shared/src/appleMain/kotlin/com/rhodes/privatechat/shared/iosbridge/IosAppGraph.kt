@@ -502,6 +502,16 @@ class IosAppGraph internal constructor() {
         return "$audit\n$metrics"
     }
 
+    suspend fun runOfflineRecallDeviceCheck(): String {
+        if (platform.Foundation.NSBundle.mainBundle.bundleIdentifier != "com.xsbcjx.knockknock.beta" ||
+            "--persona-offline-restore-check" !in NSProcessInfo.processInfo.arguments
+        ) return "QA_UNAVAILABLE"
+        val before = PersonaRecallDeviceFixture.auditKnowledgeIndexes(chatRepo, dbWrapper, settingsRepo)
+        val verification = PersonaRecallDeviceFixture.compare()
+        val after = PersonaRecallDeviceFixture.auditKnowledgeIndexes(chatRepo, dbWrapper, settingsRepo)
+        return "$before\n$verification\nUNCHANGED=${before == after}"
+    }
+
     fun promptRuntimeStatus(): PromptRuntimeStatusBridge = promptRuntimeStatusBridge
 
     /** 角色人设编辑（T49：新建/编辑/内置头像/相册头像/提示词槽位/删除）。 */

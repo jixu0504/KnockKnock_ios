@@ -188,6 +188,14 @@ final class AppGraphClient {
     }
 
 #if DEBUG
+    func runOfflineRecallDeviceCheck() async -> String {
+        do {
+            return try await graph.runOfflineRecallDeviceCheck()
+        } catch {
+            return "QA_EXECUTION_FAILED"
+        }
+    }
+
     func evaluateSyntheticPersona(network: Bool) async -> String {
         do {
             return try await graph.evaluateSyntheticPersona(network: network)
