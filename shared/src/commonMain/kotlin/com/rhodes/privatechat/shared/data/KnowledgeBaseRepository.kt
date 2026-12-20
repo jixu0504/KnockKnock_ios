@@ -14,6 +14,14 @@ import kotlin.random.Random
 class KnowledgeBaseRepository(private val wrapper: DatabaseWrapper) {
     private val db: RhodesDatabase get() = wrapper.database
 
+    internal data class IndexedText(val id: String, val book: String, val text: String)
+
+    internal suspend fun groupTerms(ids: Set<String>, signature: String, now: Long, cursor: String): List<IndexedText> =
+        DatabaseDispatcher.execute("group_terms") {
+            if (ids.isEmpty()) emptyList() else db.vectorMemoriesQueries
+                .groupTermPage(ids, signature, now, cursor, ::IndexedText).executeAsList()
+        }
+
     suspend fun getAll(): List<KnowledgeBase> = DatabaseDispatcher.execute("knowledge_base_list") {
         db.knowledgeBasesQueries.getAllKnowledgeBases(::mapKnowledgeBase).executeAsList()
     }

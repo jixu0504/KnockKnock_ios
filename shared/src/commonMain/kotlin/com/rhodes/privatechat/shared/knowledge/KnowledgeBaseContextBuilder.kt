@@ -87,6 +87,39 @@ class KnowledgeBaseContextBuilder(
         val candidates = mutableListOf<KnowledgeBaseRecallPolicy.Candidate>()
         var usableBooks = 0
         val deadline = Clock.System.now().toEpochMilliseconds() + workBudgetMs
+        // Local exact terms first. Keep only the best few rows per page and recheck
+        // grants after suspension. No provider call is needed on a name hit.
+        suspend fun grantsUnchanged(): Boolean = vectorService.currentEmbeddingSignature() == activeSignature &&
+            repository.getAssignments(operatorId).filter { it.enabled && (allowedBookIds == null || it.knowledgeBaseId in allowedBookIds) } == assignments
+        if (prioritizeGroupTerms && allowedBookIds != null && operatorId.startsWith("group-knowledge:")) {
+            val order = assignments.map { it.knowledgeBaseId }.withIndex().associate { it.value to it.index }
+            val ids = order.keys.filterTo(mutableSetOf()) { id ->
+                books[id]?.let { KnowledgeBaseRecallPolicy.isUsableIndex(it.indexStatus, it.indexedEmbeddingSignature, activeSignature) } == true
+            }
+            val exact = withTimeoutOrNull(minOf(workBudgetMs / 3, 750L)) {
+                var cursor = ""
+                var best = emptyList<KnowledgeBaseRecallPolicy.Candidate>()
+                do {
+                    val rows = repository.groupTerms(ids, activeSignature, Clock.System.now().toEpochMilliseconds(), cursor)
+                    val page = rows.mapNotNull { row ->
+                        val length = GroupKnowledgeQuery.matchLength(query, row.text)
+                        if (length == 0) return@mapNotNull null
+                        val text = row.text.substringAfter("正文：", row.text).trim().escapeReservedMarkers()
+                        if (text.isEmpty()) return@mapNotNull null
+                        KnowledgeBaseRecallPolicy.Candidate(books.getValue(row.book).name.escapeReservedMarkers(),
+                            text, 2.0 + length, order.getValue(row.book))
+                    }
+                    best = KnowledgeBaseRecallPolicy.selectTop((best + page).sortedByDescending { it.score }, maxEntries)
+                    cursor = rows.lastOrNull()?.id.orEmpty()
+                } while (rows.size == 128)
+                best
+            }.orEmpty()
+            if (exact.isNotEmpty()) {
+                if (!grantsUnchanged()) return Recall("无", reason = "no_assignment")
+                val rendered = renderCandidates(exact, maxChars)
+                return Recall(rendered, hits = exact.map { hitOf(it, rendered) }, assignedBooks = assignments.size)
+            }
+        }
         val queryEmbedding = withTimeoutOrNull(queryEmbeddingTimeoutMs) {
             try {
                 vectorService.embedForDiagnostics(query)
@@ -131,6 +164,7 @@ class KnowledgeBaseContextBuilder(
                 assignedBooks = assignments.size,
             )
         }
+        if (prioritizeGroupTerms && !grantsUnchanged()) return Recall("无", reason = "no_assignment")
         val exact = if (prioritizeGroupTerms) candidates.filter { it.score > 1.0 } else emptyList()
         val selected = KnowledgeBaseRecallPolicy.selectTop(exact.ifEmpty { candidates }, maxEntries)
         val rendered = renderCandidates(selected, maxChars)

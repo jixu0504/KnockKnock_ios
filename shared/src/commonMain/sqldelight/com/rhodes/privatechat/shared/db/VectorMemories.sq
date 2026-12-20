@@ -150,3 +150,9 @@ DELETE FROM vector_memories WHERE ownerType IN (?, ?, ?);
 getKnowledgeVectorPage:
 SELECT * FROM vector_memories WHERE ownerType = 'knowledge_base' AND ownerId = ?
 AND embeddingSignature = ? AND expiresAt > ? AND id > ? ORDER BY id ASC LIMIT ?;
+
+-- Read indexed text only. A name hit does not need embedding decoding.
+groupTermPage:
+SELECT id, ownerId, content FROM vector_memories
+WHERE ownerType = 'knowledge_base' AND ownerId IN ? AND embeddingSignature = ?
+AND expiresAt > ? AND id > ? ORDER BY id ASC LIMIT 128;
