@@ -1,5 +1,20 @@
 import SwiftUI
 
+enum KnowledgeSection: String, CaseIterable {
+    case index = "词条索引", recall = "召回测试", roles = "关联角色"
+}
+
+struct KnowledgeSectionPicker: View {
+    @Binding var selection: KnowledgeSection
+    var body: some View {
+        Picker("知识库详情", selection: $selection) {
+            ForEach(KnowledgeSection.allCases, id: \.self) { tab in Text(tab.rawValue).tag(tab) }
+        }
+        .pickerStyle(.segmented)
+        .knockListRow()
+    }
+}
+
 struct PartnerGlossaryView: View {
     @EnvironmentObject private var environment: AppEnvironment
     @Environment(\.dismiss) private var dismiss
@@ -10,9 +25,6 @@ struct PartnerGlossaryView: View {
     @State private var loaded = false
     @State private var filter = ""
 
-    private enum Tab: String, CaseIterable {
-        case index = "词条索引", recall = "召回测试", roles = "关联角色"
-    }
     private enum Category: String, CaseIterable {
         case all = "全部", kiss = "接吻方式", position = "体位与姿势", interaction = "角色互动", touch = "亲密接触"
         var prefix: String {
@@ -26,7 +38,7 @@ struct PartnerGlossaryView: View {
         }
     }
     @State private var terms: [PartnerTerm] = []
-    @State private var tab = Tab.index
+    @State private var tab = KnowledgeSection.index
     @State private var category = Category.all
     @State private var search = ""
     @State private var question = ""
@@ -170,11 +182,7 @@ struct PartnerGlossaryView: View {
                         }
                     } else {
                         overview.knockListRow()
-                        Picker("知识库详情", selection: $tab) {
-                            ForEach(Tab.allCases, id: \.self) { tab in Text(tab.rawValue).tag(tab) }
-                        }
-                        .pickerStyle(.segmented)
-                        .knockListRow()
+                        KnowledgeSectionPicker(selection: $tab)
                         switch tab {
                         case .index: indexRows
                         case .recall: recallRows

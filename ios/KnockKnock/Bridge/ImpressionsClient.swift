@@ -23,6 +23,12 @@ enum ImpressionCopy {
     static func render(_ content: String, raw: String, predicate: String) -> String {
         let line = content.trimmingCharacters(in: .whitespacesAndNewlines)
         let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if line == "汇总" || (line.hasSuffix("汇总") && ["你", "用户", "绳匠", "relationship"].contains { subject in
+            verbs.values.contains { line == subject + $0 + "汇总" }
+        })
+            || (line.hasPrefix("fact:") && line.hasSuffix("|汇总")) {
+            return "暂时没有足够的记录说明这条印象。"
+        }
         if line.hasPrefix("fact:") {
             let fields = line.split(separator: ":", maxSplits: 2)
             if fields.count == 3 {
@@ -68,6 +74,10 @@ enum ImpressionCopy {
     }
 
     private static func sentence(_ subject: String, _ verb: String, _ value: String) -> String {
+        if value == "汇总" { return "暂时没有足够的记录说明这条印象。" }
+        if subject.lowercased() == "relationship" {
+            return (verb == "promise" ? "关于你们的约定：" : "关于你们的相处：") + value
+        }
         let who = ["user","用户","绳匠"].contains(subject.lowercased()) ? "你" : subject
         if verb == "allergy" { return "\(who)对\(value)过敏" }
         if let word = verbs[verb.lowercased()] { return who + word + value }

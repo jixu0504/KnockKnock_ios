@@ -12,6 +12,18 @@ import kotlin.test.assertTrue
  * T81 印象构建规则：L2/L3 按事实键聚合、层级映射、置信度公式（含封顶）、空输入与兜底键。
  */
 class ImpressionBuilderTest {
+    @Test
+    fun aggregateShowsSpecificMemories() {
+        for ((key, text) in listOf("用户|prefer" to "你喜欢冰美式。", "relationship|promise" to "你们约好周末去看电影。")) {
+            val topic = "fact:positive:$key|汇总"
+            val draft = ImpressionBuilder.build(listOf(memory(MemoryLevel.L3, text, topic))).single()
+            assertEquals(topic, draft.factKey)
+            assertEquals(key.substringAfter('|'), draft.predicate)
+            assertEquals(text, draft.value)
+        }
+        assertEquals(ImpressionNarrative.unavailable, ImpressionNarrative.fromEvidence(listOf("你喜欢汇总", "relationship答应过汇总")))
+        assertEquals("你喜欢茶", ImpressionNarrative.fromEvidence(listOf("你喜欢茶", "你喜欢茶")))
+    }
 
     private val now = 1_800_000_000_000L
     private val factKey = "fact:positive:用户|prefer|川菜"

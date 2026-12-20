@@ -24,7 +24,9 @@ struct KnowledgeDetailView: View {
 
     @State private var book: KnowledgeBookItem?
     @State private var chunks: [KnowledgeChunkItem] = []
-    @State private var totalChunks = 0
+    @State private var tab = KnowledgeSection.index
+    @State private var search = ""
+    @State private var manage = false
     @State private var assignedOperatorIds: [String] = []
     @State private var operators: [KnowledgeOperatorItem] = []
     @State private var isLoading = false
@@ -59,29 +61,34 @@ struct KnowledgeDetailView: View {
                     knowledgeMenu
                 })
 
-                ScrollView {
-                    VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
-                        if let errorText, book == nil {
-                            KnockErrorPanel(title: "读取失败", message: errorText) {
-                                Task { await reloadAll() }
-                            }
-                        } else if book == nil {
-                            KnockLoadingPanel("读取知识库…")
-                        } else {
-                            headerPanel
-                            indexPanel
-                            recallPanel
-                            assignmentPanel
-                            chunksPanel
-                            dangerPanel
+                List {
+                    if let errorText, book == nil {
+                        KnockErrorPanel(title: "读取失败", message: errorText) {
+                            Task { await reloadAll() }
+                        }.knockListRow()
+                    } else if book == nil {
+                        KnockLoadingPanel("读取知识库…").knockListRow()
+                    } else {
+                        headerPanel.knockListRow()
+                        KnowledgeSectionPicker(selection: $tab)
+                        switch tab {
+                        case .index:
+                            DisclosureGroup(isExpanded: $manage) {
+                                indexPanel
+                                dangerPanel
+                            } label: {
+                                Label(isIndexing ? "正在建立索引…" : "索引与管理", systemImage: "slider.horizontal.3")
+                                    .frame(minHeight: 40)
+                            }.tint(KnockTokens.textPrimary).knockListRow()
+                            indexRows
+                        case .recall: recallPanel.knockListRow()
+                        case .roles: assignmentPanel.knockListRow()
                         }
                     }
-                    .padding(.horizontal, KnockTokens.screenPadding)
-                    .padding(.top, KnockTokens.spacingS)
-                    .padding(.bottom, KnockTokens.spacingXL)
                 }
-                .scrollIndicators(.hidden)
-                .knockScrollEdgeHidden()
+                .scrollDismissesKeyboard(.interactively)
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
             }
         }
         .knockHiddenNavigationBar()
@@ -89,6 +96,7 @@ struct KnowledgeDetailView: View {
             guard !loadedOnce else { return }
             loadedOnce = true
             await reloadAll()
+            if autoRunRecallQuery != nil { tab = .recall }
             await runAutoRecallIfNeeded()
         }
         .knockConfirmDialog(
@@ -163,47 +171,16 @@ struct KnowledgeDetailView: View {
     private var headerPanel: some View {
         KnockPanel {
             VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
-                HStack(spacing: KnockTokens.spacingS) {
-                    Image(systemName: "books.vertical.fill")
-                        .font(.system(size: 15, weight: .heavy))
-                        .foregroundStyle(KnockTokens.textPrimary)
-                        .accessibilityHidden(true)
-                    KnockText(book?.name ?? "", role: .rowTitle, lineLimit: 2)
-                    Spacer(minLength: KnockTokens.spacingXS)
+                HStack {
+                    KnockGroupTitle(title: book?.name ?? "", systemImage: "books.vertical.fill")
+                    Spacer()
                     statusBadge
                 }
-                HStack(spacing: KnockTokens.spacingM) {
-                    label("\(book?.chunkCount ?? 0) 块", systemImage: "square.stack.3d.up")
-                    label("\(book?.indexedChunkCount ?? 0) 已索引", systemImage: "checkmark.circle")
-                    label("\(book?.assignedOperatorCount ?? assignedOperatorIds.count) 位代理人", systemImage: "person.2")
-                }
-                if let preview = book?.rawContentPreview, !preview.isEmpty {
-                    KnockText(
-                        preview.replacingOccurrences(of: "\n", with: " "),
-                        role: .caption,
-                        color: KnockTokens.textSecondary,
-                        lineSpacing: 3,
-                        lineLimit: 3
-                    )
-                }
-                KnockText(
-                    "格式：\(formatText) · 正文 \(book?.rawContentLength ?? 0) 字" +
-                    ((book?.updatedAtText.isEmpty == false) ? " · 更新 \(book?.updatedAtText ?? "")" : ""),
-                    role: .caption,
-                    color: KnockTokens.textTertiary,
-                    lineSpacing: 2
-                )
+                KnockText("\(book?.indexedChunkCount ?? 0) / \(chunks.count) 段已索引 · 已关联 \(assignedOperatorIds.count) 位",
+                          role: .caption, color: KnockTokens.textSecondary)
+                KnockText("\(formatText) · 正文 \(book?.rawContentLength ?? 0) 字",
+                          role: .caption, color: KnockTokens.textSecondary)
             }
-        }
-    }
-
-    private func label(_ text: String, systemImage: String) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: systemImage)
-                .font(.system(size: 10, weight: .heavy))
-                .foregroundStyle(KnockTokens.textSecondary)
-                .accessibilityHidden(true)
-            KnockText(text, role: .caption, color: KnockTokens.textSecondary, lineLimit: 1)
         }
     }
 
@@ -386,13 +363,13 @@ struct KnowledgeDetailView: View {
             VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
                 KnockGroupTitle(title: "关联代理人（召回范围）", systemImage: "person.2.badge.gearshape")
                 KnockText(
-                    "只有勾选的代理人在私聊/群聊时会召回这本知识库；关联语义与 Android 角色知识库绑定一致。",
+                    "选择可在私聊中使用这本知识库的角色。群聊需单独授权。",
                     role: .caption,
                     color: KnockTokens.textTertiary,
                     lineSpacing: 3
                 )
                 if operators.isEmpty {
-                    KnockText("代理人列表为空（operators 表无数据）", role: .caption, color: KnockTokens.textSecondary)
+                    KnockText("暂无可关联的角色", role: .caption, color: KnockTokens.textSecondary)
                 } else {
                     VStack(spacing: 0) {
                         ForEach(Array(operators.enumerated()), id: \.element.id) { index, item in
@@ -433,36 +410,43 @@ struct KnowledgeDetailView: View {
 
     // MARK: - 切块预览
 
-    private var chunksPanel: some View {
-        KnockPanel {
-            VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
-                KnockGroupTitle(title: "切块预览（前 \(chunks.count)/\(totalChunks) 块）", systemImage: "square.stack.3d.up")
-                if chunks.isEmpty {
-                    KnockText("暂无切块", role: .caption, color: KnockTokens.textSecondary)
-                } else {
-                    ForEach(chunks) { chunk in
-                        KnockCapsuleCard(padding: KnockTokens.spacingS) {
-                            VStack(alignment: .leading, spacing: KnockTokens.spacingXS) {
-                                HStack(spacing: KnockTokens.spacingXS) {
-                                    Text("#\(chunk.ordinal)")
-                                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                                        .foregroundStyle(KnockTokens.textSecondary)
-                                    KnockText(chunk.titleText, role: .captionStrong, lineLimit: 1)
-                                    Spacer(minLength: 0)
-                                    Image(systemName: chunk.isIndexed ? "checkmark.seal.fill" : "circle.dashed")
-                                        .font(.system(size: 11, weight: .heavy))
-                                        .foregroundStyle(KnockTokens.textSecondary)
-                                        .accessibilityLabel(chunk.isIndexed ? "已索引" : "未索引")
-                                }
-                                KnockText(chunk.content, role: .caption, color: KnockTokens.textSecondary, lineSpacing: 2, lineLimit: 5)
-                                if !chunk.indexError.isEmpty {
-                                    KnockText("索引错误：\(chunk.indexError)", role: .caption, color: KnockTokens.dangerBright, lineSpacing: 2, lineLimit: 2)
-                                }
-                            }
-                        }
-                    }
-                }
+    @ViewBuilder private var indexRows: some View {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rows = query.isEmpty ? chunks : chunks.filter {
+            $0.titleText.localizedStandardContains(query) || $0.content.localizedStandardContains(query)
+        }
+        HStack {
+            TextField("搜索标题或正文", text: $search)
+                .textFieldStyle(.plain).autocorrectionDisabled()
+            if !search.isEmpty {
+                Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    .accessibilityLabel("清空搜索").buttonStyle(.plain)
             }
+        }.foregroundStyle(KnockTokens.textPrimary).frame(minHeight: 44).knockListRow()
+        KnockGroupTitle(title: "\(query.isEmpty ? "全部" : "搜索结果") · \(rows.count) 段").knockListRow()
+        if rows.isEmpty {
+            KnockText(chunks.isEmpty ? "这本知识库暂无分段。" : "没有匹配的内容，试试其他关键词。",
+                      role: .caption, color: KnockTokens.textSecondary).knockListRow()
+        }
+        ForEach(rows) { chunk in
+            KnockCapsuleCard(padding: KnockTokens.spacingS) {
+                DisclosureGroup {
+                    VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
+                        KnockText(chunk.content, role: .body, lineSpacing: 3)
+                        if !chunk.indexError.isEmpty {
+                            KnockText(chunk.indexError, role: .caption, color: KnockTokens.dangerBright)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                } label: {
+                    HStack {
+                        Text("#\(chunk.ordinal)").font(.caption.monospacedDigit()).foregroundStyle(KnockTokens.textSecondary)
+                        KnockText(chunk.titleText, role: .captionStrong, lineLimit: 2)
+                        Spacer(minLength: 0)
+                        Image(systemName: chunk.isIndexed ? "checkmark.seal.fill" : "circle.dashed")
+                            .accessibilityLabel(chunk.isIndexed ? "已索引" : "未索引")
+                    }.frame(minHeight: 36)
+                }.tint(KnockTokens.textPrimary)
+            }.knockListRow()
         }
     }
 
@@ -493,11 +477,10 @@ struct KnowledgeDetailView: View {
     private func reloadAll() async {
         isLoading = true
         defer { isLoading = false }
-        switch await environment.bridge.loadKnowledgeDetail(id: bookId, chunkLimit: 50) {
+        switch await environment.bridge.loadKnowledgeDetail(id: bookId, chunkLimit: 0) {
         case .success(let detail):
             book = detail.book
             chunks = detail.chunks
-            totalChunks = detail.totalChunks
             assignedOperatorIds = detail.assignedOperatorIds
             errorText = nil
         case .failure(let error):

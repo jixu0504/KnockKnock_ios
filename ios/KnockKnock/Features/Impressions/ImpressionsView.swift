@@ -784,7 +784,7 @@ private struct ImpressionEditSheet: View {
     init(entry: ImpressionEntryItem, onSaved: @escaping () -> Void) {
         self.entry = entry
         self.onSaved = onSaved
-        _text = State(initialValue: entry.rawValue.isEmpty ? entry.content : entry.rawValue)
+        _text = State(initialValue: entry.hasImpressionRow ? entry.rawValue : entry.content)
     }
 
     private var trimmed: String {

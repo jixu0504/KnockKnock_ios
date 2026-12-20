@@ -8,6 +8,8 @@ import com.rhodes.privatechat.shared.files.FileIo
 import com.rhodes.privatechat.shared.files.MediaDirectory
 import com.rhodes.privatechat.shared.model.Memory
 import com.rhodes.privatechat.shared.domain.memory.ImpressionFilter
+import com.rhodes.privatechat.shared.domain.memory.ImpressionNarrative
+import com.rhodes.privatechat.shared.domain.memory.MemoryParseRules
 import com.rhodes.privatechat.shared.model.MemoryItem
 import com.rhodes.privatechat.shared.model.MemoryLevel
 import com.rhodes.privatechat.shared.model.MemorySourceKind
@@ -182,8 +184,10 @@ class ImpressionsBridge internal constructor(
         val allRows = impressionRepo.countAll(OWNER_TYPE_OPERATOR)
         if (pageData.total <= 0L && allRows <= 0L) return null
 
+        val ids = pageData.items.filter { it.value.trim() == MemoryParseRules.CONSOLIDATION_OBJECT }.map { it.id }
+        val texts = impressionRepo.visibleTexts(ids, now)
         val entries = pageData.items
-            .map { row -> toEntry(row, byId[row.ownerId]) }
+            .map { row -> toEntry(row, byId[row.ownerId], texts[row.id].orEmpty()) }
             .sortedWith(impressionComparator())
         val layerCounts = impressionRepo.countVisibleByLayer(OWNER_TYPE_OPERATOR)
         return ImpressionsSnapshotDto(
@@ -211,8 +215,10 @@ class ImpressionsBridge internal constructor(
             .sortedWith(impressionComparator())
     }
 
-    private fun toEntry(row: Impression, operator: Operator?): ImpressionEntryDto {
+    private fun toEntry(row: Impression, operator: Operator?, texts: List<String> = emptyList()): ImpressionEntryDto {
         val level = levelOfLayer(row.layer)
+        val aggregate = row.value.trim() == MemoryParseRules.CONSOLIDATION_OBJECT
+        val content = if (aggregate) ImpressionNarrative.fromEvidence(texts) else impressionContent(row)
         return ImpressionEntryDto(
             id = row.id,
             impressionId = row.id,
@@ -223,8 +229,8 @@ class ImpressionsBridge internal constructor(
             levelLabel = labelOfLevel(level),
             memoryType = row.predicate.ifBlank { row.layer },
             memoryTypeLabel = predicateLabel(row.predicate),
-            content = impressionContent(row),
-            rawValue = row.value,
+            content = content,
+            rawValue = if (aggregate) content.takeUnless { it == ImpressionNarrative.unavailable }.orEmpty() else row.value,
             eventTime = "",
             createdAt = row.firstSeenAt,
             updatedAt = if (row.lastConfirmedAt > 0) row.lastConfirmedAt else row.updatedAt,
@@ -572,6 +578,13 @@ class ImpressionsBridge internal constructor(
         val value = row.value.trim()
         val subject = row.subject.trim()
         val predicate = row.predicate.trim()
+        if (subject.equals("relationship", ignoreCase = true)) {
+            return when (predicate) {
+                "promise" -> "关于你们的约定：$value"
+                "plan" -> "你们提过的计划：$value"
+                else -> "关于你们的相处：$value"
+            }
+        }
         if (value.isEmpty()) return subject.ifEmpty { row.factKey }
         if (subject.isEmpty() || predicate.isEmpty()) return value
         return when (predicate) {

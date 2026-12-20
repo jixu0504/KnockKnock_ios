@@ -257,6 +257,12 @@ class ImpressionRepository(private val db: RhodesDatabase) {
     }
 
     /** 证据 → 记忆正文摘要与会话 id（证据展示用；记忆已删除的 id 不返回）。 */
+    internal suspend fun visibleTexts(ids: List<Long>, now: Long): Map<Long, List<String>> =
+        withContext(Dispatchers.Default) {
+            if (ids.isEmpty()) emptyMap() else queries.visibleImpressionTexts(ids, now)
+                .executeAsList().groupBy({ it.impressionId }, { it.body })
+        }
+
     suspend fun memoryRefs(memoryIds: Collection<Long>): Map<Long, ImpressionMemoryRef> =
         withContext(Dispatchers.Default) {
             val ids = memoryIds.filter { it > 0 }.distinct()

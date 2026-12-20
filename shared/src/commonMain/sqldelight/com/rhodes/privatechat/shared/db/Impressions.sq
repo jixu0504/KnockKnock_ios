@@ -137,6 +137,16 @@ UPDATE impressions SET status = ?, updatedAt = ? WHERE id = ?;
 selectMemoryRefs:
 SELECT id, content, sessionId FROM memory_items WHERE id IN ?;
 
+visibleImpressionTexts:
+SELECT i.id AS impressionId, m.content AS body
+FROM impressions i
+JOIN memory_impression_evidence e ON e.impressionId = i.id
+JOIN memory_items m ON m.id = e.memoryId
+WHERE i.id IN ? AND i.status IN ('active', 'frozen')
+  AND m.ownerType = i.ownerType AND m.ownerId = i.ownerId
+  AND m.status = 'active' AND m.expiresAt > ?
+ORDER BY m.updatedAt DESC, m.createdAt DESC, m.id DESC;
+
 insertHistory:
 INSERT INTO impression_history(impressionId, action, beforeValue, afterValue, beforeStatus, afterStatus, createdAt)
 VALUES (?, ?, ?, ?, ?, ?, ?);

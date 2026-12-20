@@ -80,13 +80,16 @@ object ImpressionBuilder {
         val factKey = factKeyOf(representative)
         val legacy = !factKey.startsWith(FACT_PREFIX)
         val fact = if (legacy) null else parseFactKey(factKey)
+        // 聚合键只用于去重。保留记忆完整语义，避免再次拼接主谓。
+        val aggregate = fact?.objectValue == MemoryParseRules.CONSOLIDATION_OBJECT
         return ImpressionDraft(
             ownerType = representative.ownerType,
             ownerId = representative.ownerId,
             layer = if (hasLongTerm) LAYER_LONG_TERM else LAYER_ONGOING,
-            subject = fact?.subject.orEmpty(),
+            subject = if (aggregate) "" else fact?.subject.orEmpty(),
             predicate = fact?.predicate.orEmpty(),
-            value = fact?.objectValue ?: representative.content.trim().take(VALUE_CHARS),
+            value = if (aggregate) ImpressionNarrative.fromEvidence(group.sortedByDescending { it.updatedAt }.map { it.content })
+                else fact?.objectValue ?: representative.content.trim().take(VALUE_CHARS),
             polarity = fact?.polarity ?: "unknown",
             factKey = factKey,
             confidence = confidenceOf(group.size, hasLongTerm),
