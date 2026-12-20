@@ -53,20 +53,6 @@ struct KnowledgeListView: View {
                 })
 
                 List {
-                    Button { showGlossary = true } label: {
-                        HStack(spacing: KnockTokens.spacingS) {
-                            Image(systemName: "book.closed.fill").foregroundStyle(KnockTokens.electric)
-                            KnockText("成年伴侣亲密活动", role: .body)
-                            Spacer()
-                            KnockBadge(text: "内置 · 仅私聊", variant: .neutral)
-                            Image(systemName: "chevron.right").foregroundStyle(KnockTokens.textSecondary)
-                        }
-                        .frame(minHeight: 48)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .knockListRow()
-
                     if selftestEnabled {
                         selftestPanel
                             .knockListRow()
@@ -80,16 +66,8 @@ struct KnowledgeListView: View {
                     if isLoading && books.isEmpty {
                         KnockLoadingPanel("读取知识库…")
                             .knockListRow()
-                    } else if books.isEmpty {
-                        KnockEmptyState(
-                            title: "还没有自建知识库",
-                            message: "把设定集、世界观文档或资料粘贴/导入为知识库，索引后聊天（私聊/群聊）会按相关度自动召回引用。",
-                            actionTitle: "新建知识库",
-                            action: { showCreate = true }
-                        )
-                        .knockListRow()
                     } else {
-                        KnockGroupTitle(title: "自建 \(books.count) 本 · 索引后聊天自动召回")
+                        KnockGroupTitle(title: "共 \(books.count + 1) 本 · 按相关度自动召回")
                             .knockListRow(top: 8, bottom: 2)
 
                         ForEach(books) { book in
@@ -108,6 +86,22 @@ struct KnowledgeListView: View {
                             }
                             .knockListRow()
                         }
+                        Button { showGlossary = true } label: {
+                            KnockListRow(
+                                title: "成年伴侣亲密活动",
+                                subtitle: "\(environment.bridge.partnerTermCount) 个词条",
+                                height: KnockTokens.rowHeight
+                            ) {
+                                KnockRowGlyph(systemImage: "books.vertical.fill")
+                            } trailing: {
+                                HStack(spacing: KnockTokens.spacingS) {
+                                    KnockBadge(text: "内置", variant: .neutral)
+                                    KnockChevron()
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .knockListRow()
                     }
                 }
                 .listStyle(.plain)

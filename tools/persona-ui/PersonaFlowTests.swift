@@ -158,7 +158,7 @@ final class PersonaFlowTests: XCTestCase {
         let app = XCUIApplication(bundleIdentifier: "com.xsbcjx.knockknock.beta")
         app.launchArguments = ["--persona-simulator-check"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["当前使用版本 1"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["自定义档案 · 当前版本 1"].waitForExistence(timeout: 20))
         let note = app.textFields["例如，意见不同时会怎么做？"]
         XCTAssertTrue(note.waitForExistence(timeout: 5))
         note.tap()
@@ -170,7 +170,7 @@ final class PersonaFlowTests: XCTestCase {
         let save = "保存为新版本并启用"
         app.buttons[save].tap()
         app.buttons.matching(identifier: save).allElementsBoundByIndex.last?.tap()
-        XCTAssertTrue(app.staticTexts["当前使用版本 3"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["自定义档案 · 当前版本 3"].waitForExistence(timeout: 5))
         app.swipeUp()
         app.swipeUp()
         let history = app.buttons["历史版本"]
@@ -183,6 +183,74 @@ final class PersonaFlowTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["确认变更"].waitForExistence(timeout: 5))
         app.buttons["启用版本 1"].tap()
         app.buttons.matching(identifier: "启用版本 1").allElementsBoundByIndex.last?.tap()
-        XCTAssertTrue(app.staticTexts["当前使用版本 1"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["自定义档案 · 当前版本 1"].waitForExistence(timeout: 5))
     }
+
+#if targetEnvironment(simulator)
+    // These checks create local sample data and require the default, unedited Belle profile.
+    private func requireGlossarySimulator() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["SIMULATOR_DEVICE_NAME"] == "Knock Beta Glossary QA",
+                          "Run only in the dedicated Knock Beta Glossary QA simulator.")
+    }
+
+    @MainActor private func launch(_ url: String) -> XCUIApplication {
+        let app = XCUIApplication(bundleIdentifier: "com.xsbcjx.knockknock.beta")
+        app.launchArguments = ["--open-url", "knockbeta://" + url]
+        app.launch()
+        return app
+    }
+    @MainActor func testBelleBuiltinPreview() throws {
+        try requireGlossarySimulator()
+        continueAfterFailure = false
+        let app = launch("role/zzz063")
+        let open = app.buttons["人格档案"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 22))
+        open.tap()
+        XCTAssertTrue(app.staticTexts["内置档案 · 当前版本 1"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["5 项性格 · 3 项原则 · 3 项设定"].firstMatch.exists)
+        app.buttons["预览变更"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["确认变更"].firstMatch.waitForExistence(timeout: 6))
+    }
+    @MainActor func testBundledGlossaryIndexAndRecall() throws {
+        try requireGlossarySimulator()
+        continueAfterFailure = false
+        let app = launch("features/knowledge")
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "成年伴侣亲密活动")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        let custom = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Workshop")).firstMatch
+        if !custom.exists {
+            app.buttons["新建知识库"].firstMatch.tap()
+            let name = app.textFields["知识库名称"].firstMatch
+            XCTAssertTrue(name.waitForExistence(timeout: 8))
+            name.tap()
+            name.typeText("Workshop")
+            let content = app.textViews["知识库正文"].firstMatch
+            content.tap()
+            content.typeText("Synthetic workshop. The electric bicycle is orange.")
+            let create = app.buttons["创建知识库"].firstMatch
+            if !create.isHittable { app.swipeUp() }
+            create.tap()
+            XCTAssertTrue(custom.waitForExistence(timeout: 15))
+        }
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertLessThan(custom.frame.maxY, row.frame.minY + 1)
+        row.tap()
+        let search = app.textFields["搜索名称、别名或正文"].firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 10))
+        search.tap()
+        search.typeText("butterfly kiss")
+        let entry = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "蝴蝶吻")).firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 6))
+        entry.tap()
+        app.buttons["召回测试"].firstMatch.tap()
+        let typed = app.textFields["输入一句话或一个别名"].firstMatch
+        XCTAssertTrue(typed.waitForExistence(timeout: 5))
+        typed.tap()
+        typed.typeText("French kiss")
+        app.buttons["测试召回"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "法式接吻")).firstMatch.waitForExistence(timeout: 6))
+        app.buttons["关联角色"].firstMatch.tap()
+        XCTAssertTrue(app.textFields["查找角色"].firstMatch.waitForExistence(timeout: 6))
+    }
+#endif
 }

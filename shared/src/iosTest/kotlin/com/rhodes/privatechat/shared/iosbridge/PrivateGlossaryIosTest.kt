@@ -45,6 +45,12 @@ class PrivateGlossaryIosTest {
                 return messages.sumOf { it.content.split(marker).size - 1 }
             }
             assertEquals(95, bridge.partnerTermCount())
+            val rows = bridge.partnerTerms()
+            assertEquals(index.entries.map { it.id }, rows.map { it.id })
+            assertEquals(317, rows.sumOf { it.aliases.size })
+            assertTrue(rows.all { it.name.isNotBlank() && it.explanation.isNotBlank() })
+            assertEquals(listOf("K12"), bridge.previewPartnerRecall("睫毛吻是什么意思？"))
+            assertTrue(bridge.previewPartnerRecall("今天去看蝴蝶").isEmpty())
             assertEquals(0, copies("testA"))
             bridge.setPartnerEnabled("testA", true)
             for (v2 in listOf(true, false)) {

@@ -194,6 +194,72 @@ class T45PromptWiringIosTest {
     }
 
     @Test
+    fun belleUpgradeEditsRollbackAndDisabledDraft() = runBlocking {
+        val (repo, wrapper, settings) = newEnvironment()
+        val id = "zzz063"
+        val original = ZzzPresets.operators.single { it.id == id }.copy(privatePrompt = "测试原稿")
+        repo.operators.insertOperator(original)
+        val editor = PersonaEditor(wrapper.database)
+        val definitions = CharacterDefinitionRepository(wrapper.database)
+        fun load() = Json.decodeFromString<PersonaSheet>(editor.run(id, "load", "", 0, "", 111))
+        // Opening the editor before seeding must never write or activate a draft.
+        val draft = load()
+        assertEquals(0L, draft.active)
+        assertEquals(5, draft.fields.traits.size)
+        assertTrue(definitions.listVersions(id).isEmpty())
+        repeat(2) { repo.operators.ensurePresetOperators() }
+        val first = load()
+        assertEquals(1L, first.active)
+        assertTrue(first.activeBuiltin)
+        assertEquals(first.fields, first.builtin)
+        assertEquals(3, first.fields.principles.size)
+        assertEquals(3, first.fields.canon.size)
+        assertEquals(1, first.versions.size)
+        val session = repo.getOrCreateSession(id, original.name)
+        settings.promptEngineV2Enabled = true
+        val wiring = PrivatePromptWiring(repo, wrapper, settings)
+        suspend fun prompt() = wiring.debugBuildPrompt(session, "测试问候").joinToString { it.content }
+        val before = prompt()
+        assertTrue(first.fields.traits.all { it.note in before })
+        assertTrue(first.fields.principles.all { it.value in before })
+        assertTrue(first.fields.canon.all { it in before })
+        val edited = first.fields.copy(canon = listOf("仅测试的编辑标记"))
+        val json = Json.encodeToString(com.rhodes.privatechat.shared.domain.persona.definition.PersonaFields.serializer(), edited)
+        assertEquals("stale", editor.run(id, "save", draft.revision, 0, json, 115))
+        assertEquals("ok", editor.run(id, "save", first.revision, 0, json, 116))
+        repo.operators.ensurePresetOperators()
+        val custom = load()
+        assertFalse(custom.activeBuiltin)
+        assertEquals(edited, custom.fields)
+        assertEquals(first.fields, custom.builtin)
+        assertTrue("仅测试的编辑标记" in prompt())
+        assertEquals("ok", editor.run(id, "activate", custom.revision, 1, "", 119))
+        assertEquals(first.fields, load().fields)
+        assertEquals("ok", editor.run(id, "activate", load().revision, 0, "", 120))
+        repo.operators.ensurePresetOperators()
+        val disabled = load()
+        assertEquals(0L, disabled.active)
+        assertEquals(first.fields, disabled.fields)
+        assertEquals(2, disabled.versions.size)
+        assertNull(definitions.getActiveRecord(id))
+        assertFalse(first.fields.canon.first() in prompt())
+        assertEquals("测试原稿", repo.operators.getOperator(id)?.privatePrompt)
+    }
+
+    @Test
+    fun belleDoesNotMatchLookalikesOrOldIdCollisions() = runBlocking {
+        val (repo, wrapper, _) = newEnvironment()
+        repo.operators.insertOperator(Operator("zzz063", "18号邦布"))
+        repo.operators.insertOperator(Operator("other", "铃"))
+        repo.operators.ensurePresetOperators()
+        for (id in listOf("zzz063", "other")) {
+            val sheet = Json.decodeFromString<PersonaSheet>(PersonaEditor(wrapper.database).run(id, "load", "", 0, "", 1))
+            assertNull(sheet.builtin)
+            assertEquals(0L, sheet.active)
+        }
+    }
+
+    @Test
     fun promptContainsSeededL3MemoryAndProfile() = runBlocking {
         val (repo, wrapper, settings) = newEnvironment()
         repo.operators.ensurePresetOperators()

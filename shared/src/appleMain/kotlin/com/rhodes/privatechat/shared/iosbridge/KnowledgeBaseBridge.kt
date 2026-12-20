@@ -46,6 +46,14 @@ class KnowledgeBaseBridge internal constructor(
 ) {
     fun partnerTermCount(): Int = partnerGlossary?.entries?.size ?: 0
 
+    /** Read-only view over the same index used during private chat, never an uploaded book. */
+    fun partnerTerms(): List<PartnerTermDto> = partnerGlossary?.entries.orEmpty().map {
+        PartnerTermDto(it.id, it.name, it.aliases, it.description)
+    }
+
+    fun previewPartnerRecall(query: String): List<String> =
+        partnerGlossary?.recall(query).orEmpty().map { it.id }
+
     fun partnerEnabled(operatorId: String): Boolean = settingsRepo.partnerGlossaryEnabled(operatorId)
 
     fun setPartnerEnabled(operatorId: String, enabled: Boolean) {
@@ -472,6 +480,13 @@ class KnowledgeBaseDto(
 )
 
 /** 切块预览（前 N 块；正文由 UI 截断展示）。 */
+class PartnerTermDto(
+    val id: String,
+    val name: String,
+    val aliases: List<String>,
+    val explanation: String,
+)
+
 class KnowledgeChunkDto(
     val id: String,
     val ordinal: Int,

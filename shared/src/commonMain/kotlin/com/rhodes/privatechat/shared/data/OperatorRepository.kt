@@ -79,7 +79,7 @@ class OperatorRepository(private val wrapper: DatabaseWrapper) {
         }
         val nowMs = Clock.System.now().toEpochMilliseconds()
         val definitions = CharacterDefinitionRepository(db)
-        ZzzPersonaProfiles.byOperatorId.forEach { (id, profile) ->
+        BuiltinPersona.profiles(db).forEach { (id, profile) ->
             if (id !in excludedIds) {
                 definitions.createVersion(id, profile, source = CharacterDefinitionSource.BUILTIN, nowMs = nowMs, activate = true)
             }

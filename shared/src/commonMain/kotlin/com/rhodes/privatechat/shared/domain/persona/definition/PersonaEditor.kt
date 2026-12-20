@@ -1,5 +1,6 @@
 package com.rhodes.privatechat.shared.domain.persona.definition
 
+import com.rhodes.privatechat.shared.data.BuiltinPersona
 import com.rhodes.privatechat.shared.db.RhodesDatabase
 import com.rhodes.privatechat.shared.domain.persona.context.*
 import kotlinx.serialization.Serializable
@@ -24,6 +25,8 @@ internal data class PersonaSheet(
     val fields: PersonaFields,
     val preview: String,
     val clipped: Boolean,
+    val builtin: PersonaFields? = null,
+    val activeBuiltin: Boolean = false,
 )
 
 internal class PersonaEditor(private val db: RhodesDatabase) {
@@ -55,7 +58,9 @@ internal class PersonaEditor(private val db: RhodesDatabase) {
                 "load", "save", "preview", "previewImport", "saveImport" -> active
                 else -> reject("invalid")
             }
-            val base = if (row == null) CharacterDefinitionDraftExtractor.extractDraft(original).profile else {
+            // A disabled profile stays disabled. A read-only draft can still show the bundled defaults.
+            val builtin = if (action == "load" || row == null) BuiltinPersona.profile(db, id) else null
+            val base = if (row == null) builtin ?: CharacterDefinitionDraftExtractor.extractDraft(original).profile else {
                 val profile = CharacterDefinitionCodec.parse(row.profileJson).profileOrNull ?: reject("invalid")
                 if (profile.schemaVersion.toLong() != row.schemaVersion) reject("invalid")
                 profile
@@ -103,7 +108,12 @@ internal class PersonaEditor(private val db: RhodesDatabase) {
             }
             val versions = if (action == "load") repo.listVersions(id).map { PersonaEdition(it.version, it.createdAt) }
                 else emptyList()
-            json.encodeToString(PersonaSheet(token, number, versions, PersonaFields(profile.coreTraits, profile.values, profile.canonConstraints), preview, raw != visible))
+            json.encodeToString(PersonaSheet(
+                token, number, versions, PersonaFields(profile.coreTraits, profile.values, profile.canonConstraints),
+                preview, raw != visible,
+                builtin = builtin?.let { PersonaFields(it.coreTraits, it.values, it.canonConstraints) },
+                activeBuiltin = active?.source == CharacterDefinitionSource.BUILTIN
+            ))
         }
     } catch (e: Rejected) {
         e.code

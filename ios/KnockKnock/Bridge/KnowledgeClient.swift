@@ -210,10 +210,32 @@ struct KnowledgeRecallItem {
     var isHit: Bool { !hits.isEmpty }
 }
 
+struct PartnerTerm: Identifiable {
+    let id: String
+    let name: String
+    let aliases: [String]
+    let explanation: String
+
+    func matches(_ term: String) -> Bool {
+        term.isEmpty || [id, name, explanation].contains { $0.localizedCaseInsensitiveContains(term) }
+            || aliases.contains { $0.localizedCaseInsensitiveContains(term) }
+    }
+}
+
 // MARK: - AppGraphClient 包装
 
 extension AppGraphClient {
     var partnerTermCount: Int { Int(knowledgeBridge.partnerTermCount()) }
+
+    func partnerTerms() -> [PartnerTerm] {
+        knowledgeBridge.partnerTerms().map {
+            PartnerTerm(id: $0.id, name: $0.name, aliases: $0.aliases, explanation: $0.explanation)
+        }
+    }
+
+    func previewPartnerRecall(_ query: String) -> [String] {
+        knowledgeBridge.previewPartnerRecall(query: query)
+    }
 
     func partnerEnabled(_ id: String) -> Bool {
         knowledgeBridge.partnerEnabled(operatorId: id)

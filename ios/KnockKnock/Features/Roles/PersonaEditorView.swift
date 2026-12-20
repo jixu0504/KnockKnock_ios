@@ -28,6 +28,8 @@ private struct PersonaSheet: Decodable {
     let fields: PersonaFields
     let preview: String
     let clipped: Bool
+    let builtin: PersonaFields?
+    let activeBuiltin: Bool
 }
 
 struct PersonaEditorView: View {
@@ -48,7 +50,7 @@ struct PersonaEditorView: View {
     private let strengths = ["很少表现", "偶尔表现", "视情况而定", "经常表现", "非常明显"]
 
     private let labels = [
-        "warmth": "温柔", "reserve": "戒备", "initiative": "主动性",
+        "perceptiveness": "敏锐", "warmth": "温柔", "reserve": "戒备", "initiative": "主动性",
         "assertiveness": "坚持立场", "sociability": "社交意愿", "expressiveness": "情绪外露",
         "independence": "独立", "coldness": "冷淡", "tsundere": "傲娇", "liveliness": "活泼",
         "reticence": "寡言", "rationality": "理性", "impulsiveness": "冲动", "clinginess": "黏人",
@@ -61,6 +63,14 @@ struct PersonaEditorView: View {
         case 2: "重要"
         default: "一般"
         }
+    }
+
+    private func status(_ sheet: PersonaSheet) -> String {
+        if sheet.active == 0 {
+            return sheet.builtin == nil ? "使用原人设 · 以下为待确认草稿" : "使用原人设 · 下方内置档案尚未启用"
+        }
+        let source = sheet.activeBuiltin ? "内置档案" : "自定义档案"
+        return "\(source) · 当前版本 \(sheet.active)"
     }
 
     private var dirty: Bool { original.map { $0.fields != fields } ?? false }
@@ -76,9 +86,18 @@ struct PersonaEditorView: View {
                 if let original {
                     Section {
                         KnockGroupTitle(title: name, systemImage: "person.text.rectangle")
-                        Text(original.active == 0 ? "使用原人设 · 以下为待确认草稿" : "当前使用版本 \(original.active)")
+                        Text(status(original))
                             .font(.subheadline).foregroundStyle(.secondary)
                         if review == nil {
+                            Text("\(fields.traits.count) 项性格 · \(fields.principles.count) 项原则 · \(fields.canon.count) 项设定")
+                                .font(.caption).foregroundStyle(.secondary)
+                            if let builtin = original.builtin, builtin != original.fields {
+                                if dirty {
+                                    Button("撤销本次调整", systemImage: "arrow.uturn.backward") { fields = original.fields }
+                                } else {
+                                    Button("载入内置参数到草稿", systemImage: "person.text.rectangle") { fields = builtin }
+                                }
+                            }
                             Button("从文件导入人格档案", systemImage: "square.and.arrow.down") { choosingFile = true }
                                 .disabled(dirty)
                         }
@@ -164,7 +183,11 @@ struct PersonaEditorView: View {
                 }
             }
         } header: { KnockGroupTitle(title: "性格倾向", systemImage: "person.text.rectangle") } footer: {
-            Text("首次草稿在本机从私聊人设提取，可能理解有误。请核对后再启用。左滑可移除条目。")
+            if original?.active == 0 && original?.builtin == nil {
+                Text("此角色暂无内置档案。草稿从原人设提取，请核对后再启用。")
+            } else {
+                Text("点击强度可调整倾向，点文字可修改表现。左滑可移除条目。保存后会生成新版本。")
+            }
         }.listRowBackground(KnockTokens.panel)
         Section {
             ForEach(fields.principles.indices, id: \.self) { i in
