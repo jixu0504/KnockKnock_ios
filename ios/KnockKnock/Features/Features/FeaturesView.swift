@@ -14,7 +14,7 @@
 //  - 刷新时机：onAppear（Task 首次）+ 每 10 秒轮询（对齐 Android FeaturesScreen 的 LaunchedEffect 周期）。
 //
 //  敲敲视觉（P3）：隐藏系统导航栏 → `KnockHeader`（黄色品牌标 + 左对齐 heavy 标题）；
-//  每条功能入口 = `KnockPanel` 面板 + 44pt 圆形图标位 + 15pt heavy 标题 + 13pt 灰说明 + 未读红角标；
+//  功能入口与会话共用点阵胶囊行、48pt 圆形图标和黄色未读角标。
 //  页面底 = 纯黑 + 斜切迷彩纹理（`AmbientBackground`），无毛玻璃/渐变。
 //
 //  说明：泰拉见闻报（报纸）按 v1.1 范围裁决属二期候选，首版不移植（入口保留注释）。
@@ -175,6 +175,7 @@ struct FeaturesView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(title)，\(subtitle)")
+        .accessibilityValue(badge > 0 ? "\(badge) 未读" : "")
     }
 
     /// 直接入栈的入口（不走 AppRouter 路由表，避免与其他并行批次改 AppRouter 冲突）。
@@ -197,28 +198,32 @@ struct FeaturesView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(title)，\(subtitle)")
+        .accessibilityValue(badge > 0 ? "\(badge) 未读" : "")
     }
 
-    /// 卡片内容：KnockPanel + 44pt 圆形图标 + 标题/说明 + 未读角标 + chevron。
+    /// 与会话共用胶囊行，由外层按钮或导航链接处理点击。
     private func featureCardLabel(
         title: String,
         subtitle: String,
         systemImage: String,
         badge: Int
     ) -> some View {
-        KnockPanel(padding: KnockTokens.spacingM) {
-            HStack(spacing: KnockTokens.spacingM) {
-                KnockRowGlyph(systemImage: systemImage)
-                VStack(alignment: .leading, spacing: KnockTokens.spacingXXS) {
-                    KnockText(title, role: .rowTitle, lineLimit: 1)
-                    KnockText(subtitle, role: .caption, color: KnockTokens.textSecondary, lineLimit: 1)
-                }
-                Spacer(minLength: KnockTokens.spacingS)
-                if badge > 0 {
-                    // 未读红角标（99+ 截断避免撑破行）
-                    KnockBadge(text: badge > 99 ? "99+" : "\(badge)", variant: .danger)
-                }
-                KnockChevron()
+        KnockListRow(title: title, subtitle: subtitle, lineLimit: 1) {
+            KnockRowGlyph(systemImage: systemImage, size: 48)
+                .overlay(Circle().strokeBorder(.black, lineWidth: 3))
+        } trailing: {
+            KnockChevron()
+        }
+        .environment(\.knockDottedRows, true)
+        .overlay(alignment: .topTrailing) {
+            if badge > 0 {
+                KnockText(badge > 99 ? "99+" : String(badge), role: .captionStrong, color: KnockTokens.onElectric)
+                    .padding(.horizontal, 6)
+                    .frame(minWidth: 26, minHeight: 26)
+                    .background(KnockTokens.unreadFill, in: Capsule())
+                    .overlay(Capsule().strokeBorder(.black, lineWidth: 2.5))
+                    .offset(x: 3, y: -5)
+                    .allowsHitTesting(false)
             }
         }
     }
