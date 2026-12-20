@@ -166,7 +166,10 @@ class CharacterDefinitionCodecTest {
 
     @Test
     fun definitionSourceWhitelistMatchesDesign() {
-        assertEquals(setOf("manual", "extracted", "imported", "migrated"), CharacterDefinitionSource.ALL)
+        // Built-in defaults are a fifth persisted source, distinct from user imports.
+        assertEquals("builtin", CharacterDefinitionSource.BUILTIN)
+        assertEquals(setOf("manual", "extracted", "imported", "migrated", "builtin"), CharacterDefinitionSource.ALL)
+        assertFalse("automatic" in CharacterDefinitionSource.ALL)
     }
 
     @Test
