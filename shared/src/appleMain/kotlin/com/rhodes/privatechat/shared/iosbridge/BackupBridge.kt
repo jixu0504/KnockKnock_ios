@@ -2,6 +2,10 @@
 
 package com.rhodes.privatechat.shared.iosbridge
 
+import app.cash.sqldelight.db.QueryResult
+import com.rhodes.privatechat.shared.db.DatabaseLocations
+import com.rhodes.privatechat.shared.db.RhodesDatabase
+import platform.Foundation.NSUUID
 import kotlin.experimental.ExperimentalObjCName
 import kotlin.native.ObjCName
 import kotlinx.cinterop.addressOf
@@ -46,13 +50,13 @@ class BackupBridge internal constructor(
     fun exportToFile(destinationPath: String, onProgress: (BackupProgressDto) -> Unit) {
         workScope.launch {
             try {
-                report(onProgress, "prepare", 0.0, "准备导出：$dbPath")
+                report(onProgress, "prepare", 0.0, "准备导出")
                 if (!IosFileSupport.exists(dbPath)) {
-                    report(onProgress, "failed", 0.0, "数据库文件不存在：$dbPath")
+                    report(onProgress, "failed", 0.0, "数据库文件不存在")
                     return@launch
                 }
                 IosFileSupport.ensureParentDirectory(destinationPath)
-                report(onProgress, "copy", 0.3, "复制数据库文件 → $destinationPath")
+                report(onProgress, "copy", 0.3, "复制数据库快照")
                 val copied = IosFileSupport.copyFile(dbPath, destinationPath)
                 if (!copied) {
                     report(onProgress, "failed", 1.0, "复制失败（磁盘/权限）")
@@ -64,9 +68,9 @@ class BackupBridge internal constructor(
                     report(onProgress, "failed", 1.0, "导出文件不是合法 SQLite")
                     return@launch
                 }
-                report(onProgress, "done", 1.0, "导出完成：$destinationPath")
+                report(onProgress, "done", 1.0, "导出完成")
             } catch (t: Throwable) {
-                report(onProgress, "failed", 1.0, t.message ?: "导出异常")
+                report(onProgress, "failed", 1.0, "导出异常")
             }
         }
     }
@@ -74,7 +78,7 @@ class BackupBridge internal constructor(
     fun restoreFromFile(sourcePath: String, onProgress: (BackupProgressDto) -> Unit) {
         workScope.launch {
             try {
-                report(onProgress, "prepare", 0.0, "准备恢复：$sourcePath")
+                report(onProgress, "prepare", 0.0, "准备恢复")
                 if (!IosFileSupport.exists(sourcePath)) {
                     report(onProgress, "failed", 0.0, "备份文件不存在")
                     return@launch
@@ -93,7 +97,7 @@ class BackupBridge internal constructor(
                 }
                 report(onProgress, "staged", 1.0, "已暂存，重启 App 后生效（冷启动前换入）")
             } catch (t: Throwable) {
-                report(onProgress, "failed", 1.0, t.message ?: "恢复异常")
+                report(onProgress, "failed", 1.0, "恢复异常")
             }
         }
     }
@@ -112,10 +116,40 @@ class BackupBridge internal constructor(
         internal fun restoreAtColdLaunch(dbPath: String): BackupColdRestoreResult {
             val pending = pendingPath(dbPath)
             if (!IosFileSupport.exists(pending)) return BackupColdRestoreResult.NONE
-            if (!IosFileSupport.looksLikeSqlite(pending)) return BackupColdRestoreResult.INVALID
-            // copyFile uses NSData's atomic write. Keep the existing main file and its
+            val incoming = IosFileSupport.readBytes(pending) ?: return BackupColdRestoreResult.INVALID
+            if (!IosFileSupport.hasHeader(incoming) || incoming.size < 100) return BackupColdRestoreResult.INVALID
+            // SQLite stores user_version as a big-endian 32-bit integer. A version-zero
+            // foreign database must not be initialized as an empty KnockKnock store.
+            val version = (60..63).fold(0L) { v, i -> (v shl 8) or (incoming[i].toLong() and 255L) }
+            if (version !in 1L..RhodesDatabase.Schema.version) return BackupColdRestoreResult.INVALID
+            val probe = "$dbPath.verify-" + NSUUID().UUIDString
+            try {
+                if (!IosFileSupport.writeBytes(probe, incoming)) return BackupColdRestoreResult.COPY_FAILED
+                val driver = DatabaseLocations.createDriverAt(probe)
+                try {
+                    val valid = driver.executeQuery(null, "PRAGMA quick_check(1)", { cursor ->
+                        QueryResult.Value(cursor.next().value && cursor.getString(0) == "ok")
+                    }, 0).value
+                    if (!valid) return BackupColdRestoreResult.INVALID
+                    // Prepare against migrated tables even when there are zero rows.
+                    for (table in listOf("operators", "chat_sessions", "chat_messages", "memory_items",
+                        "impressions", "knowledge_bases", "knowledge_base_chunks", "character_definitions")) {
+                        driver.executeQuery(null, "SELECT * FROM $table LIMIT 0", { cursor ->
+                            cursor.next()
+                            QueryResult.Value(Unit)
+                        }, 0)
+                    }
+                } finally {
+                    driver.close()
+                }
+            } catch (_: Exception) {
+                return BackupColdRestoreResult.INVALID
+            } finally {
+                listOf("", "-wal", "-shm", "-journal").forEach { IosFileSupport.deleteIfExists(probe + it) }
+            }
+            // writeBytes uses NSData's atomic write. Keep the existing main file and its
             // WAL available until the incoming snapshot has replaced the main file.
-            val applied = runCatching { IosFileSupport.copyFile(pending, dbPath) }.getOrDefault(false)
+            val applied = runCatching { IosFileSupport.writeBytes(dbPath, incoming) }.getOrDefault(false)
             if (!applied) {
                 NSLog("[IosBridge][Backup] replacement failed")
                 return BackupColdRestoreResult.COPY_FAILED
@@ -173,7 +207,10 @@ internal object IosFileSupport {
 
     /** SQLite 文件头 `SQLite format 3\0`。 */
     fun looksLikeSqlite(path: String): Boolean {
-        val head = readBytes(path) ?: return false
+        return readBytes(path)?.let { hasHeader(it) } ?: false
+    }
+
+    fun hasHeader(head: ByteArray): Boolean {
         if (head.size < 16) return false
         val expected = "SQLite format 3\u0000"
         for (index in expected.indices) {

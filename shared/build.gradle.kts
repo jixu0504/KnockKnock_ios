@@ -56,6 +56,12 @@ kotlin {
             implementation(libs.sqldelight.native)
             implementation(libs.ktor.client.darwin)
         }
+        // Reuse only the Foundation/SQLDelight cold-start fixture. No simulator or device.
+        val coldRestoreFixture = tasks.register<Sync>("syncMacColdRestoreFixture") {
+            from("src/iosTest/kotlin") { include("**/BackupColdRestoreIosTest.kt") }
+            into(layout.buildDirectory.dir("generated/testFixtures/coldRestore"))
+        }
+        macosTest.get().kotlin.srcDir(coldRestoreFixture)
         macosMain.dependencies {
             implementation(libs.sqldelight.native)
             implementation(libs.ktor.client.darwin)

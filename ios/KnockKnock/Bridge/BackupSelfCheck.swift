@@ -17,9 +17,7 @@
 
 import CryptoKit
 import Foundation
-#if os(iOS)
 import SQLite3
-#endif
 
 // MARK: - SHA-256（CryptoKit）
 
@@ -72,23 +70,56 @@ enum BackupSQLite {
         return head == "SQLite format 3\u{0}".data(using: .utf8)
     }
 
-    #if os(iOS)
-    /// 导出前 WAL checkpoint（FULL：把所有已提交帧写回主库）。失败静默（部分只读场景属正常）。
-    static func checkpoint(databasePath: String) {
+    // A checkpoint may be blocked by another reader. The online backup API includes committed WAL pages.
+    static func snapshot(source: String, destination: URL) -> Bool {
+        let manager = FileManager.default
+        guard destination.isFileURL,
+              URL(fileURLWithPath: source).resolvingSymlinksInPath().standardizedFileURL != destination.resolvingSymlinksInPath().standardizedFileURL
+        else { return false }
+        let folder = destination.deletingLastPathComponent()
+        let temp = folder.appendingPathComponent(".knock-\(UUID().uuidString).db")
+        do { try manager.createDirectory(at: folder, withIntermediateDirectories: true) }
+        catch { return false }
+        defer {
+            for suffix in ["", "-wal", "-shm", "-journal"] {
+                try? manager.removeItem(atPath: temp.path + suffix)
+            }
+        }
+        func copy() -> Bool {
+            var input: OpaquePointer?
+            var output: OpaquePointer?
+            defer { sqlite3_close(output); sqlite3_close(input) }
+            guard sqlite3_open_v2(source, &input, SQLITE_OPEN_READONLY, nil) == SQLITE_OK,
+                  sqlite3_open_v2(temp.path, &output, SQLITE_OPEN_CREATE | SQLITE_OPEN_EXCLUSIVE | SQLITE_OPEN_READWRITE, nil) == SQLITE_OK,
+                  let backup = sqlite3_backup_init(output, "main", input, "main") else { return false }
+            var status = SQLITE_OK
+            let start = ProcessInfo.processInfo.systemUptime
+            repeat {
+                status = sqlite3_backup_step(backup, 256)
+                if status == SQLITE_BUSY || status == SQLITE_LOCKED { sqlite3_sleep(20) }
+            } while [SQLITE_OK, SQLITE_BUSY, SQLITE_LOCKED].contains(status) && ProcessInfo.processInfo.systemUptime - start < 60
+            let finish = sqlite3_backup_finish(backup)
+            return status == SQLITE_DONE && finish == SQLITE_OK
+        }
+        guard copy(), hasSQLiteHeader(path: temp.path),
+              !manager.fileExists(atPath: temp.path + "-wal"),
+              !["-wal", "-shm", "-journal"].contains(where: { manager.fileExists(atPath: destination.path + $0) })
+        else { return false }
         var db: OpaquePointer?
-        guard sqlite3_open_v2(databasePath, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK, let db else {
-            if let db { sqlite3_close(db) }
-            return
+        guard sqlite3_open_v2(temp.absoluteString + "?immutable=1", &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK else {
+            sqlite3_close(db)
+            return false
         }
-        sqlite3_busy_timeout(db, 1_500)
-        var statement: OpaquePointer?
-        if sqlite3_prepare_v2(db, "PRAGMA wal_checkpoint(FULL);", -1, &statement, nil) == SQLITE_OK {
-            _ = sqlite3_step(statement)
-        }
-        sqlite3_finalize(statement)
+        var stmt: OpaquePointer?
+        let ok = sqlite3_prepare_v2(db, "PRAGMA integrity_check(1)", -1, &stmt, nil) == SQLITE_OK &&
+            sqlite3_step(stmt) == SQLITE_ROW && sqlite3_column_text(stmt, 0).map { String(cString: $0) } == "ok"
+        sqlite3_finalize(stmt)
         sqlite3_close(db)
+        guard ok else { return false }
+        return rename(temp.path, destination.path) == 0
     }
 
+    #if os(iOS)
     /// 打开数据库连接。
     ///
     /// - `immutable: true`：用于**静态备份文件**（导出副本 / `.restore-pending`）。这类文件是从运行中的
@@ -176,7 +207,7 @@ enum BackupSQLite {
 #else
     /// macOS：不做 WAL checkpoint（不经 SQLite C API；运行库只由 Kotlin 桥访问）。
     static func checkpoint(databasePath: String) {
-        BackupLog.add("sqlite checkpoint skipped platform=macOS path=\(databasePath)")
+        BackupLog.add("sqlite checkpoint skipped platform=macOS")
     }
 
     /// macOS：只给文件层面的信息（是否存在 / 大小 / SQLite 魔数），**不做** integrity_check 与表计数。
@@ -298,7 +329,7 @@ enum BackupSelfCheck {
         let keys = Set(expected.keys).union(actual.keys)
         var mismatches: [String] = []
         switch result {
-        case "INVALID": mismatches.append("暂存文件的 SQLite 文件头无效，当前数据库未换入")
+        case "INVALID": mismatches.append("备份完整性、版本或迁移检查未通过，原数据已保留")
         case "COPY_FAILED": mismatches.append("冷启动复制失败，当前数据库未换入")
         case "NONE": mismatches.append("冷启动未找到待恢复文件")
         default: break
@@ -343,7 +374,7 @@ enum BackupSelfCheck {
         inspection: BackupSQLiteInspection,
         currentCounts: [String: Int]
     ) {
-        BackupLog.add("restore staging marker skipped platform=macOS pending=\(pendingPath) db=\(dbPath)")
+        BackupLog.add("restore staging marker skipped platform=macOS")
     }
 
     static func clearStagedMarker() {}

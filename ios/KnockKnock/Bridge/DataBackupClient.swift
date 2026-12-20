@@ -158,8 +158,15 @@ extension AppGraphClient {
     // ---------------------------------------------------------------- 完整备份
 
     /// 导出完整备份（rhodes.db 文件快照）到指定路径；返回大小/SHA-256/SQLite 自检信息。
-    /// 导出前先尝试 WAL checkpoint（把 -wal 内容并回主库），降低“运行中复制”漏最近写入的风险。
+    /// iOS 在后台用 SQLite 一致性快照导出，失败时保留已有文件。
     func exportFullBackup(destinationURL: URL) async -> Result<FullBackupFileInfo, BridgeError> {
+        #if os(iOS)
+        let source = databasePath
+        let copied = await Task.detached {
+            BackupSQLite.snapshot(source: source, destination: destinationURL)
+        }.value
+        guard copied else { return .failure(BridgeError(message: "备份快照未完成，原有备份已保留。")) }
+        #else
         BackupSQLite.checkpoint(databasePath: databasePath)
         try? FileManager.default.createDirectory(
             at: destinationURL.deletingLastPathComponent(),
@@ -179,11 +186,12 @@ extension AppGraphClient {
         guard stage == "done" else {
             return .failure(BridgeError(message: "备份导出失败：\(message)"))
         }
+        #endif
         guard let digest = BackupFiles.digest(path: destinationURL.path) else {
             return .failure(BridgeError(message: "备份文件写入后不可读：\(destinationURL.path)"))
         }
         let inspection = BackupSQLite.inspect(path: destinationURL.path, immutable: true)
-        BackupLog.add("full backup exported path=\(destinationURL.lastPathComponent) size=\(digest.size) sha=\(digest.sha256.prefix(16))… integrity=\(inspection.integrityResult) tables=\(inspection.tableCount) counts=\(inspection.counts)")
+        BackupLog.add("full backup exported tables=\(inspection.tableCount)")
         return .success(FullBackupFileInfo(
             path: destinationURL.path,
             sizeBytes: digest.size,
@@ -213,7 +221,7 @@ extension AppGraphClient {
             }
         }
         guard stage == "staged" else {
-            BackupLog.add("full restore staging failed source=\(sourcePath) reason=\(message)")
+            BackupLog.add("full restore staging failed")
             return .failure(BridgeError(message: message))
         }
         let pending = backupBridge.pendingRestorePath()
@@ -225,7 +233,7 @@ extension AppGraphClient {
             inspection: inspection,
             currentCounts: current
         )
-        BackupLog.add("full restore staged pending=\(pending) size=\(inspection.fileSize) integrity=\(inspection.integrityResult) counts=\(inspection.counts)")
+        BackupLog.add("full restore staged tables=\(inspection.tableCount)")
         guard inspection.headerValid, inspection.integrityResult.lowercased() == "ok" else {
             // 暂存文件自检不通过：删除 pending，避免用户看到失败提示却在下次冷启动被换入。
             _ = dataBackupBridge.cancelPendingRestore()
@@ -250,7 +258,7 @@ extension AppGraphClient {
     /// 结果持久化（设置页展示），返回最新一次报告；无待处理恢复时返回 nil。
     func evaluateRestoreSelfCheck() -> RestoreSelfCheckReport? {
         guard let report = BackupSelfCheck.evaluateAfterLaunch(dbPath: databasePath) else { return nil }
-        BackupLog.add("restore self-check passed=\(report.passed) mismatches=\(report.mismatches) actual=\(report.actualCounts)")
+        BackupLog.add("restore self-check passed=\(report.passed) mismatchCount=\(report.mismatches.count)")
         return report
     }
 
