@@ -88,13 +88,13 @@ struct ChatView: View {
             }
             .overlay {
                 if !embeddedInSplit {
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    RoundedRectangle(cornerRadius: KnockTokens.chatPanelRadius, style: .continuous)
                         .strokeBorder(KnockTokens.stroke, lineWidth: KnockTokens.strokeWidth)
                         .allowsHitTesting(false)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .padding(.horizontal, embeddedInSplit ? 0 : KnockTokens.screenPadding)
+            .clipShape(RoundedRectangle(cornerRadius: KnockTokens.chatPanelRadius, style: .continuous))
+            .padding(.horizontal, embeddedInSplit ? 0 : KnockTokens.chatPanelInset)
             .padding(.bottom, 4)
         }
         .background {
@@ -394,7 +394,7 @@ struct ChatView: View {
         .frame(minHeight: 54)
         .background(KnockTokens.chatHeaderBar, in: Capsule())
         .overlay(Capsule().strokeBorder(KnockTokens.stroke, lineWidth: KnockTokens.strokeWidth))
-        .padding(.horizontal, embeddedInSplit ? 0 : KnockTokens.screenPadding)
+        .padding(.horizontal, embeddedInSplit ? 0 : KnockTokens.chatPanelInset)
         .padding(.top, KnockTokens.spacingXS)
     }
 
@@ -717,6 +717,7 @@ struct ChatView: View {
             .defaultScrollAnchor(.top, for: .alignment)
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
+            .knockDismissComposerOnTap()
             // 计划书 7.1-9 / 第五章：iOS 26+ 关闭系统滚动边缘玻璃效果
             .knockScrollEdgeEffectHidden()
             // Mac 分栏：消息滚到顶栏下方时渐隐（macOS 26+ 走系统软边缘，低版本自绘遮罩）

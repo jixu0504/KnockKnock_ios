@@ -70,7 +70,10 @@ struct KnockSearchBar: View {
                 .tint(KnockTokens.textPrimary)
                 .submitLabel(.search)
                 .focused($isFocused)
-                .onSubmit { onSubmit?() }
+                .onSubmit {
+                    isFocused = false
+                    onSubmit?()
+                }
                 .accessibilityLabel(placeholder)
 
             if !text.isEmpty {
@@ -94,8 +97,12 @@ struct KnockSearchBar: View {
                 .accessibilityHidden(true)
 
             Button {
-                isFocused = false
-                onSubmit?()
+                if text.isEmpty {
+                    isFocused = true
+                } else {
+                    isFocused = false
+                    onSubmit?()
+                }
             } label: {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 15, weight: .heavy))

@@ -34,6 +34,7 @@ struct ImpressionsView: View {
     @State private var automationReport = ""
     /// 层级筛选："" = 全部；L3 / L2 / L1 = 长期印象 / 持续了解 / 互动印象。
     @State private var levelFilter: String = ""
+    @State private var expandedRoles: Set<String> = []
     /// 人工裁决失败提示（不遮挡列表）。
     @State private var actionError: String?
     /// 正在提交裁决的 impressionId（防重复点击）。
@@ -156,26 +157,12 @@ struct ImpressionsView: View {
     private var headerPanel: some View {
         KnockPanel {
             VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
-                HStack(spacing: KnockTokens.spacingM) {
-                    KnockRowGlyph(systemImage: "person.crop.circle.badge.questionmark.fill")
-                    VStack(alignment: .leading, spacing: KnockTokens.spacingXXS) {
-                        KnockText("大家对你们的印象", role: .rowTitle, lineLimit: 1)
-                        KnockText(
-                            "共 \(snapshot?.total ?? 0) 条 · 长期印象 \(snapshot?.longTermCount ?? 0) · 持续了解 \(snapshot?.sustainedCount ?? 0) · 互动印象 \(snapshot?.interactionCount ?? 0)",
-                            role: .caption,
-                            color: KnockTokens.textSecondary,
-                            lineLimit: 2
-                        )
-                    }
-                    Spacer(minLength: 0)
+                HStack {
+                    KnockText("大家眼中的你", role: .pageTitle)
+                    Spacer()
+                    KnockText("共 \(snapshot?.total ?? 0) 条", role: .captionStrong, color: KnockTokens.textSecondary)
                 }
-
-                KnockFlowLayout(spacing: KnockTokens.spacingS) {
-                    KnockCountPill(title: "长期印象", value: "\(snapshot?.longTermCount ?? 0)")
-                    KnockCountPill(title: "持续了解", value: "\(snapshot?.sustainedCount ?? 0)")
-                    KnockCountPill(title: "互动印象", value: "\(snapshot?.interactionCount ?? 0)")
-                }
-
+                KnockText("轻点代理人展开印象，查看依据或修正记录。", role: .caption, color: KnockTokens.textSecondary)
                 if let snapshot {
                     if snapshot.hasMore {
                         KnockText(
@@ -219,13 +206,6 @@ struct ImpressionsView: View {
                             "长期印象还在形成中：这里暂时展示的是已记录的记忆条目。",
                             role: .caption,
                             color: KnockTokens.textSecondary,
-                            lineSpacing: 3
-                        )
-                    } else {
-                        KnockText(
-                            snapshot.note,
-                            role: .caption,
-                            color: KnockTokens.textTertiary,
                             lineSpacing: 3
                         )
                     }
@@ -295,27 +275,30 @@ struct ImpressionsView: View {
     private func roleSections(_ groups: [RoleImpressionGroup]) -> some View {
         ForEach(groups) { group in
             VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
-                roleSectionHeader(group)
-
-                ForEach(group.entries) { entry in
-                    impressionRow(entry)
+                let open = expandedRoles.contains(group.id)
+                KnockListRow(title: group.operatorName, subtitle: open ? "收起印象" : group.entries.first?.readable,
+                             lineLimit: 1, action: {
+                    if open { expandedRoles.remove(group.id) } else { expandedRoles.insert(group.id) }
+                }) {
+                    KnockAvatar(avatarId: group.avatarId, name: group.operatorName, size: 48,
+                                style: KnockAvatarStyle(ringColor: .black, ringWidth: 3))
+                } trailing: {
+                    HStack(spacing: KnockTokens.spacingXS) {
+                        KnockText("\(group.entries.count) 条", role: .captionStrong, color: KnockTokens.textSecondary)
+                        Image(systemName: open ? "chevron.up" : "chevron.down")
+                            .knockFont(.captionStrong)
+                            .foregroundStyle(KnockTokens.textSecondary)
+                    }
+                }
+                .environment(\.knockDottedRows, true)
+                .accessibilityHint(open ? "收起印象" : "展开印象")
+                if open {
+                    ForEach(group.entries) { entry in
+                        impressionRow(entry)
+                    }
                 }
             }
         }
-    }
-
-    private func roleSectionHeader(_ group: RoleImpressionGroup) -> some View {
-        HStack(spacing: KnockTokens.spacingS) {
-            RoleAvatar(avatarId: group.avatarId, name: group.operatorName, size: 32)
-            KnockText(group.operatorName, role: .sectionTitle, lineLimit: 1)
-            Spacer(minLength: KnockTokens.spacingS)
-            KnockText("\(group.entries.count) 条", role: .captionStrong, color: KnockTokens.textSecondary, lineLimit: 1)
-                .monospacedDigit()
-        }
-        .padding(.horizontal, KnockTokens.spacingXS)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(group.operatorName)，\(group.entries.count) 条印象")
-        .accessibilityAddTraits(.isHeader)
     }
 
     /// 一行印象：卡片内左侧是进角色详情的链接，右上角是操作菜单（⋮）；
@@ -337,7 +320,7 @@ struct ImpressionsView: View {
                     }
                 }
 
-                if entry.hasImpressionRow {
+                if entry.hasImpressionRow && entry.evidenceCount > 0 {
                     evidenceToggle(entry)
                 }
             }
@@ -347,50 +330,20 @@ struct ImpressionsView: View {
     @ViewBuilder
     private func impressionCardBody(_ entry: ImpressionEntryItem) -> some View {
         VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
-            HStack(spacing: KnockTokens.spacingM) {
-                KnockAvatar(avatarId: entry.avatarId, name: entry.operatorName, size: 40)
-                VStack(alignment: .leading, spacing: KnockTokens.spacingXXS) {
-                    HStack(spacing: KnockTokens.spacingXS) {
-                        KnockText(entry.operatorName, role: .rowTitle, lineLimit: 1)
-                        if entry.isFrozen {
-                            KnockBadge(text: "已冻结", variant: .accent)
-                        }
-                    }
-                    KnockText(
-                        "\(entry.levelLabel) · \(entry.dateText)",
-                        role: .caption,
-                        color: KnockTokens.textTertiary,
-                        lineLimit: 1
-                    )
-                    if !entry.confirmText.isEmpty {
-                        KnockText(entry.confirmText, role: .caption, color: KnockTokens.textTertiary, lineLimit: 1)
-                            .monospacedDigit()
-                    }
-                }
-                Spacer(minLength: KnockTokens.spacingS)
-                if entry.hasImpressionRow {
-                    KnockText(entry.confidenceText, role: .caption, color: KnockTokens.textTertiary, lineLimit: 1)
-                        .monospacedDigit()
-                }
+            HStack(spacing: KnockTokens.spacingS) {
+                KnockText(entry.levelLabel, role: .captionStrong, color: KnockTokens.feedLink)
+                if entry.isFrozen { KnockBadge(text: "已冻结", variant: .accent) }
+                Spacer(minLength: 0)
+                KnockText(entry.dateText, role: .caption, color: KnockTokens.timestampText)
             }
-
-            KnockText(entry.content, role: .caption, color: KnockTokens.textPrimary, lineSpacing: 3)
-                .knockFont(size: 15)
-
-            // 印象标签：类型 / 来源 / 证据 / 状态（Chip 流式布局，自动换行）
-            KnockFlowLayout(spacing: KnockTokens.spacingXS) {
-                KnockChip(title: entry.memoryTypeLabel, isSelected: false)
-                if entry.sourceLabel != entry.memoryTypeLabel {
-                    KnockChip(title: entry.sourceLabel, isSelected: false)
-                }
-                if entry.hasImpressionRow {
-                    KnockChip(title: entry.evidenceText, isSelected: false)
-                    KnockChip(title: entry.statusLabel, isSelected: entry.isFrozen)
-                }
+            KnockText(entry.readable, role: .body, lineSpacing: 4)
+                .fixedSize(horizontal: false, vertical: true)
+            if !entry.sourceLabel.isEmpty {
+                KnockText(entry.sourceLabel, role: .caption, color: KnockTokens.textSecondary)
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(entry.operatorName) \(entry.levelLabel) \(entry.content)")
+        .accessibilityHint("查看代理人资料")
     }
 
     /// 行尾 ⋮：敲敲自绘菜单（替代系统 Menu），actions 按状态切换解冻/冻结。
@@ -405,7 +358,7 @@ struct ImpressionsView: View {
                 .foregroundStyle(KnockTokens.textSecondary)
                 .frame(width: 32, height: 26)
                 .background(Capsule(style: .continuous).fill(KnockTokens.rowIconWell))
-                .frame(minHeight: 44)
+                .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -455,12 +408,13 @@ struct ImpressionsView: View {
                     Image(systemName: expanded ? "chevron.up" : "chevron.down")
                         .font(.system(size: 10, weight: .heavy))
                     KnockText(
-                        loading ? "读取证据…" : (expanded ? "收起证据" : "查看 \(entry.evidenceCount) 条证据"),
+                        loading ? "读取中…" : (expanded ? "收起依据" : "为什么这样想 · \(entry.evidenceCount) 条依据"),
                         role: .captionStrong,
                         color: KnockTokens.textSecondary,
                         lineLimit: 1
                     )
                 }
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -477,9 +431,7 @@ struct ImpressionsView: View {
                             VStack(alignment: .leading, spacing: KnockTokens.spacingXXS) {
                                 KnockText(row.summaryText, role: .caption, color: KnockTokens.textPrimary, lineSpacing: 2)
                                 HStack(spacing: KnockTokens.spacingXS) {
-                                    KnockText("记忆 #\(row.memoryId)", role: .caption, color: KnockTokens.textSecondary, lineLimit: 1)
-                                    KnockText("权重 \(row.weightText)", role: .caption, color: KnockTokens.textTertiary, lineLimit: 1)
-                                        .monospacedDigit()
+                                    KnockText("相关记忆", role: .caption, color: KnockTokens.textSecondary, lineLimit: 1)
                                     Spacer(minLength: 0)
                                     KnockText(row.dateText, role: .caption, color: KnockTokens.textTertiary, lineLimit: 1)
                                         .monospacedDigit()
@@ -855,7 +807,7 @@ private struct ImpressionEditSheet: View {
                                     VStack(alignment: .leading, spacing: KnockTokens.spacingXXS) {
                                         KnockText(entry.operatorName, role: .rowTitle, lineLimit: 1)
                                         KnockText(
-                                            "\(entry.levelLabel) · \(entry.memoryTypeLabel)",
+                                            entry.levelLabel,
                                             role: .caption,
                                             color: KnockTokens.textTertiary,
                                             lineLimit: 1
@@ -865,7 +817,7 @@ private struct ImpressionEditSheet: View {
                                 }
 
                                 KnockText("当前展示", role: .captionStrong, color: KnockTokens.textSecondary, lineLimit: 1)
-                                KnockText(entry.content, role: .caption, color: KnockTokens.textPrimary, lineSpacing: 3)
+                                KnockText(entry.readable, role: .caption, color: KnockTokens.textPrimary, lineSpacing: 3)
 
                                 VStack(alignment: .leading, spacing: KnockTokens.spacingXS) {
                                     KnockText("正文", role: .captionStrong, color: KnockTokens.textSecondary, lineLimit: 1)
@@ -873,7 +825,7 @@ private struct ImpressionEditSheet: View {
                                         .lineLimit(3...8)
                                         .textFieldStyle(KnockTextFieldStyle())
                                     KnockText(
-                                        "只修改这条印象的表述，不改证据数、置信度与状态；保存后写入纠正记录。",
+                                        "只修改印象内容，保留原有依据和冻结状态。",
                                         role: .caption,
                                         color: KnockTokens.textTertiary,
                                         lineSpacing: 2
@@ -986,7 +938,7 @@ private struct RejectedImpressionsSheet: View {
                                             Spacer(minLength: 0)
                                         }
 
-                                        KnockText(entry.content, role: .caption, color: KnockTokens.textPrimary, lineSpacing: 3)
+                                        KnockText(entry.readable, role: .caption, color: KnockTokens.textPrimary, lineSpacing: 3)
 
                                         Button {
                                             onUndo(entry)

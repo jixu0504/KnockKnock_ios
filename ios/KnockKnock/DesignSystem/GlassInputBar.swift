@@ -22,6 +22,19 @@
 //
 
 import SwiftUI
+
+extension View {
+    @ViewBuilder func knockDismissComposerOnTap() -> some View {
+        #if os(iOS)
+        self.contentShape(Rectangle()).simultaneousGesture(TapGesture().onEnded {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
+                                            to: nil, from: nil, for: nil)
+        })
+        #else
+        self
+        #endif
+    }
+}
 #if os(iOS)
 import UIKit
 #elseif os(macOS)
@@ -85,6 +98,15 @@ struct GlassInputBar: View {
         // 键盘抬升：输入栏整体上移键盘高度（父视图需 ignoresSafeArea(.keyboard)，见 ChatView）
         .padding(.bottom, keyboardInset)
         .animation(.easeOut(duration: 0.22), value: keyboardInset)
+        #if os(iOS)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            guard let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+                  let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
+                    .first(where: { $0.activationState == .foregroundActive }) else { return }
+            let screen = scene.screen.bounds
+            keyboardInset = end.maxY >= screen.maxY ? max(0, screen.intersection(end).height - Self.bottomSafeAreaInset) : 0
+        }
+        #else
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
             guard
                 let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
@@ -92,6 +114,7 @@ struct GlassInputBar: View {
             keyboardInset = max(0, end.height - safeBottom)
             SelfTestLog.add("input keyboardWillShow height=\(end.height) safeBottom=\(safeBottom) inset=\(keyboardInset)")
         }
+        #endif
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardInset = 0
             SelfTestLog.add("input keyboardWillHide")
@@ -165,28 +188,32 @@ struct GlassInputBar: View {
     private var inputField: some View {
         TextField("", text: $text, prompt: promptText, axis: .vertical)
             .lineLimit(1...3)
-            .frame(minHeight: 44)
             .font(KnockTypography.font(.body, dynamicTypeSize: dynamicTypeSize))
-            .foregroundStyle(Color(hex: 0x0B0B0C))
+            .foregroundStyle(KnockTokens.bubbleIncomingText)
             .tint(KnockTokens.chatBlue)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.horizontal, KnockTokens.spacingM)
+            .padding(.vertical, KnockTokens.spacingS)
+            .frame(minHeight: KnockTokens.composerHeight)
             .background {
                 // 参考图：白色胶囊输入框（浅色主题补 1pt 描边分层）
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                RoundedRectangle(cornerRadius: KnockTokens.composerRadius, style: .continuous)
                     .fill(Color.white)
                     .overlay {
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        RoundedRectangle(cornerRadius: KnockTokens.composerRadius, style: .continuous)
                             .strokeBorder(KnockTokens.strokeSubtleWhite, lineWidth: 1)
                     }
             }
             .overlay {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                RoundedRectangle(cornerRadius: KnockTokens.composerRadius, style: .continuous)
                     .strokeBorder(fieldStrokeColor, lineWidth: KnockTokens.strokeWidth)
+                    .allowsHitTesting(false)
             }
             .focused($isFocused)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+            .simultaneousGesture(TapGesture().onEnded { isFocused = true })
             .accessibilityLabel(placeholder)
     }
 

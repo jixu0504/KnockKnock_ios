@@ -64,8 +64,8 @@ struct GroupChatView: View {
             }
             // Mac 分栏里右栏已是独立面板，再叠 chatPanel 会切出色差明显的黑框
             .background(embeddedInSplit ? Color.clear : KnockTokens.chatPanel)
-            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-            .padding(.horizontal, embeddedInSplit ? 0 : KnockTokens.screenPadding)
+            .clipShape(RoundedRectangle(cornerRadius: KnockTokens.chatPanelRadius, style: .continuous))
+            .padding(.horizontal, embeddedInSplit ? 0 : KnockTokens.chatPanelInset)
             .padding(.bottom, 4)
         }
         .background {
@@ -585,7 +585,7 @@ struct GroupChatView: View {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .fill(KnockTokens.chatHeaderBar)
         )
-        .padding(.horizontal, embeddedInSplit ? 0 : KnockTokens.screenPadding)
+        .padding(.horizontal, embeddedInSplit ? 0 : KnockTokens.chatPanelInset)
         .padding(.top, KnockTokens.spacingXS)
     }
 
@@ -651,6 +651,7 @@ struct GroupChatView: View {
             }
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
+            .knockDismissComposerOnTap()
             .knockScrollEdgeEffectHidden()
             .onChange(of: model.rows.last?.id) { _, _ in
                 scrollToBottom(proxy)

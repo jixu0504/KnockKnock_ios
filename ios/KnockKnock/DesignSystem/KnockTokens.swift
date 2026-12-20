@@ -179,6 +179,10 @@ enum KnockTokens {
 
     /// 面板圆角 20pt。
     static let panelRadius: CGFloat = 20
+    static let chatPanelRadius: CGFloat = spacingXXL
+    static let chatPanelInset: CGFloat = spacingM
+    static let composerHeight: CGFloat = 40
+    static let composerRadius: CGFloat = composerHeight / 2
     /// 小面板 / 弹窗内嵌块圆角。
     static let panelRadiusSmall: CGFloat = 14
     /// 聊天气泡圆角 18pt（胶囊近半高；消息域由 T3 使用）。

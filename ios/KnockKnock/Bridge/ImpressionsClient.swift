@@ -9,6 +9,73 @@
 import Foundation
 import Shared
 
+// 仅处理展示文案，编辑、记忆和模型仍使用原值。
+enum ImpressionCopy {
+    private static let verbs = [
+        "prefer":"喜欢", "like":"喜欢", "likes":"喜欢", "love":"很喜欢", "dislike":"不喜欢",
+        "reside":"住在", "live_in":"住在", "work":"就职于", "work_at":"就职于",
+        "own":"拥有", "have":"有", "has":"有", "study":"在学", "plan":"打算",
+        "promise":"答应过", "birthday":"的生日是", "name":"叫", "nickname":"的昵称是",
+        "is":"是", "want":"想要", "fear":"害怕", "habit":"习惯", "avoid":"会避开",
+        "not_like":"不喜欢", "need":"需要", "enjoy":"喜欢", "can":"会"
+    ]
+
+    static func render(_ content: String, raw: String, predicate: String) -> String {
+        let line = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if line.hasPrefix("fact:") {
+            let fields = line.split(separator: ":", maxSplits: 2)
+            if fields.count == 3 {
+                let parts = fields[2].split(separator: "|", omittingEmptySubsequences: false)
+                if parts.count >= 3 {
+                    let key = String(parts[1])
+                    if fields[1] == "negative" && key != "dislike" && key != "not_like" {
+                        return "有一条关于「\(parts[2])」的否定记录，具体含义待确认。"
+                    }
+                    return sentence(String(parts[0]), key, String(parts[2]))
+                }
+            }
+            return "这条印象还需要确认。"
+        }
+        if line.hasPrefix("{"), let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] {
+            for key in ["summary", "content", "text"] {
+                if let text = object[key] as? String, !text.isEmpty { return text }
+            }
+            if let subject = object["subject"] as? String, let verb = object["predicate"] as? String,
+               let objectValue = (object["object"] ?? object["value"]) as? String {
+                if object["polarity"] as? String == "negative" && verb != "dislike" && verb != "not_like" {
+                    return "有一条关于「\(objectValue)」的否定记录，具体含义待确认。"
+                }
+                return sentence(subject, verb, objectValue)
+            }
+            return "这条印象还需要确认。"
+        }
+        if value.isEmpty || line == value {
+            let parts = line.split(separator: " ", maxSplits: 2)
+            if parts.count == 3, ["user", "用户", "绳匠"].contains(parts[0].lowercased()),
+               verbs[parts[1].lowercased()] != nil {
+                return sentence(String(parts[0]), String(parts[1]), String(parts[2]))
+            }
+            return line
+        }
+        let suffix = " \(predicate) \(value)"
+        if line.hasSuffix(suffix) { return sentence(String(line.dropLast(suffix.count)), predicate, value) }
+        for alias in ["user", "USER", "用户", "绳匠"] where line.hasPrefix(alias) {
+            let tail = String(line.dropFirst(alias.count))
+            if tail.hasSuffix(value) || predicate == "allergy" { return "你" + tail }
+        }
+        return line
+    }
+
+    private static func sentence(_ subject: String, _ verb: String, _ value: String) -> String {
+        let who = ["user","用户","绳匠"].contains(subject.lowercased()) ? "你" : subject
+        if verb == "allergy" { return "\(who)对\(value)过敏" }
+        if let word = verbs[verb.lowercased()] { return who + word + value }
+        if verb.contains(where: { $0.unicodeScalars.contains { $0.properties.isIdeographic } }) { return who + verb + value }
+        return "关于\(who)，记下了「\(value)」这条线索。"
+    }
+}
+
 // MARK: - Swift 侧数据模型（与 Shared ImpressionsBridge DTO 一一对应）
 
 struct ImpressionEntryItem: Identifiable, Hashable {
@@ -70,6 +137,8 @@ struct ImpressionEntryItem: Identifiable, Hashable {
 
     /// 是否来自 impressions 实体表（决定是否展示置信度/证据/状态与操作菜单）。
     var hasImpressionRow: Bool { impressionId > 0 }
+
+    var readable: String { ImpressionCopy.render(content, raw: rawValue, predicate: memoryType) }
 
     var isFrozen: Bool { status == "frozen" }
 
@@ -135,7 +204,9 @@ struct ImpressionEvidenceItem: Identifiable, Hashable {
 
     var dateText: String { impressionDate(createdAt) }
 
-    var summaryText: String { summary.isEmpty ? "记忆正文不可用（可能已删除）" : summary }
+    var summaryText: String {
+        summary.isEmpty ? "这条记忆已无法查看" : ImpressionCopy.render(summary, raw: summary, predicate: "")
+    }
 
     var hasSession: Bool { !sessionId.isEmpty }
 
