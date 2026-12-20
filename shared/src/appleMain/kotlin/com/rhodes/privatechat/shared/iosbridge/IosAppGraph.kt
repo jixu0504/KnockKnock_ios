@@ -255,6 +255,7 @@ class IosAppGraph internal constructor() {
 
     // T61：干员日记自动生成（真实 diaries + settings diary_auto_* + 真实模型/演示回退）。
     private val diaryAutoGlue = DiaryAutoGlue(
+        db = dbWrapper.database,
         chatRepo = chatRepo,
         settingsRepo = settingsRepo,
         workScope = workScope,

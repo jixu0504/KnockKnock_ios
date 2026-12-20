@@ -658,11 +658,11 @@ class SettingsRepository(private val settings: ObservableSettings) {
         set(value) = putInt("moment_max_chars", value.coerceAtLeast(0))
 
     var diaryMinChars: Int
-        get() = settings.getInt("diary_min_chars", 50).coerceAtLeast(0)
+        get() = settings.getInt("diary_min_chars", 150).coerceAtLeast(0)
         set(value) = settings.putInt("diary_min_chars", value.coerceAtLeast(0))
 
     var diaryMaxChars: Int
-        get() = settings.getInt("diary_max_chars", 300).coerceAtLeast(0)
+        get() = settings.getInt("diary_max_chars", 500).coerceAtLeast(0)
         set(value) = settings.putInt("diary_max_chars", value.coerceAtLeast(0))
 
     // === 群聊设置 ===
