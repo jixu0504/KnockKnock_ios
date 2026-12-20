@@ -48,7 +48,7 @@ struct NotificationSettingsView: View {
             id: "moments",
             scope: "moments",
             title: "动态提醒",
-            detail: "动态广场发布 / 评论 / 点赞等事件",
+            detail: "绳网的新动态、评论和点赞",
             systemImage: "sparkles",
             key: "notify_moments"
         ),

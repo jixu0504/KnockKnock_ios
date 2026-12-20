@@ -98,7 +98,7 @@ struct DiaryDetailView: View {
             KnockAvatar(
                 avatarId: detail?.avatarId ?? entry.avatarId,
                 name: detail?.operatorName ?? entry.operatorName,
-                size: 56
+                size: 56, style: KnockAvatarStyle(ringColor: .black, ringWidth: 2)
             )
 
             VStack(alignment: .leading, spacing: KnockTokens.spacingXS) {
@@ -133,7 +133,7 @@ struct DiaryDetailView: View {
 
     private func contentPanel(_ detail: DiaryDetailItem) -> some View {
         let blocks = DiaryBodyBlock.parse(detail.content)
-        return KnockPanel(cornerRadius: 24, padding: KnockTokens.spacingXL) {
+        return KnockPanel(cornerRadius: 24, padding: KnockTokens.spacingL) {
             VStack(alignment: .leading, spacing: KnockTokens.spacingL) {
                 if blocks.isEmpty {
                     KnockText("（本篇内容为空）", role: .body, color: KnockTokens.textTertiary, lineSpacing: 8)
@@ -151,7 +151,7 @@ struct DiaryDetailView: View {
                         .font(.system(size: 10, weight: .heavy))
                         .foregroundStyle(KnockTokens.textTertiary)
                         .accessibilityHidden(true)
-                    KnockText("日记仅保存在本机；打开即标记已读", role: .caption, color: KnockTokens.textTertiary, lineSpacing: 2)
+                    KnockText("日记保存在本机，已读状态按代理人记录。", role: .caption, color: KnockTokens.textTertiary, lineSpacing: 2)
                 }
             }
         }

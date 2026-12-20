@@ -1,7 +1,7 @@
 //
 //  FeaturesView.swift
 //  功能 Tab（与 Android 原版 FeaturesScreen 对齐）：
-//  - 动态广场（含未读/新动态角标）
+//  - 绳网（含未读/新动态角标）
 //  - 干员日记（含未读角标）
 //  - 大家的印象（干员对用户的长期印象总结）
 //  - 聊天排行榜（昨日聊天数据排名）
@@ -52,8 +52,8 @@ struct FeaturesView: View {
                     VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
                         KnockGroupTitle(title: "互动", systemImage: "bubble.left.and.text.bubble.right")
                         featureCard(
-                            title: "动态广场",
-                            subtitle: "查看所有代理人发布的动态",
+                            title: "绳网",
+                            subtitle: "看看代理人们的最新动态",
                             systemImage: "bubble.left.and.text.bubble.right.fill",
                             badge: momentBadge
                         ) {

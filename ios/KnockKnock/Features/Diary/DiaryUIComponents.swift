@@ -96,39 +96,6 @@ struct DiaryDaySection: Identifiable {
 
 // MARK: - 未读 chip
 
-/// 未读计数 chip：小圆点 + 文案；0 时显示「全部已读」。
-struct DiaryUnreadChip: View {
-    let count: Int
-
-    private var text: String {
-        count > 0 ? "\(count) 位未读" : "全部已读"
-    }
-
-    var body: some View {
-        HStack(spacing: KnockTokens.spacingXS + 2) {
-            Circle()
-                .fill(count > 0 ? KnockTokens.dangerBright : KnockTokens.textTertiary)
-                .frame(width: 7, height: 7)
-                .accessibilityHidden(true)
-            KnockText(
-                text,
-                role: .captionStrong,
-                color: count > 0 ? KnockTokens.textPrimary : KnockTokens.textSecondary,
-                lineLimit: 1
-            )
-        }
-        .padding(.horizontal, KnockTokens.spacingM)
-        .frame(minHeight: KnockTokens.chipHeight)
-        .background(Capsule(style: .continuous).fill(KnockTokens.rowIconWell))
-        .overlay {
-            Capsule(style: .continuous)
-                .strokeBorder(KnockTokens.strokeSecondary, lineWidth: KnockTokens.strokeWidth)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(count > 0 ? "\(count) 位代理人日记未读" : "全部日记已读")
-    }
-}
-
 // MARK: - 轻量分组标题
 
 /// 日期分组标题：次色小标题 + 发丝线 + 篇数，不用重面板。
@@ -164,37 +131,33 @@ struct DiaryCard: View {
     }
 
     var body: some View {
-        KnockCapsuleCard {
-            HStack(alignment: .top, spacing: KnockTokens.spacingM) {
-                KnockAvatar(avatarId: entry.avatarId, name: entry.operatorName, size: 46)
-
-                VStack(alignment: .leading, spacing: KnockTokens.spacingXS + 1) {
-                    HStack(spacing: KnockTokens.spacingS) {
-                        KnockText(entry.operatorName, role: .rowTitle, lineLimit: 1)
-                        if entry.isUnread {
-                            Circle()
-                                .fill(KnockTokens.dangerBright)
-                                .frame(width: 7, height: 7)
-                                .accessibilityHidden(true)
-                        }
-                        Spacer(minLength: KnockTokens.spacingS)
-                        KnockText(
-                            DiaryDateFormatting.relative(entry.createdAt),
-                            role: .caption,
-                            color: KnockTokens.textTertiary,
-                            lineLimit: 1
-                        )
-                    }
-                    KnockText(
-                        summary,
-                        role: .caption,
-                        color: KnockTokens.textSecondary,
-                        lineSpacing: 3,
-                        lineLimit: 2
-                    )
+        VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
+            HStack(spacing: KnockTokens.spacingS) {
+                KnockAvatar(avatarId: entry.avatarId, name: entry.operatorName, size: 42,
+                            style: KnockAvatarStyle(ringColor: .black, ringWidth: 2))
+                VStack(alignment: .leading, spacing: 3) {
+                    KnockText(entry.operatorName, role: .rowTitle, lineLimit: 2)
+                    KnockText("\(DiaryDateFormatting.relative(entry.createdAt)) · 第 \(entry.version) 篇",
+                              role: .caption, color: KnockTokens.timestampText)
                 }
+                Spacer(minLength: 0)
+                if entry.isUnread {
+                    Image(systemName: "bookmark.fill")
+                        .foregroundStyle(KnockTokens.onElectric)
+                        .frame(width: 26, height: 26)
+                        .background(KnockTokens.unreadFill, in: Circle())
+                }
+                KnockChevron()
             }
+            KnockDivider()
+            KnockText(summary, role: .rowTitle, color: KnockTokens.textSecondary, lineSpacing: 4, lineLimit: 3)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .padding(KnockTokens.spacingL)
+        .background(KnockTokens.feedCard, in: RoundedRectangle(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(KnockTokens.strokeSecondary))
+        .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             "\(entry.operatorName)的日记，\(DiaryDateFormatting.relative(entry.createdAt))，\(entry.isUnread ? "未读" : "已读")"

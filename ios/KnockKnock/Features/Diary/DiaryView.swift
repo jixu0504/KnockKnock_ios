@@ -36,7 +36,8 @@ struct DiaryView: View {
     @State private var isLoading = false
     @State private var errorText: String?
     @State private var selectedEntry: DiaryEntryItem?
-    @State private var loadedOnce = false
+    @State private var query = ""
+    @State private var requestID = 0
     @State private var fixtureLine = ""
     @State private var automationResult = ""
     /// 列表分页（纯前端渐进展示，不改变桥层一次性返回的数据）。
@@ -50,20 +51,13 @@ struct DiaryView: View {
             AmbientBackground(parallax: 0, showsStandee: false)
 
             VStack(spacing: 0) {
-                KnockHeader(title: "干员日记", showsBack: true, onBack: { dismiss() }, trailing: {
+                KnockHeader(title: "代理人日记", showsBack: true, onBack: { dismiss() }, trailing: {
                     KnockCapsuleIconButton(
                         systemImage: "slider.horizontal.3",
                         variant: .neutral,
                         accessibilityLabel: "日记生成管理"
                     ) {
                         showAutoManage = true
-                    }
-                    KnockCapsuleIconButton(
-                        systemImage: "arrow.clockwise",
-                        variant: .neutral,
-                        accessibilityLabel: "刷新日记"
-                    ) {
-                        Task { await reload(initial: false) }
                     }
                 })
 
@@ -89,6 +83,7 @@ struct DiaryView: View {
                 }
                 .scrollIndicators(.hidden)
                 .knockScrollEdgeHidden()
+                .scrollDismissesKeyboard(.interactively)
                 .refreshable { await reload(initial: false) }
             }
         }
@@ -107,10 +102,8 @@ struct DiaryView: View {
             // 从「日记生成管理」返回时刷新列表（可能刚补齐/生成过日记）。
             if !shown { Task { await reload(initial: false) } }
         }
-        .onChange(of: filter) { _, _ in
-            displayLimit = pageSize
-            Task { await reload(initial: false) }
-        }
+        .onChange(of: filter) { _, _ in displayLimit = pageSize }
+        .onChange(of: query) { _, _ in displayLimit = pageSize }
         .task {
             await reload(initial: true)
             // 截图/演示钩子（仅启动参数，对用户路径零影响）：
@@ -131,48 +124,46 @@ struct DiaryView: View {
         }
     }
 
-    // MARK: 页头（大标题 + 未读 chip + 筛选）
-
+    // 未读状态按代理人计算，搜索范围仅为本机列表中的姓名和摘要。
     private var listHeader: some View {
-        VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
-            HStack(alignment: .center, spacing: KnockTokens.spacingM) {
-                VStack(alignment: .leading, spacing: KnockTokens.spacingXXS) {
-                    KnockText("代理人的内心独白", role: .display, lineLimit: 1, minimumScaleFactor: 0.65)
-                    KnockText(summaryText, role: .caption, color: KnockTokens.textSecondary, lineLimit: 1)
-                }
-                Spacer(minLength: KnockTokens.spacingS)
-                DiaryUnreadChip(count: unreadCount)
-            }
-
-            KnockSegmentedBar(
-                items: DiaryFilter.allCases.map {
-                    KnockSegmentItem(value: $0, title: $0.rawValue)
-                },
-                selection: $filter,
-                height: KnockTokens.segmentedSmallHeight,
-                showsIcons: false
-            )
+        VStack(spacing: KnockTokens.spacingM) {
+            KnockSearchBar(placeholder: "搜索代理人或日记摘要", text: $query)
+            KnockSegmentedBar(items: [
+                KnockSegmentItem(value: DiaryFilter.all, title: "全部 \(totalCount) 篇", systemImage: "book.closed.fill"),
+                KnockSegmentItem(value: DiaryFilter.unread, title: "未读 \(unreadCount) 位", systemImage: "bookmark.fill")
+            ], selection: $filter, height: 44)
         }
-        .padding(.bottom, KnockTokens.spacingXS)
     }
 
-    private var summaryText: String {
-        if totalCount == 0 { return "还没有写下日记" }
-        return "共 \(totalCount) 篇日记"
+    private var keyword: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private var matches: [DiaryEntryItem] {
+        entries.filter { entry in
+            (!filter.unreadOnly || entry.isUnread) &&
+                (keyword.isEmpty || entry.operatorName.localizedCaseInsensitiveContains(keyword)
+                    || entry.summary.localizedCaseInsensitiveContains(keyword))
+        }
     }
 
     // MARK: 内容（骨架 / 空态 / 分组列表 / 加载更多）
 
     @ViewBuilder
     private var diaryContent: some View {
+        let results = matches
         if isLoading && entries.isEmpty {
             VStack(spacing: KnockTokens.spacingM) {
                 ForEach(0..<3, id: \.self) { _ in DiaryCardSkeleton() }
             }
-        } else if entries.isEmpty && !isLoading {
+        } else if results.isEmpty && !keyword.isEmpty {
+            KnockEmptyState(title: "没有匹配的日记",
+                            message: filter == .unread ? "试试在全部日记中搜索。" : "试试另一个名字或摘要关键词。",
+                            systemImage: "magnifyingglass",
+                            actionTitle: filter == .unread ? "搜索全部日记" : "清空搜索",
+                            action: { if filter == .unread { filter = .all } else { query = "" } })
+        } else if results.isEmpty && errorText == nil {
             emptyPanel
         } else {
-            let sections = DiaryDaySection.sections(from: displayedEntries)
+            let sections = DiaryDaySection.sections(from: Array(results.prefix(displayLimit)))
             ForEach(sections) { section in
                 DiarySectionHeader(title: section.bucket.title, count: section.entries.count)
                 ForEach(section.entries) { entry in
@@ -185,30 +176,26 @@ struct DiaryView: View {
                 }
             }
 
-            loadMoreFooter
+            loadMoreFooter(count: results.count)
         }
     }
 
-    private var displayedEntries: [DiaryEntryItem] {
-        Array(entries.prefix(displayLimit))
-    }
-
     @ViewBuilder
-    private var loadMoreFooter: some View {
-        if entries.count > displayLimit {
+    private func loadMoreFooter(count: Int) -> some View {
+        if count > displayLimit {
             Button {
-                displayLimit = min(displayLimit + pageSize, entries.count)
+                displayLimit = min(displayLimit + pageSize, count)
             } label: {
                 HStack(spacing: KnockTokens.spacingS) {
                     Image(systemName: "arrow.down.circle")
                         .font(.system(size: 14, weight: .heavy))
-                    KnockText("加载更多（还有 \(entries.count - displayLimit) 篇）", role: .captionStrong, lineLimit: 1)
+                    KnockText("加载更多（还有 \(count - displayLimit) 篇）", role: .captionStrong, lineLimit: 1)
                 }
                 .frame(maxWidth: .infinity, minHeight: KnockTokens.buttonHeight)
             }
             .buttonStyle(KnockSecondaryButtonStyle(fullWidth: true, height: KnockTokens.buttonHeight))
             .padding(.top, KnockTokens.spacingS)
-        } else if entries.count > pageSize {
+        } else if count > pageSize {
             KnockText("已经到底了", role: .caption, color: KnockTokens.textTertiary)
                 .frame(maxWidth: .infinity)
                 .padding(.top, KnockTokens.spacingS)
@@ -238,10 +225,11 @@ struct DiaryView: View {
 
     private var emptyPanel: some View {
         KnockEmptyState(
-            title: filter == .unread ? "没有未读日记" : "还没有代理人日记",
-            message: filter == .unread
-                ? "未读日记都看完了，去「全部」翻翻以前的独白吧。"
-                : "代理人们还没有写日记；日记会在私聊、动态或关系事件后自动生成。"
+            title: filter == .unread ? "日记都读完了" : "还没有代理人日记",
+            message: filter == .unread ? "可以回到全部日记，重温之前的记录。" : "在日记生成管理中选择代理人，安排写日记的时间。",
+            systemImage: "book.closed",
+            actionTitle: filter == .unread ? "查看全部" : "日记生成管理",
+            action: { if filter == .unread { filter = .all } else { showAutoManage = true } }
         )
     }
 
@@ -265,7 +253,10 @@ struct DiaryView: View {
 
     private func reload(initial: Bool) async {
         if initial { isLoading = true }
-        let result = await environment.bridge.loadDiaryList(unreadOnly: filter.unreadOnly)
+        requestID += 1
+        let current = requestID
+        let result = await environment.bridge.loadDiaryList(unreadOnly: false)
+        guard current == requestID else { return }
         switch result {
         case .success(let snapshot):
             entries = snapshot.items
@@ -277,7 +268,6 @@ struct DiaryView: View {
             DiaryAutomation.add("FAIL ui.reload \(error.message)")
         }
         isLoading = false
-        loadedOnce = true
     }
 
     // MARK: `--diary-selftest` UI 链路

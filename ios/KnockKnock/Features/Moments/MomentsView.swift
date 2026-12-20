@@ -1,6 +1,6 @@
 //
 //  MomentsView.swift
-//  动态广场（T50，与 Android 原版 MomentsScreen 对齐的最小完整面）：
+//  绳网（T50，与 Android 原版 MomentsScreen 对齐的最小完整面）：
 //  - 时间线：头像 / 作者名 / 正文 / 图片 / 相对时间 / 点赞数 / 评论数
 //  - 下拉刷新 + 上滑分页 + 空态 / 加载态 / 错误态
 //  - 发布器：文本 + PhotosPicker 图片（图片先经 shared 媒体入库 → 发布媒体 ID）
@@ -50,7 +50,7 @@ struct MomentsView: View {
             AmbientBackground(parallax: 0, showsStandee: false)
 
             VStack(spacing: 0) {
-                KnockHeader(title: "动态广场", showsBack: true, onBack: { dismiss() }, trailing: {
+                KnockHeader(title: "Inter-Knot", showsBack: true, onBack: { dismiss() }, trailing: {
                     Button { showComposer = true } label: {
                         KnockText("发布", role: .rowTitle, color: KnockTokens.onElectric)
                             .padding(.horizontal, KnockTokens.spacingXL)
@@ -250,7 +250,8 @@ struct MomentsView: View {
             let lane = heights[0] <= heights[1] ? 0 : 1
             lanes[lane].append(item)
             let length = item.text.prefix(41).count
-            heights[lane] += 118 + (item.hasImage ? 150 : 0)
+            let coverHeight = item.hasImage ? 150 : MomentBackdrop.forPost(item).estimatedHeight
+            heights[lane] += 118 + coverHeight
                 + 21 * ((length + 9) / 10) + (length > 40 ? 44 : 0)
         }
         return (lanes[0], lanes[1])
@@ -435,6 +436,29 @@ extension MomentItem {
 
 // MARK: - 图片缩略图 / 全屏
 
+// 装饰图只用于列表，不写入媒体库或动态正文。
+private enum MomentBackdrop: String, CaseIterable {
+    case moon = "KnotMoon", harbor = "KnotHarbor", stars = "KnotStars", sunset = "KnotSunset"
+
+    var estimatedHeight: Int {
+        switch self {
+        case .moon: 228
+        case .harbor: 119
+        case .stars: 152
+        case .sunset: 210
+        }
+    }
+
+    static func forPost(_ item: MomentItem) -> Self {
+        let text = item.text.prefix(96)
+        if ["海边", "海风", "帆船", "港口", "沙滩"].contains(where: { text.contains($0) }) { return .harbor }
+        if ["日落", "晚霞", "夕阳", "黄昏"].contains(where: { text.contains($0) }) { return .sunset }
+        if ["星空", "流星", "星星"].contains(where: { text.contains($0) }) { return .stars }
+        if ["月亮", "月光", "夜景", "末班车"].contains(where: { text.contains($0) }) { return .moon }
+        return allCases[Int(item.id.magnitude % UInt64(allCases.count))]
+    }
+}
+
 private struct MomentFeedCard<Menu: View, Interactions: View>: View {
     let item: MomentItem
     let openImage: () -> Void
@@ -447,7 +471,12 @@ private struct MomentFeedCard<Menu: View, Interactions: View>: View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18,
                                            bottomTrailingRadius: 3, topTrailingRadius: 18)
         VStack(alignment: .leading, spacing: 0) {
-            if item.hasImage && !missing {
+            if !item.hasImage {
+                Image(MomentBackdrop.forPost(item).rawValue)
+                    .resizable()
+                    .scaledToFit()
+                    .accessibilityHidden(true)
+            } else if !missing {
                 let ratio = cover.map { $0.size.width / max(1, $0.size.height) } ?? 1
                 Button(action: openImage) {
                     Rectangle().fill(KnockTokens.row)
@@ -467,7 +496,7 @@ private struct MomentFeedCard<Menu: View, Interactions: View>: View {
                     KnockAvatar(avatarId: item.authorAvatarId, name: item.authorName, size: 34)
                         .padding(3)
                         .background(KnockTokens.feedCard, in: Circle())
-                        .padding(.top, item.hasImage && !missing ? -27 : 0)
+                        .padding(.top, missing ? 0 : -27)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
                         KnockText(item.authorName, role: .captionStrong, lineLimit: 2)
@@ -1171,7 +1200,7 @@ struct OperatorMomentComposerView: View {
                         } else if roles.isEmpty {
                             KnockEmptyState(
                                 title: "还没有角色",
-                                message: "先去联系人页添加一位代理人，再来让它在动态广场发一条动态。"
+                                message: "先去联系人页添加一位代理人，再来让它在绳网发一条动态。"
                             )
                         } else if filteredRoles.isEmpty {
                             KnockEmptyState(
