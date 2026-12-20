@@ -109,7 +109,7 @@ class KnowledgeBaseContextBuilder(
                     vectorService.searchWithEmbedding(VectorSearchRequest(
                     ownerType = "knowledge_base", ownerId = book.id, query = query, embeddingSignature = activeSignature,
                     limit = perBookResults,
-                    minScore = if (prioritizeGroupTerms) 0.0 else 0.12, candidateLimit = candidateLimit,
+                    minScore = 0.12, candidateLimit = candidateLimit, prioritizeGroupTerms = prioritizeGroupTerms,
                 ), queryEmbedding)
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
@@ -119,8 +119,7 @@ class KnowledgeBaseContextBuilder(
             }.orEmpty()
             results.forEach { result ->
                 val text = result.content.substringAfter("正文：", result.content).trim().escapeReservedMarkers()
-                val matched = if (prioritizeGroupTerms) GroupKnowledgeQuery.matchLength(query, result.content) else 0
-                if (matched == 0 && result.similarity < 0.12) return@forEach
+                val matched = if (prioritizeGroupTerms) result.lexicalScore.toInt() else 0
                 val score = if (matched > 0) 2.0 + matched else result.similarity
                 if (text.isNotBlank()) candidates += KnowledgeBaseRecallPolicy.Candidate(book.name.escapeReservedMarkers(), text, score, order)
             }

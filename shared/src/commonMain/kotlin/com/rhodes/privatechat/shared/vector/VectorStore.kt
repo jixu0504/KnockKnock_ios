@@ -57,6 +57,7 @@ data class VectorSearchRequest(
     val candidateSourceType: String = "",
     val preferRecentCandidates: Boolean = false,
     val maxCreatedAt: Long = Long.MAX_VALUE,
+    val prioritizeGroupTerms: Boolean = false,
 )
 
 interface VectorStoreGateway {

@@ -2,6 +2,7 @@ package com.rhodes.privatechat.shared.vector
 
 import com.rhodes.privatechat.shared.domain.memory.MemoryVectorFormatter
 import kotlinx.datetime.Clock
+import com.rhodes.privatechat.shared.knowledge.GroupKnowledgeQuery
 
 import com.rhodes.privatechat.shared.db.DatabaseWrapper
 import com.rhodes.privatechat.shared.db.DatabaseDispatcher
@@ -115,7 +116,9 @@ class LocalVectorStoreGateway(
             }
             if (page.isEmpty()) break
             val ranked = withContext(kotlinx.coroutines.Dispatchers.Default) { scoreCandidates(page, request, now, request.sourceKinds) }
-            top = (top + ranked).sortedByDescending { it.similarity }.take(request.limit)
+            top = (top + ranked).sortedWith(
+                compareByDescending<VectorMemory> { it.lexicalScore }.thenByDescending { it.similarity }
+            ).take(request.limit)
             cursor = page.last().id
             if (page.size < 128) break
         }
@@ -244,7 +247,10 @@ class LocalVectorStoreGateway(
                 } else {
                     return@mapNotNull null
                 }
-                if (score < request.minScore) return@mapNotNull null
+                // Rank before each page is truncated. Keep the original cosine score intact.
+                val exact = if (request.prioritizeGroupTerms && request.ownerType == "knowledge_base")
+                    GroupKnowledgeQuery.matchLength(request.query, row.content) else 0
+                if (exact == 0 && score < request.minScore) return@mapNotNull null
                 VectorMemory(
                     id = row.id,
                     ownerType = row.ownerType,
@@ -260,10 +266,11 @@ class LocalVectorStoreGateway(
                     createdAt = row.createdAt,
                     expiresAt = row.expiresAt,
                     similarity = score,
+                    lexicalScore = exact.toDouble(),
                     originMemoryId = MemoryVectorFormatter.originMemoryId(row.id),
                 ) to score
             }
-            .sortedByDescending { it.second }
+            .sortedWith(compareByDescending<Pair<VectorMemory, Double>> { it.first.lexicalScore }.thenByDescending { it.second })
             .take(request.limit)
             .map { it.first }
     }

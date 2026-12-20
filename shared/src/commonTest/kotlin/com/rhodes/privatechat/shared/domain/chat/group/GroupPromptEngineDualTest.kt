@@ -29,10 +29,17 @@ class GroupPromptEngineDualTest {
         val v2 = runBlocking { fixture(configure = ::richContext) }
         legacy.h.settings.promptEngineV2Enabled = false
         v2.h.settings.promptEngineV2Enabled = true
+        // A greeting deliberately bypasses knowledge retrieval. Benchmark a substantive turn.
+        val prompt = request(requestText = "月港码头怎么去？")
+        for (fixture in listOf(legacy, v2)) {
+            val messages = assemble(fixture, prompt).apiMessages
+            assertTrue(messages.any { "知识库召回_UNIQUE" in it.content })
+            assertTrue(messages.any { "群记忆_UNIQUE" in it.content })
+        }
         comparePromptAssembly(
             "group-offline",
-            legacy = { assemble(legacy).apiMessages },
-            v2 = { assemble(v2).apiMessages },
+            legacy = { assemble(legacy, prompt).apiMessages },
+            v2 = { assemble(v2, prompt).apiMessages },
         )
     }
 
