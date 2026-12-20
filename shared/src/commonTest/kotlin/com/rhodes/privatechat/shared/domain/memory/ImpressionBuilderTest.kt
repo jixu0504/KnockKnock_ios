@@ -12,6 +12,13 @@ import kotlin.test.assertTrue
  * T81 印象构建规则：L2/L3 按事实键聚合、层级映射、置信度公式（含封顶）、空输入与兜底键。
  */
 class ImpressionBuilderTest {
+    @Test fun perspectiveKeepsUncertaintyAndIntent() {
+        assertEquals("印象里，你好像喜欢柠檬茶", ImpressionNarrative.perspective("用户", "prefer", "柠檬茶", "positive", true))
+        assertEquals("我记得，你打算去海边", ImpressionNarrative.perspective("user", "plan", "去海边", "positive", false))
+        assertTrue(ImpressionNarrative.perspective("用户", "prefer", "甜食", "negative", false)!!.contains("否定"))
+        assertEquals(null, ImpressionNarrative.perspective("relationship", "promise", "汇总", "positive", false))
+    }
+
     @Test
     fun aggregateShowsSpecificMemories() {
         for ((key, text) in listOf("用户|prefer" to "你喜欢冰美式。", "relationship|promise" to "你们约好周末去看电影。")) {

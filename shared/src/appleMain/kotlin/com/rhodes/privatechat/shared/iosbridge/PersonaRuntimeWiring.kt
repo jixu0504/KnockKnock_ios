@@ -1,5 +1,6 @@
 package com.rhodes.privatechat.shared.iosbridge
 
+import com.rhodes.privatechat.shared.domain.memory.ImpressionNarrative
 import com.rhodes.privatechat.shared.data.ImpressionRepository
 import com.rhodes.privatechat.shared.db.RhodesDatabase
 import com.rhodes.privatechat.shared.domain.persona.behavior.BehaviorDecisionCoordinator
@@ -73,13 +74,29 @@ internal fun operaImpressionsSource(db: RhodesDatabase): PersonaImpressionSource
     val repo = ImpressionRepository(db)
     val active = repo.listForCharacter(ownerType = "operator", ownerId = request.characterId, characterId = request.characterId, status = "active", limit = 20)
     val frozen = repo.listForCharacter(ownerType = "operator", ownerId = request.characterId, characterId = request.characterId, status = "frozen", limit = 20)
-    (active + frozen).map { row ->
+    val rows = active + frozen
+    val aggregates = rows.filter { ImpressionNarrative.aggregate(it.factKey, it.value) }.map { it.id }.toSet()
+    val edited = repo.editedIds(aggregates.toList())
+    val refs = repo.visibleEvidence(aggregates.toList(), kotlin.time.Clock.System.now().toEpochMilliseconds())
+    rows.mapNotNull { row ->
+        val aggregate = row.id in aggregates
+        // Never pass a private aggregate to a group, or borrow a different session's evidence.
+        val value = if (aggregate) {
+            if (request.surface != PersonaContextSurface.PRIVATE || request.sessionId.isBlank()) return@mapNotNull null
+            val texts = refs[row.id].orEmpty().filter { it.sessionId == request.sessionId }.map { it.content }
+            if (texts.isEmpty()) return@mapNotNull null
+            // A saved summary may include evidence from more than one session.
+            if ((row.id in edited || row.status == "frozen") &&
+                refs[row.id].orEmpty().any { it.sessionId != request.sessionId }) return@mapNotNull null
+            ImpressionNarrative.resolve(row.value, row.id in edited, row.status == "frozen", texts)
+                .takeUnless { it == ImpressionNarrative.unavailable } ?: return@mapNotNull null
+        } else row.value
         PersonaImpressionItem(
             id = row.id,
             characterId = row.characterId,
-            subject = row.subject,
-            predicate = row.predicate,
-            value = row.value,
+            subject = if (aggregate) "相关记忆" else row.subject,
+            predicate = if (aggregate) "记录" else row.predicate,
+            value = value,
             layer = row.layer,
             confidence = row.confidence,
             status = row.status,

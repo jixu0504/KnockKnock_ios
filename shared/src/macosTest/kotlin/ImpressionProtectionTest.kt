@@ -1,0 +1,65 @@
+package com.rhodes.privatechat.shared.iosbridge
+
+import app.cash.sqldelight.driver.native.NativeSqliteDriver
+import com.rhodes.privatechat.shared.data.*
+import com.rhodes.privatechat.shared.db.DatabaseWrapper
+import com.rhodes.privatechat.shared.db.RhodesDatabase
+import com.rhodes.privatechat.shared.domain.memory.ImpressionDraft
+import com.rhodes.privatechat.shared.domain.persona.context.PersonaContextSourceRequest
+import com.rhodes.privatechat.shared.model.*
+import kotlinx.coroutines.runBlocking
+import kotlin.test.*
+
+class ImpressionProtectionTest {
+    private val key = "fact:positive:user|prefer|汇总"
+    private val draft = ImpressionDraft("operator", "a", layer = "ongoing", predicate = "prefer",
+        value = "汇总", factKey = key, confidence = 0.8)
+    private fun testDb(body: suspend (RhodesDatabase, ImpressionRepository) -> Unit) = runBlocking {
+        val driver = NativeSqliteDriver(RhodesDatabase.Schema, "qa-impressions", onConfiguration = { it.copy(inMemory = true) })
+        try {
+            val db = RhodesDatabase(driver)
+            body(db, ImpressionRepository(db))
+        } finally { driver.close() }
+    }
+
+    @Test fun protectHumanDecisions() = testDb { _, repo ->
+        val id = repo.upsert(draft.copy(value = "原文"), 1)
+        suspend fun rebuild(expected: String) {
+            assertEquals(id, repo.upsert(draft.copy(value = "自动内容"), 5))
+            assertEquals(expected, repo.listAllForOwner("operator", "a").single().value)
+        }
+        assertTrue(repo.setStatus("operator", "a", key, "frozen", 2))
+        rebuild("原文")
+        assertTrue(repo.setStatus("operator", "a", key, "active", 6))
+        assertTrue(repo.edit(id, "人工更正", 7))
+        rebuild("人工更正")
+        assertTrue(repo.setStatus("operator", "a", key, "rejected", 8))
+        rebuild("人工更正")
+        assertTrue(repo.listForCharacter("operator", "a", "a").isEmpty())
+        assertTrue(repo.undoReject(id, 9))
+        rebuild("人工更正")
+    }
+
+    @Test fun onlyCurrentPrivateEvidence() = testDb { db, repo ->
+        val memory = MemoryV2Repository(DatabaseWrapper().also { it.injectForTest(db) })
+        val evidence = ImpressionEvidenceRepository(db)
+        val id = repo.upsert(draft, 1)
+        suspend fun seed(text: String, owner: String = "a", session: String = "one", expires: Long = Long.MAX_VALUE) {
+            val mid = memory.insertMemoryItem(MemoryItem(ownerType = "operator", ownerId = owner,
+                memoryLevel = MemoryLevel.L3, memoryType = "event", sourceKind = MemorySourceKind.PRIVATE_CHAT,
+                sessionId = session, content = text, expiresAt = expires))
+            evidence.link(id, mid)
+        }
+        seed("你喜欢柠檬茶")
+        seed("过期", expires = 1)
+        seed("另一位", owner = "b")
+        seed("另一段", session = "two")
+        val request = PersonaContextSourceRequest("a", "one", "t", "pre", "private", "online", "")
+        val source = operaImpressionsSource(db)
+        assertEquals("你喜欢柠檬茶", source.load(request).single().value)
+        assertTrue(source.load(request.copy(surface = "group", groupMemberIds = setOf("a"))).isEmpty())
+        assertTrue(source.load(request.copy(sessionId = "three")).isEmpty())
+        evidence.unlink(id)
+        assertTrue(source.load(request).isEmpty())
+    }
+}

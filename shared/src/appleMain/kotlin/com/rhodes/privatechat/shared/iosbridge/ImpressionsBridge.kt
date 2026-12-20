@@ -9,7 +9,6 @@ import com.rhodes.privatechat.shared.files.MediaDirectory
 import com.rhodes.privatechat.shared.model.Memory
 import com.rhodes.privatechat.shared.domain.memory.ImpressionFilter
 import com.rhodes.privatechat.shared.domain.memory.ImpressionNarrative
-import com.rhodes.privatechat.shared.domain.memory.MemoryParseRules
 import com.rhodes.privatechat.shared.model.MemoryItem
 import com.rhodes.privatechat.shared.model.MemoryLevel
 import com.rhodes.privatechat.shared.model.MemorySourceKind
@@ -86,7 +85,7 @@ class ImpressionsBridge internal constructor(
                 } else {
                     evidenceRepo.list(impressionId).take(EVIDENCE_LIMIT)
                 }
-                val refs = impressionRepo.memoryRefs(rows.map { it.memoryId })
+                val refs = impressionRepo.visibleEvidence(listOf(impressionId), Clock.System.now().toEpochMilliseconds())[impressionId].orEmpty().associateBy { it.memoryId }
                 val text = rows.joinToString("\n") { row ->
                     val ref = refs[row.memoryId]
                     "${row.memoryId}|${row.weight}|${row.createdAt}|${evidenceSummary(ref?.content)}|${ref?.sessionId.orEmpty()}"
@@ -184,10 +183,11 @@ class ImpressionsBridge internal constructor(
         val allRows = impressionRepo.countAll(OWNER_TYPE_OPERATOR)
         if (pageData.total <= 0L && allRows <= 0L) return null
 
-        val ids = pageData.items.filter { it.value.trim() == MemoryParseRules.CONSOLIDATION_OBJECT }.map { it.id }
-        val texts = impressionRepo.visibleTexts(ids, now)
+        val ids = pageData.items.filter { ImpressionNarrative.aggregate(it.factKey, it.value) }.map { it.id }
+        val texts = impressionRepo.visibleEvidence(ids, now)
+        val edited = impressionRepo.editedIds(pageData.items.map { it.id })
         val entries = pageData.items
-            .map { row -> toEntry(row, byId[row.ownerId], texts[row.id].orEmpty()) }
+            .map { row -> toEntry(row, byId[row.ownerId], texts[row.id].orEmpty().map { it.content }, row.id in edited) }
             .sortedWith(impressionComparator())
         val layerCounts = impressionRepo.countVisibleByLayer(OWNER_TYPE_OPERATOR)
         return ImpressionsSnapshotDto(
@@ -215,10 +215,10 @@ class ImpressionsBridge internal constructor(
             .sortedWith(impressionComparator())
     }
 
-    private fun toEntry(row: Impression, operator: Operator?, texts: List<String> = emptyList()): ImpressionEntryDto {
+    private fun toEntry(row: Impression, operator: Operator?, texts: List<String> = emptyList(), edited: Boolean = false): ImpressionEntryDto {
         val level = levelOfLayer(row.layer)
-        val aggregate = row.value.trim() == MemoryParseRules.CONSOLIDATION_OBJECT
-        val content = if (aggregate) ImpressionNarrative.fromEvidence(texts) else impressionContent(row)
+        val aggregate = ImpressionNarrative.aggregate(row.factKey, row.value)
+        val content = if (aggregate) ImpressionNarrative.resolve(row.value, edited, row.status == "frozen", texts) else impressionContent(row, edited)
         return ImpressionEntryDto(
             id = row.id,
             impressionId = row.id,
@@ -234,7 +234,13 @@ class ImpressionsBridge internal constructor(
             eventTime = "",
             createdAt = row.firstSeenAt,
             updatedAt = if (row.lastConfirmedAt > 0) row.lastConfirmedAt else row.updatedAt,
-            sourceLabel = SOURCE_IMPRESSIONS,
+            sourceLabel = when {
+                edited -> "你修订过的印象"
+                row.status == "frozen" -> "已确认保留"
+                aggregate -> "根据相关记忆整理"
+                row.confidence < 0.75 -> "初步印象，仍需确认"
+                else -> "来自相处记录"
+            },
             importance = 0,
             isLegacy = false,
             confidence = row.confidence,
@@ -574,10 +580,13 @@ class ImpressionsBridge internal constructor(
      * 印象正文：结构化事实拼成「主体+谓词+客体」短句（如「用户喜欢川菜」）；
      * 无结构化键的条目直接用 value（ImpressionBuilder 已把旧内容截到 120 字）。
      */
-    private fun impressionContent(row: Impression): String {
+    private fun impressionContent(row: Impression, edited: Boolean): String {
         val value = row.value.trim()
         val subject = row.subject.trim()
         val predicate = row.predicate.trim()
+        if (edited && (value.startsWith("你") || value.startsWith("我"))) return value
+        ImpressionNarrative.perspective(subject, predicate, value, row.polarity,
+            !edited && row.status != "frozen" && row.confidence < 0.75)?.let { return it }
         if (subject.equals("relationship", ignoreCase = true)) {
             return when (predicate) {
                 "promise" -> "关于你们的约定：$value"

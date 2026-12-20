@@ -89,15 +89,17 @@ class ImpressionRepository(private val db: RhodesDatabase) {
                 )
                 queries.lastInsertedImpressionId().executeAsOne()
             } else {
+                val protected = existing.status != ACTIVE ||
+                    queries.editedImpressionIds(listOf(existing.id)).executeAsOneOrNull() != null
                 queries.updateImpressionByFactKey(
-                    draft.characterId.ifBlank { existing.characterId },
-                    draft.layer,
-                    draft.subject,
-                    draft.predicate,
-                    draft.value,
-                    draft.polarity,
-                    draft.confidence,
-                    draft.tone,
+                    if (protected) existing.characterId else draft.characterId.ifBlank { existing.characterId },
+                    if (protected) existing.layer else draft.layer,
+                    if (protected) existing.subject else draft.subject,
+                    if (protected) existing.predicate else draft.predicate,
+                    if (protected) existing.valueText else draft.value,
+                    if (protected) existing.polarity else draft.polarity,
+                    if (protected) existing.confidence else draft.confidence,
+                    if (protected) existing.tone else draft.tone,
                     existing.evidenceCount + draft.evidenceCount.coerceAtLeast(0).toLong(),
                     mergeFirstSeen(existing.firstSeenAt, draft.firstSeenAt),
                     maxOf(existing.lastConfirmedAt, draft.lastConfirmedAt),
@@ -256,12 +258,15 @@ class ImpressionRepository(private val db: RhodesDatabase) {
         }
     }
 
-    /** 证据 → 记忆正文摘要与会话 id（证据展示用；记忆已删除的 id 不返回）。 */
-    internal suspend fun visibleTexts(ids: List<Long>, now: Long): Map<Long, List<String>> =
+    internal suspend fun visibleEvidence(ids: List<Long>, now: Long): Map<Long, List<ImpressionMemoryRef>> =
         withContext(Dispatchers.Default) {
             if (ids.isEmpty()) emptyMap() else queries.visibleImpressionTexts(ids, now)
-                .executeAsList().groupBy({ it.impressionId }, { it.body })
+                .executeAsList().groupBy({ it.impressionId }, { ImpressionMemoryRef(it.memoryId, it.body, it.sessionId) })
         }
+
+    internal suspend fun editedIds(ids: List<Long>): Set<Long> = withContext(Dispatchers.Default) {
+        if (ids.isEmpty()) emptySet() else queries.editedImpressionIds(ids).executeAsList().toSet()
+    }
 
     suspend fun memoryRefs(memoryIds: Collection<Long>): Map<Long, ImpressionMemoryRef> =
         withContext(Dispatchers.Default) {

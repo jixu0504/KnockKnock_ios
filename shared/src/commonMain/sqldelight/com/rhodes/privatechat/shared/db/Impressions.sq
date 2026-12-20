@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS impressions (
 CREATE INDEX IF NOT EXISTS impressions_owner ON impressions(ownerType, ownerId, status, layer);
 
 -- T83 人工纠正审计：编辑正文 / 拒绝 / 撤销拒绝 / 冻结 / 解冻都留一条不可变记录。
--- 只追加不更新，供“改了什么、从什么状态到什么状态”追溯；不参与页面读取。
+-- 只追加不更新，供“改了什么、从什么状态到什么状态”追溯；用于保护人工编辑。
 CREATE TABLE IF NOT EXISTS impression_history (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   impressionId INTEGER NOT NULL,
@@ -137,8 +137,11 @@ UPDATE impressions SET status = ?, updatedAt = ? WHERE id = ?;
 selectMemoryRefs:
 SELECT id, content, sessionId FROM memory_items WHERE id IN ?;
 
+editedImpressionIds:
+SELECT DISTINCT impressionId FROM impression_history WHERE action = 'edit' AND impressionId IN ?;
+
 visibleImpressionTexts:
-SELECT i.id AS impressionId, m.content AS body
+SELECT i.id AS impressionId, m.content AS body, m.id AS memoryId, m.sessionId AS sessionId
 FROM impressions i
 JOIN memory_impression_evidence e ON e.impressionId = i.id
 JOIN memory_items m ON m.id = e.memoryId
