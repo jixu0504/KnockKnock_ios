@@ -332,14 +332,18 @@ final class AppGraphClient {
                 if let error {
                     continuation.resume(returning: .failure(BridgeError(message: error)))
                 } else {
-                    continuation.resume(returning: .success(dtos.map(SessionItem.init(dto:))))
+                    let visible = dtos.filter {
+                        SessionVisibility.canOpen($0.id) && SessionVisibility.canOpen($0.operatorId)
+                    }
+                    continuation.resume(returning: .success(visible.map(SessionItem.init(dto:))))
                 }
             }
         }
     }
 
     func findSession(id: String) async -> SessionItem? {
-        await withCheckedContinuation { continuation in
+        guard SessionVisibility.canOpen(id) else { return nil }
+        return await withCheckedContinuation { continuation in
             graph.sessions().find(sessionId: id) { dto, error in
                 assertMainQueue()
                 if error != nil {

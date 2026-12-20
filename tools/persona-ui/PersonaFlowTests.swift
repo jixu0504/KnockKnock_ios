@@ -199,6 +199,36 @@ final class PersonaFlowTests: XCTestCase {
         app.launch()
         return app
     }
+
+    @MainActor func testRegularGroupsWithoutTemporaryEntry() throws {
+        try requireGlossarySimulator()
+        continueAfterFailure = false
+        let app = launch("contacts")
+        XCTAssertTrue(app.buttons["新建角色"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["临时群聊"].exists)
+        app.buttons["群聊"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["新建群聊"].waitForExistence(timeout: 8))
+        app.buttons["展开群聊分区"].firstMatch.tap()
+        let group = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "群聊 ")).firstMatch
+        XCTAssertTrue(group.waitForExistence(timeout: 10))
+        group.tap()
+        XCTAssertTrue(app.buttons["群成员"].waitForExistence(timeout: 10))
+        app.buttons["更多群聊操作"].tap()
+        XCTAssertTrue(app.buttons["清空聊天记录"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["删除临时群"].exists)
+    }
+    @MainActor func testRetiredGroupLinksStayOnHome() throws {
+        try requireGlossarySimulator()
+        continueAfterFailure = false
+        for path in ["group/tmpgroup_demo", "chat?sessionId=tmpgroup_demo"] {
+            let app = launch(path)
+            XCTAssertTrue(app.buttons["会话菜单"].waitForExistence(timeout: 20))
+            Thread.sleep(forTimeInterval: 3)
+            XCTAssertTrue(app.buttons["会话菜单"].isHittable)
+            XCTAssertFalse(app.buttons["群成员"].exists)
+        }
+    }
+
     @MainActor func testBelleBuiltinPreview() throws {
         try requireGlossarySimulator()
         continueAfterFailure = false

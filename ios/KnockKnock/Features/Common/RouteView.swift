@@ -18,6 +18,9 @@ struct RouteView: View {
     @ViewBuilder
     private var routedContent: some View {
         switch route {
+        case .chat(let sessionId) where !SessionVisibility.canOpen(sessionId),
+             .groupChat(let sessionId) where !SessionVisibility.canOpen(sessionId):
+            Text("此会话已停用")
         case .chat(let sessionId):
             ChatView(sessionId: sessionId)
 

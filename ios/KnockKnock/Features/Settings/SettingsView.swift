@@ -59,7 +59,7 @@ struct SettingsView: View {
                     VStack(spacing: KnockTokens.spacingXL) {
                         SettingsKnockPageTitle(
                             title: "设置",
-                            subtitle: "敲敲 · 本机离线可用"
+                            subtitle: "敲敲 · 偏好与本机数据"
                         )
                         .padding(.horizontal, KnockTokens.spacingXS)
 
@@ -185,7 +185,7 @@ struct SettingsView: View {
             KnockPanel {
                 VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
                     HStack(spacing: KnockTokens.spacingM) {
-                        KnockRowGlyph(systemImage: "checkmark.seal.fill", tint: KnockTokens.electric, size: 36)
+                        KnockRowGlyph(systemImage: "checkmark.seal.fill", tint: KnockTokens.textPrimary, size: 36)
                         VStack(alignment: .leading, spacing: KnockTokens.spacingXXS) {
                             KnockText("本地数据已就绪", role: .rowTitle, lineLimit: 1)
                             KnockText(
@@ -196,13 +196,13 @@ struct SettingsView: View {
                             )
                         }
                         Spacer(minLength: KnockTokens.spacingS)
-                        KnockBadge(text: "离线", variant: .neutral)
+                        KnockBadge(text: "本机", variant: .neutral)
                     }
 
                     KnockDivider()
 
                     KnockText(
-                        "会话、记忆与设置均保存在本机，离线可用；导入的备份在重启后换入。",
+                        "离线可查看本机会话与记忆。使用在线模型回复需要联网。导入备份后，请重启应用完成恢复。",
                         role: .caption,
                         color: KnockTokens.textSecondary,
                         lineSpacing: 2
@@ -410,13 +410,13 @@ struct SettingsView: View {
                         router.settingsPath.append(Route.settingsPromptEngineV2)
                     } label: {
                         HStack(spacing: KnockTokens.spacingS) {
-                            KnockRowGlyph(systemImage: "wand.and.stars", tint: KnockTokens.electric, size: 36)
+                            KnockRowGlyph(systemImage: "wand.and.stars", tint: KnockTokens.textPrimary, size: 36)
                             VStack(alignment: .leading, spacing: 2) {
                                 KnockText("提示词引擎 V2", role: .rowTitle, lineLimit: 1)
                                 KnockText(
                                     promptEngineV2.isEnabled
-                                        ? "已开启（默认）· 查看角色当前情绪/精力/心情/状态"
-                                        : "已关闭（使用旧版）· 查看角色当前状态",
+                                        ? "已开启 · 查看角色状态"
+                                        : "使用旧版 · 查看角色状态",
                                     role: .caption,
                                     color: KnockTokens.textSecondary,
                                     lineLimit: 2
@@ -431,6 +431,7 @@ struct SettingsView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .frame(minHeight: 44)
                     .accessibilityLabel("查看提示词引擎 V2 运行状态")
                     Toggle("", isOn: Binding(
                         get: { promptEngineV2.isEnabled },
@@ -438,7 +439,9 @@ struct SettingsView: View {
                     ))
                     .labelsHidden()
                     .toggleStyle(SwitchToggleStyle(tint: KnockTokens.electric))
+                    .frame(minWidth: 52, minHeight: 44)
                     .accessibilityLabel("启用提示词引擎 V2")
+                    .accessibilityHint("切换下一轮聊天使用的提示词引擎")
                     .accessibilityValue(promptEngineV2.isEnabled ? "开" : "关")
                 }
                 .frame(minHeight: 44)

@@ -15,6 +15,7 @@
 //
 
 import PhotosUI
+import ImageIO
 import SwiftUI
 
 struct MomentsView: View {
@@ -49,13 +50,16 @@ struct MomentsView: View {
 
             VStack(spacing: 0) {
                 KnockHeader(title: "动态广场", showsBack: true, onBack: { dismiss() }, trailing: {
-                    KnockCapsuleIconButton(
-                        systemImage: "square.and.pencil",
-                        variant: .accent,
-                        accessibilityLabel: "发布动态"
-                    ) {
-                        showComposer = true
+                    Button { showComposer = true } label: {
+                        KnockText("发布", role: .rowTitle, color: KnockTokens.onElectric)
+                            .padding(.horizontal, KnockTokens.spacingXL)
+                            .frame(minHeight: 32)
+                            .background(KnockTokens.electric, in: Capsule())
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("发布动态")
                 })
 
                 ScrollView {
@@ -73,9 +77,7 @@ struct MomentsView: View {
                         } else if items.isEmpty && !isLoading {
                             KnockEmptyState(
                                 title: "还没有动态",
-                                message: "代理人们还没有发布动态。先写一条，记录今天和代理人们的训练日常吧。",
-                                actionTitle: "发布第一条动态",
-                                action: { showComposer = true }
+                                message: "点右上角「发布」，分享今天的新鲜事。"
                             )
                         } else {
                             ForEach(items) { item in
@@ -214,94 +216,56 @@ struct MomentsView: View {
     // MARK: - 顶部概览卡（真实计数）
 
     private var headerPanel: some View {
-        KnockPanel(padding: KnockTokens.spacingM) {
-            HStack(spacing: KnockTokens.spacingM) {
-                KnockRowGlyph(systemImage: "bubble.left.and.text.bubble.right.fill", size: 38)
-                VStack(alignment: .leading, spacing: KnockTokens.spacingXXS) {
-                    KnockText("代理人动态", role: .rowTitle, lineLimit: 1)
-                    KnockText(
-                        "\(items.count) 条动态\(badgeText.isEmpty ? "" : " · \(badgeText)")",
-                        role: .caption,
-                        color: KnockTokens.textSecondary,
-                        lineLimit: 1
-                    )
-                }
-                Spacer(minLength: 0)
-                // 038-A：指定角色发动态（发布入口旁；角色选择 + 可选引导语 → 以该角色身份落库）
-                KnockCapsuleIconButton(
-                    systemImage: "person.crop.circle.badge.plus",
-                    variant: .neutral,
-                    accessibilityLabel: "指定角色发动态"
-                ) {
-                    showOperatorComposer = true
-                }
-                .accessibilityIdentifier("moment-operator-publish")
-                Button {
-                    showComposer = true
-                } label: {
-                    Label("发布", systemImage: "plus")
-                        .knockFont(.captionStrong)
-                }
-                .buttonStyle(KnockPrimaryButtonStyle(fullWidth: false, height: 34))
-                .accessibilityLabel("发布动态")
+        HStack(spacing: KnockTokens.spacingS) {
+            KnockText("已加载 \(items.count) 条\(badgeText.isEmpty ? "" : " · \(badgeText)")",
+                      role: .captionStrong, color: KnockTokens.textSecondary)
+            Spacer(minLength: 0)
+            Button { showOperatorComposer = true } label: {
+                Label("指定角色", systemImage: "person.crop.circle.badge.plus")
+                    .knockFont(.captionStrong)
+                    .foregroundStyle(KnockTokens.textPrimary)
+                    .padding(.horizontal, KnockTokens.spacingM)
+                    .frame(minHeight: 32)
+                    .background(KnockTokens.row, in: Capsule())
+                    .overlay(Capsule().strokeBorder(KnockTokens.stroke))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("指定角色发动态")
+            .accessibilityIdentifier("moment-operator-publish")
         }
     }
 
     // MARK: - 时间线卡片
 
     private func momentCard(_ item: MomentItem) -> some View {
-        KnockPanel {
-            VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
-                HStack(alignment: .top, spacing: KnockTokens.spacingM) {
-                    KnockAvatar(avatarId: item.authorAvatarId, name: item.authorName, size: 44)
-
-                    VStack(alignment: .leading, spacing: KnockTokens.spacingXS) {
-                        HStack(spacing: KnockTokens.spacingXS) {
-                            KnockText(item.authorName, role: .rowTitle, lineLimit: 1)
-                            if item.isMine {
-                                KnockBadge(text: "我", variant: .neutral)
+        MomentFeedCard(item: item, openImage: { fullscreenImage = item }) {
+            if item.isMine {
+                // 动态操作菜单：敲敲自绘面板（替代系统 `Menu` 的 iOS 26 液态玻璃）
+                Button {
+                    KnockMenuCenter.shared.present(
+                        KnockMenuPresentation(actions: [
+                            KnockMenuAction("删除动态", systemImage: "trash", role: .destructive) {
+                                deleteTarget = item
                             }
-                            Spacer(minLength: 0)
-                            KnockText(item.createdAtText, role: .caption, color: KnockTokens.textTertiary, lineLimit: 1)
-                            if item.isMine {
-                                // 动态操作菜单：敲敲自绘面板（替代系统 `Menu` 的 iOS 26 液态玻璃）
-                                Button {
-                                    KnockMenuCenter.shared.present(
-                                        KnockMenuPresentation(actions: [
-                                            KnockMenuAction("删除动态", systemImage: "trash", role: .destructive) {
-                                                deleteTarget = item
-                                            }
-                                        ])
-                                    )
-                                } label: {
-                                    Image(systemName: "ellipsis")
-                                        .font(.system(size: 13, weight: .heavy))
-                                        .foregroundStyle(KnockTokens.textSecondary)
-                                        .frame(width: 32, height: 26)
-                                        .background(Capsule(style: .continuous).fill(KnockTokens.rowIconWell))
-                                        .frame(minHeight: 44)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("动态操作")
-                                .accessibilityIdentifier("moment-menu-\(item.id)")
-                            }
-                        }
-
-                        if !item.text.isEmpty {
-                            KnockText(item.text, role: .body, lineSpacing: 4)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-
-                        if item.hasImage {
-                            MomentImageThumb(imageId: item.imageId) {
-                                fullscreenImage = item
-                            }
-                        }
-                    }
+                        ])
+                    )
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 13, weight: .heavy))
+                        .foregroundStyle(KnockTokens.textSecondary)
+                        .frame(width: 32, height: 26)
+                        .background(Capsule(style: .continuous).fill(KnockTokens.rowIconWell))
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
-
+                .buttonStyle(.plain)
+                .accessibilityLabel("动态操作")
+                .accessibilityIdentifier("moment-menu-\(item.id)")
+            }
+        } interactions: {
+            VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
                 // 评论区预览（前 2 条，含回复缩进）
                 if let comments = commentsByMoment[item.id], !comments.isEmpty {
                     VStack(alignment: .leading, spacing: KnockTokens.spacingXS) {
@@ -340,6 +304,7 @@ struct MomentsView: View {
                         Task { await toggleLike(item) }
                     }
                     .accessibilityLabel(item.isLiked ? "取消点赞" : "点赞")
+                    .accessibilityValue(String(item.likeCount))
 
                     KnockPillActionButton(
                         title: "\(item.commentCount)",
@@ -349,6 +314,7 @@ struct MomentsView: View {
                         commentTarget = item
                     }
                     .accessibilityLabel("评论")
+                    .accessibilityValue(String(item.commentCount))
 
                     Spacer(minLength: 0)
                 }
@@ -506,40 +472,129 @@ extension MomentItem {
 
 // MARK: - 图片缩略图 / 全屏
 
-struct MomentImageThumb: View {
-    let imageId: String
-    var onTap: () -> Void
+private struct MomentFeedCard<Menu: View, Interactions: View>: View {
+    let item: MomentItem
+    let openImage: () -> Void
+    @ViewBuilder let menu: () -> Menu
+    @ViewBuilder let interactions: () -> Interactions
+    @State private var cover: UIImage?
+    @State private var missing = false
 
     var body: some View {
-        let path = AppGraphClient.shared.momentImagePath(imageId: imageId)
-        if let uiImage = path.isEmpty ? nil : UIImage(contentsOfFile: path) {
-            Image(uiImage: uiImage)
-                .resizable()
-                .scaledToFill()
-                .frame(maxWidth: .infinity)
-                .frame(height: 180)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(KnockTokens.strokeSecondary, lineWidth: KnockTokens.strokeWidth)
+        VStack(alignment: .leading, spacing: 0) {
+            if let cover {
+                Button(action: openImage) {
+                    Rectangle().fill(KnockTokens.row)
+                        .aspectRatio(4.0 / 3.0, contentMode: .fit)
+                        .overlay { Image(uiImage: cover).resizable().scaledToFill() }
+                        .clipped()
+                        .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
-                .onTapGesture(perform: onTap)
-                .accessibilityLabel("动态图片")
-        } else {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(KnockTokens.row)
-                .frame(height: 120)
-                .overlay {
-                    Label("图片无法显示", systemImage: "photo")
-                        .knockFont(.captionStrong)
+                .buttonStyle(.plain)
+                .accessibilityLabel("查看\(item.authorName)的动态原图")
+            }
+            VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
+                HStack(alignment: .top, spacing: KnockTokens.spacingS) {
+                    KnockAvatar(avatarId: item.authorAvatarId, name: item.authorName, size: 44)
+                        .padding(3)
+                        .background(KnockTokens.panel, in: Circle())
+                        .padding(.top, cover == nil ? 0 : -28)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: KnockTokens.spacingXXS) {
+                        HStack {
+                            KnockText(item.authorName, role: .rowTitle)
+                            if item.isMine { KnockBadge(text: "我") }
+                        }
+                        KnockText(item.createdAtText, role: .caption, color: KnockTokens.timestampText)
+                    }
+                    .accessibilityElement(children: .combine)
+                    Spacer(minLength: 0)
+                    menu()
+                }
+                if !item.text.isEmpty { MomentExcerpt(text: item.text) }
+                if missing {
+                    Label("原图暂不可用", systemImage: "photo.badge.exclamationmark")
+                        .knockFont(.caption)
                         .foregroundStyle(KnockTokens.textSecondary)
                 }
-                .overlay {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(KnockTokens.strokeSecondary, lineWidth: KnockTokens.strokeWidth)
+                interactions()
+            }
+            .padding(.horizontal, KnockTokens.spacingL)
+            .padding(.vertical, KnockTokens.spacingM)
+        }
+        .background(KnockTokens.panel)
+        .clipShape(RoundedRectangle(cornerRadius: KnockTokens.panelRadius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: KnockTokens.panelRadius, style: .continuous)
+            .strokeBorder(KnockTokens.stroke, lineWidth: KnockTokens.strokeWidth))
+        .task(id: item.imageId) {
+            cover = nil
+            missing = false
+            guard item.hasImage else { return }
+            let path = AppGraphClient.shared.momentImagePath(imageId: item.imageId)
+            let thumbnail = await MomentThumbnails.load(path)
+            guard !Task.isCancelled else { return }
+            cover = thumbnail
+            missing = thumbnail == nil
+        }
+    }
+}
+
+private enum MomentThumbnails {
+    @MainActor static let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.totalCostLimit = 32 * 1024 * 1024
+        return cache
+    }()
+
+    @MainActor static func load(_ path: String) async -> UIImage? {
+        guard !path.isEmpty else { return nil }
+        if let hit = cache.object(forKey: path as NSString) { return hit }
+        let result = await Task.detached(priority: .utility) { () -> CGImage? in
+            guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil) else { return nil }
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: 1200
+            ]
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        }.value
+        guard let result else { return nil }
+        let image = UIImage(cgImage: result)
+        cache.setObject(image, forKey: path as NSString, cost: result.bytesPerRow * result.height)
+        return image
+    }
+}
+
+private struct MomentExcerpt: View {
+    let text: String
+    @State private var expanded = false
+    @State private var fullHeight: CGFloat = 0
+    @State private var shortHeight: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        let full = KnockText(text, role: .body, lineSpacing: 4).fixedSize(horizontal: false, vertical: true)
+        let short = KnockText(text, role: .body, lineSpacing: 4, lineLimit: 3).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 0) {
+            if expanded || size.isAccessibilitySize {
+                full
+            } else {
+                short.frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shortHeight = $0 }
+                    .background {
+                        full.hidden().accessibilityHidden(true)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
+                    }
+            }
+            if !size.isAccessibilitySize && (expanded || fullHeight > shortHeight + 1) {
+                Button { expanded.toggle() } label: {
+                    KnockText(expanded ? "收起" : "展开全文", role: .captionStrong, color: KnockTokens.feedLink)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
-                .accessibilityLabel("图片无法显示")
+                .buttonStyle(.plain)
+            }
         }
     }
 }

@@ -251,6 +251,9 @@ struct KnockGalleryView: View {
 
                 KnockSegmentedBar(items: tabItems, selection: $selectedTab)
 
+                KnockSegmentedBar(items: filterItems, selection: $selectedFilter, height: KnockTokens.segmentedSmallHeight,
+                                  showsIcons: false, secondarySelection: true)
+
                 KnockFilterBar(items: filterItems, selection: $selectedFilter) {
                     KnockDropdown(items: filterItems, selection: $selectedFilter)
                 }

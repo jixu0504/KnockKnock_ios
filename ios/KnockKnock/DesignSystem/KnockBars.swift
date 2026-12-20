@@ -62,16 +62,30 @@ struct KnockSearchBar: View {
     }
 
     var body: some View {
-        HStack(spacing: KnockTokens.spacingM) {
+        HStack(spacing: 0) {
             TextField("", text: $text, prompt: promptText)
                 .textFieldStyle(.plain)
                 .font(KnockTypography.font(.rowTitle, dynamicTypeSize: dynamicTypeSize))
                 .foregroundStyle(KnockTokens.textPrimary)
-                .tint(KnockTokens.electric)
+                .tint(KnockTokens.textPrimary)
                 .submitLabel(.search)
                 .focused($isFocused)
                 .onSubmit { onSubmit?() }
                 .accessibilityLabel(placeholder)
+
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                    isFocused = true
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(KnockTokens.textSecondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("清空搜索")
+            }
 
             // 1pt 竖分隔线（搜索条款式细节）
             Rectangle()
@@ -86,13 +100,14 @@ struct KnockSearchBar: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 15, weight: .heavy))
                     .foregroundStyle(KnockTokens.textPrimary)
-                    .frame(width: 28, height: 28)
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("搜索")
         }
-        .padding(.horizontal, KnockTokens.spacingL)
+        .padding(.leading, KnockTokens.spacingL)
+        .padding(.trailing, KnockTokens.spacingXS)
         .frame(minHeight: KnockTokens.searchHeight)
         .background(Capsule(style: .continuous).fill(KnockTokens.searchField))
         .overlay(
@@ -125,6 +140,7 @@ struct KnockSegmentedBar<Value: Hashable>: View {
     var height: CGFloat
     var showsIcons: Bool
     var showsTitles: Bool
+    var secondarySelection: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
@@ -134,13 +150,15 @@ struct KnockSegmentedBar<Value: Hashable>: View {
         selection: Binding<Value>,
         height: CGFloat = KnockTokens.segmentedHeight,
         showsIcons: Bool = true,
-        showsTitles: Bool = true
+        showsTitles: Bool = true,
+        secondarySelection: Bool = false
     ) {
         self.items = items
         self._selection = selection
         self.height = height
         self.showsIcons = showsIcons
         self.showsTitles = showsTitles
+        self.secondarySelection = secondarySelection
     }
 
     /// 36pt（二级）用小字号，44pt（一级）用 Tab 字号。
@@ -162,7 +180,7 @@ struct KnockSegmentedBar<Value: Hashable>: View {
         }
         // 整条胶囊撑满可用宽度：各槽等宽（frame(maxWidth: .infinity)），首尾与容器内边距对称
         .frame(maxWidth: .infinity)
-        .padding(KnockTokens.segmentedInset)
+        .padding(.horizontal, KnockTokens.segmentedInset)
         .frame(minHeight: height)
         .background(Capsule(style: .continuous).fill(KnockTokens.panel))
         .overlay(
@@ -183,7 +201,7 @@ struct KnockSegmentedBar<Value: Hashable>: View {
             // 槽位等宽、内容（图标+文字）槽内水平垂直居中；
             // 选中黄胶囊撑满所在槽位（等分长度，与一级 TabBar 一致）。
             segmentContent(item, isSelected: isSelected)
-                .frame(maxWidth: .infinity, minHeight: innerMinHeight)
+                .frame(maxWidth: .infinity, minHeight: max(44, height))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -197,13 +215,13 @@ struct KnockSegmentedBar<Value: Hashable>: View {
             if showsIcons, let systemImage = item.systemImage {
                 Image(systemName: systemImage)
                     .font(.system(size: showsTitles ? (isSmall ? 12 : 14) : (isSmall ? 13 : 16), weight: .heavy))
-                    .foregroundStyle(isSelected ? KnockTokens.onElectric : KnockTokens.textPrimary)
+                    .foregroundStyle(isSelected && !secondarySelection ? KnockTokens.onElectric : KnockTokens.textPrimary)
             }
             if showsTitles {
                 KnockText(
                     item.title,
                     role: isSmall ? .captionStrong : .tabLabel,
-                    color: isSelected ? KnockTokens.onElectric : KnockTokens.textPrimary,
+                    color: isSelected && !secondarySelection ? KnockTokens.onElectric : KnockTokens.textPrimary,
                     lineLimit: 1,
                     minimumScaleFactor: 0.85
                 )
@@ -216,10 +234,10 @@ struct KnockSegmentedBar<Value: Hashable>: View {
             if isSelected {
                 // 选中黄胶囊 + 浅蓝外圈（计划书 1.2 关键细节）
                 Capsule(style: .continuous)
-                    .fill(KnockTokens.electric)
+                    .fill(secondarySelection ? KnockTokens.rowPressed : KnockTokens.electric)
                     .overlay {
                         Capsule(style: .continuous)
-                            .strokeBorder(KnockTokens.electricRing, lineWidth: KnockTokens.strokeWidth)
+                            .strokeBorder(secondarySelection ? KnockTokens.textSecondary : KnockTokens.electricRing, lineWidth: KnockTokens.strokeWidth)
                     }
             }
         }

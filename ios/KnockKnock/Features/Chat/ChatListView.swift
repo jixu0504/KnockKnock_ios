@@ -59,7 +59,7 @@ struct ChatListView: View {
 
     var body: some View {
         ZStack {
-            KnockCamoBackground()
+            KnockCamoBackground(megaTextOpacity: 0.78)
 
             ScrollView {
                 LazyVStack(spacing: KnockTokens.spacingM) {
@@ -125,6 +125,9 @@ struct ChatListView: View {
         HStack(spacing: KnockTokens.spacingM) {
             KnockBrandMark()
             Spacer(minLength: KnockTokens.spacingS)
+            KnockCapsuleIconButton(systemImage: "plus", variant: .accent, accessibilityLabel: "新建会话") {
+                router.openNewChat()
+            }
             KnockCapsuleIconButton(
                 systemImage: "ellipsis",
                 variant: .neutral,
@@ -167,7 +170,7 @@ struct ChatListView: View {
             // 与原版一致：聊天主页空态只有「暂无聊天记录」；新建入口在联系人 Tab。
             KnockEmptyState(
                 title: "暂无聊天记录",
-                message: "所有会话可能都已被移除主页，或尚未创建会话。新建聊天请到「联系人」Tab。",
+                message: "点右上角加号，选择聊天对象。",
                 systemImage: "bubble.left.and.bubble.right"
             )
         } else if filteredSessions.isEmpty {
@@ -188,7 +191,7 @@ struct ChatListView: View {
             ProgressView()
                 .controlSize(.small)
                 .tint(KnockTokens.electric)
-            KnockText("读取 shared 会话…", role: .caption, color: KnockTokens.textSecondary)
+            KnockText("正在读取会话…", role: .caption, color: KnockTokens.textSecondary)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, KnockTokens.spacingL)
@@ -235,7 +238,7 @@ struct ChatListView: View {
             .accessibilityHidden(true)
         } trailing: {
             VStack(alignment: .trailing, spacing: 6) {
-                KnockText(session.lastTimeText, role: .caption, color: KnockTokens.textTertiary, lineLimit: 1)
+                KnockText(session.lastTimeText, role: .caption, color: KnockTokens.timestampText, lineLimit: 1)
                 HStack(spacing: 4) {
                     if session.isPinned {
                         Image(systemName: "pin.fill")
@@ -286,11 +289,8 @@ struct ChatListView: View {
     }
 
     private func open(_ session: SessionItem) {
-        // 0.4.3：群聊语义同时含既有群 `group_*` 与临时群 `tmpgroup_*`。
-        // 临时群已从主页列表过滤（见 reload），此处防御路由——深链 / 旧数据 / 未来入口
-        // 打开临时群时仍进群聊页，不会错误落进私聊页。
-        let isGroupLike = session.id.hasPrefix("group_") || session.id.hasPrefix("tmpgroup_")
-        if isGroupLike {
+        guard SessionVisibility.canOpen(session.id) else { return }
+        if session.id.hasPrefix("group_") {
             router.chatPath.append(Route.groupChat(sessionId: session.id))
         } else {
             router.chatPath.append(Route.chat(sessionId: session.id))
@@ -454,14 +454,9 @@ struct ChatListView: View {
 
         switch await environment.bridge.loadSessions() {
         case .success(let items):
-            // 0.4.3：临时群聊（tmpgroup_*）不进主页常驻会话列表。
-            // 临时群是「偶遇场景构建器」、用完即弃，入口固定为
-            // 「联系人 → 临时群聊」分类（需求方要求单开一块以便管理）。
-            let visible = items.filter { !$0.id.hasPrefix("tmpgroup_") }
-            sessions = visible
+            sessions = items
             errorText = nil
-            let hiddenTemp = items.count - visible.count
-            SelfTestLog.add("sessions list loaded count=\(visible.count) hiddenTempGroups=\(hiddenTemp) first=\(visible.first?.id ?? "-") pinned=\(visible.filter(\.isPinned).map(\.id))")
+            SelfTestLog.add("sessions list loaded count=\(items.count)")
         case .failure(let error):
             errorText = error.message
             SelfTestLog.add("sessions list failed error=\(error.message)")

@@ -531,15 +531,6 @@ struct ChatView: View {
 
     // MARK: - 底部组合（错误条 + 引用条 + 输入栏）
 
-    /// 输入框占位：「对{当前对话的代理人名字}说些什么…」（参考敲敲聊天页文案）。
-    private var inputPlaceholder: String {
-        let name = model.title
-        let bare = (name.hasPrefix("「") && name.hasSuffix("」") && name.count > 2)
-            ? String(name.dropFirst().dropLast())
-            : name
-        return "对\(bare)说些什么…"
-    }
-
     /// 表情取证钩子（仅启动参数；普通启动直接返回）：--emoji-picker-demo / --emoji-send <id>。
     private func runEmojiLaunchHooksIfNeeded() async {
         let args = ProcessInfo.processInfo.arguments
@@ -580,7 +571,7 @@ struct ChatView: View {
             GlassInputBar(
                 text: $model.draft,
                 isStreaming: model.isStreaming,
-                placeholder: inputPlaceholder,
+                placeholder: "输入消息",
                 onSend: { model.send() },
                 onCancel: { model.cancel() },
                 onAddAttachment: { isPhotoPickerPresented = true },

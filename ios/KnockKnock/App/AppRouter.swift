@@ -183,6 +183,7 @@ final class AppRouter: ObservableObject {
     // MARK: 导航动作
 
     func openChat(sessionId: String) {
+        guard SessionVisibility.canOpen(sessionId) else { return }
         selectedTab = .chat
         chatPath = NavigationPath()
         chatPath.append(Route.chat(sessionId: sessionId))
@@ -206,6 +207,7 @@ final class AppRouter: ObservableObject {
 
     /// T43：打开群聊（联系人页群聊分区分组 / 深链 rhodes://group/{id}）
     func openGroupChat(sessionId: String) {
+        guard SessionVisibility.canOpen(sessionId) else { return }
         selectedTab = .chat
         chatPath = NavigationPath()
         chatPath.append(Route.groupChat(sessionId: sessionId))
@@ -253,6 +255,8 @@ final class AppRouter: ObservableObject {
         let scheme = target.scheme
         let host = target.host
         let segments = target.segments
+        if ["chat", "group", "groups"].contains(host), let id = segments.first,
+           !SessionVisibility.canOpen(id) { return false }
 
         lastHandledLink = url.absoluteString
         SelfTestLog.add("deeplink url=\(url.absoluteString) scheme=\(scheme) host=\(host) segments=\(segments)")

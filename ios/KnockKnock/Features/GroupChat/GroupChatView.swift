@@ -37,8 +37,6 @@ struct GroupChatView: View {
     @State private var pendingDelete: GroupBubbleRow?
     /// 0.4.2：群聊操作「⋯」→ 清空聊天记录 的二次确认
     @State private var showsClearConfirm = false
-    /// 0.4.3 R4：临时群「⋯ → 删除临时群」二次确认
-    @State private var showsDeleteTempConfirm = false
     /// 群聊模式切换弹窗（线上 / 线下 / 导演）
     @State private var isModePickerPresented = false
 
@@ -83,27 +81,6 @@ struct GroupChatView: View {
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .task {
             await model.load()
-            // 0.4.3 验收钩子：临时群「连续性」验证——发一条导演指令 → 等回复 → dump 实际注入的
-            // 成员私聊背景（证明角色读到了对应私聊消息与记忆）。仅启动参数触发，一次性。
-            if GroupContinuityHook.didRun == false,
-               ProcessInfo.processInfo.arguments.contains("--tempgroup-continuity-selftest") {
-                GroupContinuityHook.didRun = true
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
-                GroupSelfTestLog.add("tempgroup continuity start session=\(model.sessionId) isTemp=\(model.isTempGroup)")
-                if !model.isTempGroup {
-                    GroupSelfTestLog.add("tempgroup continuity SKIP: 不是临时群")
-                } else {
-                    model.draft = "便利店门口，两个人撞见彼此，谁都没先开口。"
-                    model.send()
-                    for _ in 0..<90 where model.isStreaming {
-                        try? await Task.sleep(nanoseconds: 1_000_000_000)
-                    }
-                    try? await Task.sleep(nanoseconds: 1_500_000_000)
-                    model.dumpTempGroupContext()
-                    let latest = model.messages.last(where: { !$0.isMe && !$0.text.isEmpty })?.text ?? ""
-                    GroupSelfTestLog.add("tempgroup continuity reply=\(latest.prefix(160))")
-                }
-            }
             // 自动化证据钩子：`--group-open-members` 启动参数直接展开成员 Sheet（无触控环境截图用）
             if ProcessInfo.processInfo.arguments.contains("--group-open-members") {
                 try? await Task.sleep(nanoseconds: 400_000_000)
@@ -112,10 +89,6 @@ struct GroupChatView: View {
             }
         }
         .onDisappear { model.onDisappear() }
-        // 0.4.3 R4：删除临时群成功 → 退出本页（回到联系人「临时群聊」分类）
-        .onChange(of: model.didDeleteGroup) { _, deleted in
-            if deleted { dismiss() }
-        }
         .sheet(isPresented: $model.showMembers) {
             // 0.4.3：Sheet 直接观察 ViewModel（而不是持有 detail 值快照），
             // 这样「移出成员」后 detail 刷新会即时反映到成员列表 / 人数 / 入口可用性。
@@ -161,16 +134,6 @@ struct GroupChatView: View {
             isDestructive: true
         ) {
             model.clearAllMessages()
-        }
-        // 0.4.3 R4「⋯ → 删除临时群」二次确认：临时群是场景构建器，删除只清会话与消息，**记忆保留**。
-        .knockConfirmDialog(
-            isPresented: $showsDeleteTempConfirm,
-            title: "删除这个临时群？",
-            message: "临时群与其中的对白会从本机删除；与角色相关的记忆、关系与印象会保留。此操作不可恢复。",
-            confirmTitle: "删除",
-            isDestructive: true
-        ) {
-            model.deleteTempGroup()
         }
         .knockNoticeDialog(
             isPresented: errorAlertBinding,
@@ -303,70 +266,6 @@ struct GroupChatView: View {
                 try? await Task.sleep(nanoseconds: 700_000_000)
                 await model.setMode("director")
                 GroupSelfTestLog.add("group mode director demo mode=\(model.modeText)")
-            }
-            // 0.4.3 R4 取证：`--tempgroup-chat-demo` 在临时群里发一条导演指令，
-            // 等成员把「偶遇」演出来再停留（截图 / 验证临时群提示词链路；空时间线也能截图）。
-            if ProcessInfo.processInfo.arguments.contains("--tempgroup-chat-demo"),
-               model.isTempGroup,
-               !TempGroupChatDemoGate.didRun {
-                TempGroupChatDemoGate.didRun = true
-                for _ in 0..<40 where !model.hasLoaded {
-                    try? await Task.sleep(nanoseconds: 250_000_000)
-                }
-                try? await Task.sleep(nanoseconds: 800_000_000)
-                if model.rows.isEmpty, !model.isDemo {
-                    model.draft = "电影散场后，两个人在便利店门口撞见彼此，谁都没先开口。"
-                    model.send()
-                    for _ in 0..<180 where model.isStreaming {
-                        try? await Task.sleep(nanoseconds: 500_000_000)
-                    }
-                    try? await Task.sleep(nanoseconds: 1_500_000_000)
-                    GroupSelfTestLog.add(
-                        "tempGroup chat demo sent ok=\(model.rows.contains { $0.kind == .incoming }) " +
-                        "rows=\(model.rows.count) speakers=\(Set(model.rows.map(\.senderName)).count)"
-                    )
-                } else {
-                    GroupSelfTestLog.add(
-                        "tempGroup chat demo skip rows=\(model.rows.count) demo=\(model.isDemo) " +
-                        "temp=\(model.isTempGroup) mode=\(model.mode)"
-                    )
-                }
-            }
-            // 0.4.3 R4 自检：`--tempgroup-delete-selftest` 走真实删除链路
-            // （与「⋯ → 删除临时群 → 确认」同一个 `model.deleteTempGroup()`），
-            // 断言入口置位（视图 dismiss）+ 外部 sqlite3 复核会话行消失、记忆不变。
-            if ProcessInfo.processInfo.arguments.contains("--tempgroup-delete-selftest"),
-               model.isTempGroup,
-               !TempGroupChatDemoGate.deleteDidRun {
-                TempGroupChatDemoGate.deleteDidRun = true
-                for _ in 0..<40 where !model.hasLoaded {
-                    try? await Task.sleep(nanoseconds: 250_000_000)
-                }
-                try? await Task.sleep(nanoseconds: 700_000_000)
-                GroupSelfTestLog.add(
-                    "tempGroup delete selftest start session=\(model.sessionId) rows=\(model.rows.count)"
-                )
-                model.deleteTempGroup()
-                for _ in 0..<60 where !model.didDeleteGroup {
-                    try? await Task.sleep(nanoseconds: 250_000_000)
-                }
-                GroupSelfTestLog.add(
-                    "tempGroup delete selftest RESULT PASS=\(model.didDeleteGroup) didDeleteGroup=" +
-                    "\(model.didDeleteGroup) rows=\(model.rows.count) session=\(model.sessionId) " +
-                    "feedback=\(model.actionFeedback ?? "-")"
-                )
-            }
-            // 0.4.3 R4 取证：`--tempgroup-actions-demo` 临时群里直接展开「⋯」操作菜单
-            // （验收「删除临时群」项存在；截图用）
-            if ProcessInfo.processInfo.arguments.contains("--tempgroup-actions-demo"),
-               model.isTempGroup,
-               !TempGroupChatDemoGate.actionsDidRun {
-                TempGroupChatDemoGate.actionsDidRun = true
-                for _ in 0..<40 where !model.hasLoaded {
-                    try? await Task.sleep(nanoseconds: 250_000_000)
-                }
-                try? await Task.sleep(nanoseconds: 700_000_000)
-                showGroupActions()
             }
             // 0.4.2 群聊删除取证钩子（--group-clear-demo / --group-menu-any-demo / --group-delete-any-demo）：
             // **一次性闸门**：同一进程只跑一次，进群重入 / `.task` 重跑都不会重复触发。
@@ -634,24 +533,16 @@ struct GroupChatView: View {
     /// 唯一入口「清空聊天记录」→ 自绘二次确认 → `clearAllMessages()`
     /// （只删消息域，**记忆与印象保留**）。
     private func showGroupActions() {
-        var actions: [KnockMenuAction] = [
+        let actions: [KnockMenuAction] = [
             KnockMenuAction("清空聊天记录", systemImage: "trash", role: .destructive) {
                 showsClearConfirm = true
             }
         ]
-        // 0.4.3 R4：临时群额外提供「删除临时群」（场景结束后整个归档掉，二次确认）。
-        if model.isTempGroup {
-            actions.append(
-                KnockMenuAction("删除临时群", systemImage: "trash.slash", role: .destructive) {
-                    showsDeleteTempConfirm = true
-                }
-            )
-        }
         KnockMenuCenter.shared.present(
             KnockMenuPresentation(title: "群聊操作", actions: actions)
         )
         GroupSelfTestLog.add(
-            "group view actions opened session=\(model.sessionId) temp=\(model.isTempGroup) " +
+            "group view actions opened session=\(model.sessionId) " +
             "actions=\(actions.map(\.title).joined(separator: "/")) rows=\(model.rows.count)"
         )
     }
@@ -668,16 +559,8 @@ struct GroupChatView: View {
                 .frame(width: 34, height: 34)
                 .accessibilityHidden(true)
             KnockText(model.title, role: .pageTitle, lineLimit: 1, minimumScaleFactor: 0.7)
-            // 0.4.3 R4：临时群在群名旁加「临时」徽标（与既有群一眼区分）
-            if model.isTempGroup {
-                KnockBadge(text: "临时", variant: .chat)
-                    .accessibilityLabel("临时群聊")
-            }
             Spacer(minLength: KnockTokens.spacingS)
-            // 0.4.3 R4：临时群固定导演模式，**不渲染模式切换按钮**（后端 setGroupMode 也会拒绝）。
-            if !model.isTempGroup {
-                modeChip
-            }
+            modeChip
             KnockCapsuleIconButton(
                 systemImage: "person.2.fill",
                 variant: .neutral,
@@ -980,10 +863,8 @@ struct GroupMembersSheet: View {
                     if let detail {
                         infoPanel(detail)
                         autoPanel(detail)
-                        if !model.isTempGroup {
-                            Button("群知识库授权", systemImage: "books.vertical") { showGroupKnowledge = true }
-                                .frame(minHeight: 44)
-                        }
+                        Button("群知识库授权", systemImage: "books.vertical") { showGroupKnowledge = true }
+                            .frame(minHeight: 44)
                         if let removeNotice {
                             removeNoticeRow(removeNotice)
                         }
@@ -1341,20 +1222,7 @@ private enum GroupDeleteDemoHooks {
     static var didRun = false
 }
 
-/// 一次性闸门：`--tempgroup-chat-demo` 在进程内只发一条导演指令（进群重入不再重复发送）。
-@MainActor
-private enum TempGroupChatDemoGate {
-    static var didRun = false
-    static var actionsDidRun = false
-    static var deleteDidRun = false
-}
-
 extension Notification.Name {
     /// T43 自检：请群聊页刷新最新一页（自动化钩子使用）
     static let groupSelfTestRefresh = Notification.Name("rhodeslink.group.selftest.refresh")
-}
-
-/// 0.4.3 临时群连续性验收钩子的一次性闸门（进程级）。
-private enum GroupContinuityHook {
-    static var didRun = false
 }

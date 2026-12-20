@@ -66,8 +66,9 @@ enum KnockTokens {
     static let brandGold = Color(hex: 0xF8D328)
     /// 时间分隔 / 系统胶囊底（实色灰阶，禁用半透明白）。
     static let bubbleSystem = Color.rhodesHex(0xECECE9, 0x1A1A1A)
-    /// 时间分隔文字 `#8A8A8E`（图 A）。
-    static let timestampText = Color.rhodesHex(0x8A8A8E, 0x8A8A8E)
+    /// 深浅色面板上的时间与动态详情链接。
+    static let timestampText = Color.rhodesHex(0x65656A, 0xA2A2A8)
+    static let feedLink = Color.rhodesHex(0x1C55E2, 0x8CC4FF)
 
     // MARK: 危险 / 关闭
 
