@@ -77,6 +77,7 @@ class KnowledgeBaseContextBuilder(
         queryEmbeddingTimeoutMs: Long = KnowledgeBaseRecallPolicy.PRIVATE_QUERY_EMBEDDING_TIMEOUT_MS,
         perBookTimeoutMs: Long = KnowledgeBaseRecallPolicy.PRIVATE_PER_BOOK_TIMEOUT_MS,
         workBudgetMs: Long = KnowledgeBaseRecallPolicy.PRIVATE_WORK_BUDGET_MS,
+        prioritizeGroupTerms: Boolean = false,
     ): Recall {
         if (operatorId.isBlank() || query.isBlank()) return Recall("无", reason = "blank_query")
         val assignments = repository.getAssignments(operatorId).filter { it.enabled && (allowedBookIds == null || it.knowledgeBaseId in allowedBookIds) }
@@ -108,7 +109,7 @@ class KnowledgeBaseContextBuilder(
                     vectorService.searchWithEmbedding(VectorSearchRequest(
                     ownerType = "knowledge_base", ownerId = book.id, query = query, embeddingSignature = activeSignature,
                     limit = perBookResults,
-                    minScore = 0.12, candidateLimit = candidateLimit,
+                    minScore = if (prioritizeGroupTerms) 0.0 else 0.12, candidateLimit = candidateLimit,
                 ), queryEmbedding)
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
@@ -118,7 +119,10 @@ class KnowledgeBaseContextBuilder(
             }.orEmpty()
             results.forEach { result ->
                 val text = result.content.substringAfter("正文：", result.content).trim().escapeReservedMarkers()
-                if (text.isNotBlank()) candidates += KnowledgeBaseRecallPolicy.Candidate(book.name.escapeReservedMarkers(), text, result.similarity, order)
+                val matched = if (prioritizeGroupTerms) GroupKnowledgeQuery.matchLength(query, result.content) else 0
+                if (matched == 0 && result.similarity < 0.12) return@forEach
+                val score = if (matched > 0) 2.0 + matched else result.similarity
+                if (text.isNotBlank()) candidates += KnowledgeBaseRecallPolicy.Candidate(book.name.escapeReservedMarkers(), text, score, order)
             }
         }
         if (candidates.isEmpty()) {
@@ -128,7 +132,8 @@ class KnowledgeBaseContextBuilder(
                 assignedBooks = assignments.size,
             )
         }
-        val selected = KnowledgeBaseRecallPolicy.selectTop(candidates, maxEntries)
+        val exact = if (prioritizeGroupTerms) candidates.filter { it.score > 1.0 } else emptyList()
+        val selected = KnowledgeBaseRecallPolicy.selectTop(exact.ifEmpty { candidates }, maxEntries)
         val rendered = renderCandidates(selected, maxChars)
         return Recall(
             text = rendered,

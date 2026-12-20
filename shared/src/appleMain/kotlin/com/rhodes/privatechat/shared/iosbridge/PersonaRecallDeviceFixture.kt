@@ -67,7 +67,7 @@ internal object PersonaRecallDeviceFixture {
         if (configuration?.isConfigured == false) return "NO_CONFIGURED_MODEL"
         val client = resolver?.let { RealProviderStreamingClient(it, fixedConfig = configuration) }
         val driver = NativeSqliteDriver(RhodesDatabase.Schema, "persona-recall-qa", onConfiguration = { it.copy(inMemory = true) })
-        val suite = "com.xsbcjx.knockknock.beta.qa-recall"
+        val suite = "com.xsbcjx.knockknock.beta.qa-recall." + platform.Foundation.NSUUID().UUIDString
         val defaults = NSUserDefaults(suiteName = suite)
         defaults.removePersistentDomainForName(suite)
         try {
@@ -98,7 +98,7 @@ internal object PersonaRecallDeviceFixture {
                     val text = "$query $marker"
                     repo.knowledgeBases.save(
                         KnowledgeBase(id, id, text, createdAt = now, updatedAt = now),
-                        listOf(KnowledgeBaseChunk("${id}_chunk", id, 0, content = text, createdAt = now, updatedAt = now)),
+                        listOf(KnowledgeBaseChunk("${id}_chunk", id, 0, content = text, sourceHeading = query, userKeywords = "星砂密令", createdAt = now, updatedAt = now)),
                     )
                     check(wiring.knowledgeBase.indexBook(id).succeeded == 1) { "INDEX" }
                 }
@@ -123,8 +123,8 @@ internal object PersonaRecallDeviceFixture {
                 memory("group", groupA, groupB, MemorySourceKind.GROUP_CHAT, "QA_WRONG_GROUP")
                 check(wiring.memoryV2.repairMemoryIndex().repaired >= 6) { "MEMORY_INDEX" }
 
-                suspend fun groupMessages(id: String, text: String) = groups.promptAssembler.assemble(
-                    GroupPromptBuildRequest(id, "合成群", "online", false, false, "qa_a，$text", text,
+                suspend fun groupMessages(id: String, text: String, auto: Boolean = false) = groups.promptAssembler.assemble(
+                    GroupPromptBuildRequest(id, "合成群", "online", auto, false, if (auto) "" else text, text,
                         text, emptySet(), null, null, false, { 0L }),
                 ).apiMessages
                 suspend fun privateMessages(session: ChatSession, text: String) = wiring.promptAssembler.build(
@@ -134,7 +134,7 @@ internal object PersonaRecallDeviceFixture {
                 fun gate(messages: List<AiMessage>, own: Set<String>, tag: String): Int {
                     val seen = messages.flatMap { markers.findAll(it.content).map { match -> match.value }.toList() }.toSet()
                     check(own.containsAll(seen)) { "SCOPE_$tag" }
-                    check(seen == own) { "MISSING_$tag" }
+                    check(seen == own) { "MISSING_${tag}_" + (own - seen).map { it.split("_")[1] }.sorted().joinToString("_") }
                     return seen.size
                 }
                 data class Sample(val tag: String, val messages: List<AiMessage>)
@@ -159,7 +159,21 @@ internal object PersonaRecallDeviceFixture {
                     }
                 }
                 // Audit the entire batch before issuing any request.
-                if (client == null) return@coroutineScope "PASS recall and scope"
+                if (client == null) {
+                    for ((session, suffix) in listOf(groupA to "A", groupB to "B")) {
+                        for ((text, auto) in listOf("星砂密令" to false, "它是什么？" to false, "" to true, "晚安！" to false)) {
+                            val messages = groupMessages(session, text, auto)
+                            val seen = messages.flatMap { markers.findAll(it.content).map { hit -> hit.value }.toList() }.toSet()
+                            check(setOf("QA_GK_$suffix", "QA_GM_$suffix").containsAll(seen)) { "SCOPE_group_extra" }
+                            val expected = text != "晚安！"
+                            check(("QA_GK_$suffix" in seen) == expected) {
+                                when { auto -> "MISSING_auto"; text == "星砂密令" -> "MISSING_alias"
+                                    expected -> "MISSING_followup"; else -> "SCOPE_greeting" }
+                            }
+                        }
+                    }
+                    return@coroutineScope "PASS recall and scope"
+                }
                 buildList {
                     add("PASS recall and scope")
                     for ((tag, messages) in pending) {

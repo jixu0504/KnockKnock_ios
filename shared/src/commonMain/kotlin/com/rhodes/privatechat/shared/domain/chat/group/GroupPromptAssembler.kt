@@ -16,6 +16,7 @@ import com.rhodes.privatechat.shared.domain.plf.PlfPromptRequest
 import com.rhodes.privatechat.shared.domain.plf.PlfSurface
 import com.rhodes.privatechat.shared.model.AiMessage
 import com.rhodes.privatechat.shared.model.ChatMessage
+import com.rhodes.privatechat.shared.knowledge.GroupKnowledgeQuery
 import com.rhodes.privatechat.shared.model.ChatSession
 import com.rhodes.privatechat.shared.model.GroupTurnState
 import com.rhodes.privatechat.shared.model.Operator
@@ -524,7 +525,11 @@ class DefaultGroupPromptAssembler(
             "无"
         } else {
             optional(GroupOptionalContext.KNOWLEDGE_RECALL, request, "无") {
-                val query = requestText.ifBlank { groupPlotSummary.ifBlank { groupSummary } }
+                val auto = request.isAuto || request.autoSpeak
+                val history = if (GroupKnowledgeQuery.needsHistory(requestText, auto)) store.getMessagesSync(groupId) else emptyList()
+                val query = GroupKnowledgeQuery.compose(requestText, auto, groupId, restartAt,
+                    request.batchIds + listOfNotNull(request.sourceMessageId, request.retryMessageId), history)
+                if (query.isEmpty()) return@optional "无"
                 contextSource.scopedBlock(groupId, GroupOptionalContext.KNOWLEDGE_RECALL, query, activeMembers, groupPlotSummary, groupSummary)
             }.ifBlank { "无" }
         }

@@ -101,6 +101,23 @@ class GroupPromptEngineDualTest {
 
     private fun systemOf(messages: List<AiMessage>): String = messages.first { it.role == "system" }.content
 
+    @Test
+    fun scopedGroupFollowUpAndAutoUseOnlyRecentGroupText() = runBlocking {
+        val f = fixture { h ->
+            h.context.blocks[GroupOptionalContext.KNOWLEDGE_BINDINGS] = "bound"
+            h.context.blocks[GroupOptionalContext.KNOWLEDGE_RECALL] = "BOOK_MARKER"
+            h.seedUserMessage(groupId = g, id = 40, content = "月港码头", timestamp = 4000)
+            h.seedUserMessage(groupId = "group_other", id = 41, content = "OTHER_MARKER", timestamp = 4100)
+        }
+        for (auto in listOf(false, true)) {
+            val messages = assemble(f, request(isAuto = auto, requestText = if (auto) "" else "它在哪？")).apiMessages
+            assertTrue(f.h.context.lastKnowledgeQuery.contains("月港码头"))
+            assertTrue(messages.any { "BOOK_MARKER" in it.content })
+            assertTrue(messages.none { "OTHER_MARKER" in it.content })
+        }
+        assertTrue(assemble(f, request(requestText = "晚安！")).apiMessages.none { "BOOK_MARKER" in it.content })
+    }
+
     private suspend fun richContext(h: GroupEngineHarness) {
         h.settings.setMemoryInjectionAllowed("group_chat", "RELATIONSHIP", true)
         h.settings.setMemoryInjectionAllowed("group_chat", "MEMBER_PRIVATE_CHAT", true)

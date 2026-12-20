@@ -63,19 +63,25 @@ internal class GroupRecallSource(
             maxEntries = 4,
             maxChars = 1400,
             allowedBookIds = ids,
+            perBookResults = 10,
+            prioritizeGroupTerms = true,
         ).text
     }
 
     private suspend fun memory(groupId: String, query: String): String {
         if (!settings.memoryV2Enabled || query.isBlank()) return ""
         val now = Clock.System.now().toEpochMilliseconds()
-        val candidates = vectors.recall("group", groupId, query, limit = 12, minScore = 0.25, now = now)
+        val candidates = vectors.recall("group", groupId, query, limit = 12, minScore = 0.0, now = now)
+        // A long exact phrase can be diluted by the rest of a short chat turn.
+        val phrases = query.takeLast(320).split('，', '。', '？', ',', '?', '\n').map { it.trim() }.filter { it.length >= 4 }
+        val strong = candidates.filter { it.similarity >= 0.25 }.mapTo(mutableSetOf()) { it.originMemoryId }
         val ids = candidates.mapNotNull { it.originMemoryId.takeIf { id -> id > 0 } }.distinct()
         val active = repo.memoryV2.getActiveMemoryItemsByIds(ids, now).associateBy { it.id }
         val restartAt = settings.getSessionRestartAt(groupId)
         return ids.asSequence().mapNotNull(active::get).filter {
             it.ownerType == "group" && it.ownerId == groupId && it.sessionId == groupId &&
-                it.sourceKind == MemorySourceKind.GROUP_CHAT && it.createdAt >= restartAt && it.content.isNotBlank()
+                it.sourceKind == MemorySourceKind.GROUP_CHAT && it.createdAt >= restartAt && it.content.isNotBlank() &&
+                (it.id in strong || phrases.any { phrase -> it.content.contains(phrase) })
         }.take(4).joinToString("\n") { "- ${KnowledgeBaseRecallPolicy.escapeReferenceText(it.content.take(200))}" }
     }
 }

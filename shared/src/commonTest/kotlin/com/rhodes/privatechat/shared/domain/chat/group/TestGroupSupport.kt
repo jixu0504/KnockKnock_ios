@@ -242,6 +242,7 @@ class GroupEngineHarness(
 
 /** 可配置上下文源（默认空注入，测试按需喂块）。 */
 class FakeGroupContextSource : GroupContextSource {
+    var lastKnowledgeQuery = ""
     var operators: List<Operator> = emptyList()
     val blocks = mutableMapOf<GroupOptionalContext, String>()
     var inMemoryRoster: List<Operator>? = null
@@ -254,7 +255,10 @@ class FakeGroupContextSource : GroupContextSource {
         members: List<Operator>,
         groupPlotSummary: String,
         groupSummary: String,
-    ): String = blocks[block].orEmpty()
+    ): String {
+        if (block == GroupOptionalContext.KNOWLEDGE_RECALL) lastKnowledgeQuery = requestText
+        return blocks[block].orEmpty()
+    }
 }
 
 /** 可配置 extras（会话清单/角色名册/摘要）。 */
