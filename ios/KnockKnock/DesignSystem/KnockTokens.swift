@@ -56,8 +56,10 @@ enum KnockTokens {
     static let bubbleOutgoingText = Color(hex: 0xFFFFFF)
     /// 聊天顶栏浮动条底（参考图实测 `#080808` / 浅色白）。
     static let chatHeaderBar = Color.rhodesHex(0xFFFFFF, 0x080808)
-    /// 聊天消息面板底（参考图实测 `#050505` / 浅色白）。
-    static let chatPanel = Color.rhodesHex(0xFFFFFF, 0x050505)
+    static let chatRow = Color.rhodesHex(0xF7F7F5, 0x292929)
+    static let unreadFill = Color(hex: 0xFFE248)
+    /// 聊天消息面板底（参考图实测 `#050505` / 浅色灰，区分白色来信气泡）。
+    static let chatPanel = Color.rhodesHex(0xECEDEF, 0x050505)
     /// 输入栏「+」圆钮底（参考图实测 `#292929` / 浅色 `#E4E4E0`）。
     static let plusCircle = Color.rhodesHex(0xE4E4E0, 0x292929)
     /// 白色输入框在浅色主题下的分层描边。
@@ -68,7 +70,9 @@ enum KnockTokens {
     static let bubbleSystem = Color.rhodesHex(0xECECE9, 0x1A1A1A)
     /// 深浅色面板上的时间与动态详情链接。
     static let timestampText = Color.rhodesHex(0x65656A, 0xA2A2A8)
-    static let feedLink = Color.rhodesHex(0x1C55E2, 0x8CC4FF)
+    static let feedLink = Color.rhodesHex(0x1C55E2, 0x38ACFF)
+    static let feedCard = Color.rhodesHex(0xFFFFFF, 0x222222)
+    static let feedOutline = Color.rhodesHex(0xCACAC6, 0x000000)
 
     // MARK: 危险 / 关闭
 

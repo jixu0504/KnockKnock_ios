@@ -80,7 +80,19 @@ struct ChatView: View {
             }
             // Mac 分栏里右栏已是一块独立面板：再铺一层 chatPanel（纯黑）会在面板上
             // 切出一个色差明显的黑框，消息与输入栏会与左栏底色脱节，故分栏时留透明。
-            .background(embeddedInSplit ? Color.clear : KnockTokens.chatPanel)
+            .background {
+                if !embeddedInSplit {
+                    KnockTokens.chatPanel
+                    KnockDotOverlay().opacity(0.5)
+                }
+            }
+            .overlay {
+                if !embeddedInSplit {
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .strokeBorder(KnockTokens.stroke, lineWidth: KnockTokens.strokeWidth)
+                        .allowsHitTesting(false)
+                }
+            }
             .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
             .padding(.horizontal, embeddedInSplit ? 0 : KnockTokens.screenPadding)
             .padding(.bottom, 4)
@@ -363,11 +375,8 @@ struct ChatView: View {
         }
     }
 
-    // MARK: - 顶栏（标题真居中 + 模式小按钮在名称下方）
+    // MARK: - 顶栏
 
-    /// 图 A 顶栏：返回胶囊在左、标题块**真水平居中**（两侧等宽占位，不被按钮挤压），
-    /// 标题/副标题左对齐随块居中；模式切换小胶囊在聊天名称下方（线上/线下/导演）。
-    /// 参考图聊天顶栏：浮动圆角黑条 = 返回 + 黄色手机标识 + 左对齐名称 + 右侧模式胶囊。
     private var header: some View {
         HStack(spacing: KnockTokens.spacingS) {
             if !embeddedInSplit { backButton }
@@ -376,31 +385,19 @@ struct ChatView: View {
                 .scaledToFit()
                 .frame(width: 34, height: 34)
                 .accessibilityHidden(true)
-            // H3：心跳紧贴标题右侧、与标题垂直居中；标题过长时优先压缩标题，
-            // 指示器固定 44×22 不换行/不被裁切。
-            HStack(spacing: KnockTokens.spacingXS) {
-                KnockText(model.title, role: .pageTitle, lineLimit: 1, minimumScaleFactor: 0.7)
-                    .layoutPriority(0)
-            }
-            .frame(minWidth: 0)
-            Spacer(minLength: KnockTokens.spacingS)
-            // 边距平衡：右侧只有 modeChip，补 spacingS 右侧内边距，
-            // 与左侧 back 30 + spacingS + icon 34 + spacingS 的视觉重量对齐。
+            KnockText(model.title, role: .pageTitle, lineLimit: 1, minimumScaleFactor: 0.7)
+            Spacer(minLength: 0)
             modeChip
                 .padding(.trailing, KnockTokens.spacingS)
         }
         .padding(.horizontal, KnockTokens.spacingM)
-        .frame(height: 50)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(KnockTokens.chatHeaderBar)
-        )
+        .frame(minHeight: 54)
+        .background(KnockTokens.chatHeaderBar, in: Capsule())
+        .overlay(Capsule().strokeBorder(KnockTokens.stroke, lineWidth: KnockTokens.strokeWidth))
         .padding(.horizontal, embeddedInSplit ? 0 : KnockTokens.screenPadding)
         .padding(.top, KnockTokens.spacingXS)
     }
 
-    /// 返回圆胶囊（仅图标，保持顶栏紧凑）。
-    /// 返回圆胶囊（仅图标，保持顶栏紧凑）。
     private var backButton: some View {
         Button {
             dismiss()
@@ -414,6 +411,8 @@ struct ChatView: View {
                     Capsule(style: .continuous)
                         .strokeBorder(KnockTokens.stroke, lineWidth: KnockTokens.strokeWidth)
                 }
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("返回")
@@ -430,13 +429,12 @@ struct ChatView: View {
                     .foregroundStyle(KnockTokens.textSecondary)
             }
             .padding(.horizontal, 10)
-            .frame(minHeight: 26)
-            .background(Capsule(style: .continuous).fill(KnockTokens.row))
-            .overlay {
-                Capsule(style: .continuous)
-                    .strokeBorder(KnockTokens.strokeSecondary, lineWidth: KnockTokens.strokeWidth)
-            }
-            .contentShape(Capsule(style: .continuous))
+            .frame(minHeight: 32)
+            .background(KnockTokens.chatRow, in: Capsule())
+            .overlay(KnockDotOverlay().clipShape(Capsule()))
+            .overlay(Capsule().strokeBorder(KnockTokens.strokeSecondary, lineWidth: KnockTokens.strokeWidth))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(model.isModeBusy)
@@ -715,6 +713,8 @@ struct ChatView: View {
             // 锚点必须是常量：若依赖 model.messages.isEmpty，加载中取值翻转会反复
             // 重建 ScrollView，连带取消加载任务，表现为「打开会话空白」。
             .defaultScrollAnchor(.bottom)
+            // 短会话从顶端排版，避免延迟测量时旧的底部对齐偏移遮住末条消息。
+            .defaultScrollAnchor(.top, for: .alignment)
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
             // 计划书 7.1-9 / 第五章：iOS 26+ 关闭系统滚动边缘玻璃效果

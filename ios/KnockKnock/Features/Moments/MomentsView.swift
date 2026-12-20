@@ -1,16 +1,16 @@
 //
 //  MomentsView.swift
 //  动态广场（T50，与 Android 原版 MomentsScreen 对齐的最小完整面）：
-//  - 时间线：头像 / 作者名 / 正文 / 图片 / 相对时间 / 点赞数 / 评论数（含前 2 条评论预览）
+//  - 时间线：头像 / 作者名 / 正文 / 图片 / 相对时间 / 点赞数 / 评论数
 //  - 下拉刷新 + 上滑分页 + 空态 / 加载态 / 错误态
 //  - 发布器：文本 + PhotosPicker 图片（图片先经 shared 媒体入库 → 发布媒体 ID）
 //  - 点赞（即时反馈，失败回滚）、评论 Sheet（列表 + 输入 + 回复）、删除本人动态（二次确认）
 //  - 数据全部来自 shared `MomentsBridge` 真实 SQLite（无 mock）
 //  - T60：发布后干员 AI 评论/点赞有 10–30s 拟人随机延迟（oracle MomentReplyTask），故发布后短轮询
-//    刷新 3 次（8s/20s/35s）+ 回前台刷新；评论预览与点赞数随之更新。
+//    刷新 3 次（8s/20s/35s）+ 回前台刷新；评论数与点赞数随之更新。
 //
 //  敲敲视觉（P3）：隐藏系统导航栏 → `KnockHeader`（返回 + 黄色发布胶囊）；
-//  动态 = 面板卡片 + 蓝圈头像 + 胶囊动作键（点赞激活 = 黄底黑字）；评论预览 = 面板内嵌块；
+//  动态 = 双列卡片，评论按需加载；
 //  发布器/评论区 = 面板 + 胶囊输入 + 黄主按钮；删除确认 = 自绘 `KnockDialog`；无毛玻璃/渐变。
 //
 
@@ -24,7 +24,8 @@ struct MomentsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var items: [MomentItem] = []
-    @State private var commentsByMoment: [Int64: [MomentCommentItem]] = [:]
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var isLoading = false
     @State private var isLoadingMore = false
     @State private var hasMore = true
@@ -80,11 +81,14 @@ struct MomentsView: View {
                                 message: "点右上角「发布」，分享今天的新鲜事。"
                             )
                         } else {
-                            ForEach(items) { item in
-                                momentCard(item)
-                                    .onAppear {
-                                        if item.id == items.last?.id { Task { await loadMore() } }
-                                    }
+                            if typeSize.isAccessibilitySize || voiceOver {
+                                feedColumn(items)
+                            } else {
+                                let lanes = feedLanes
+                                HStack(alignment: .top, spacing: 10) {
+                                    feedColumn(lanes.left)
+                                    feedColumn(lanes.right).padding(.top, 18)
+                                }
                             }
 
                             if isLoadingMore {
@@ -166,7 +170,6 @@ struct MomentsView: View {
                         copyOf: items[index],
                         commentCount: newCount
                     )
-                    Task { await loadCommentsPreview(for: items[index]) }
                 }
             }
             .environmentObject(environment)
@@ -239,6 +242,32 @@ struct MomentsView: View {
 
     // MARK: - 时间线卡片
 
+    // 只用内容估算列高，后续分页、图片解码和互动计数变化不会把已有卡片换列。
+    private var feedLanes: (left: [MomentItem], right: [MomentItem]) {
+        var lanes = [[MomentItem](), [MomentItem]()]
+        var heights = [0, 18]
+        for item in items {
+            let lane = heights[0] <= heights[1] ? 0 : 1
+            lanes[lane].append(item)
+            let length = item.text.prefix(41).count
+            heights[lane] += 118 + (item.hasImage ? 150 : 0)
+                + 21 * ((length + 9) / 10) + (length > 40 ? 44 : 0)
+        }
+        return (lanes[0], lanes[1])
+    }
+
+    private func feedColumn(_ posts: [MomentItem]) -> some View {
+        LazyVStack(spacing: 14) {
+            ForEach(posts) { item in
+                momentCard(item)
+                    .onAppear {
+                        if item.id == items.last?.id { Task { await loadMore() } }
+                    }
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
     private func momentCard(_ item: MomentItem) -> some View {
         MomentFeedCard(item: item, openImage: { fullscreenImage = item }) {
             if item.isMine {
@@ -265,73 +294,31 @@ struct MomentsView: View {
                 .accessibilityIdentifier("moment-menu-\(item.id)")
             }
         } interactions: {
-            VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
-                // 评论区预览（前 2 条，含回复缩进）
-                if let comments = commentsByMoment[item.id], !comments.isEmpty {
-                    VStack(alignment: .leading, spacing: KnockTokens.spacingXS) {
-                        ForEach(Array(comments.prefix(2))) { comment in
-                            commentLine(comment)
-                        }
-                        if item.commentCount > 2 {
-                            Button {
-                                commentTarget = item
-                            } label: {
-                                HStack(spacing: 4) {
-                                    KnockText("查看全部 \(item.commentCount) 条评论", role: .captionStrong, lineLimit: 1)
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 9, weight: .heavy))
-                                        .foregroundStyle(KnockTokens.textTertiary)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(KnockTokens.spacingS)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(KnockTokens.rowIconWell)
-                    )
+            HStack(spacing: 0) {
+                counter(item.isLiked ? "heart.fill" : "heart", item.likeCount, active: item.isLiked) {
+                    Task { await toggleLike(item) }
                 }
-
-                // 操作行：点赞 / 评论（胶囊动作键；点赞激活 = 黄底黑字）
-                HStack(spacing: KnockTokens.spacingS) {
-                    KnockPillActionButton(
-                        title: "\(item.likeCount)",
-                        systemImage: item.isLiked ? "heart.fill" : "heart",
-                        isActive: item.isLiked
-                    ) {
-                        Task { await toggleLike(item) }
-                    }
-                    .accessibilityLabel(item.isLiked ? "取消点赞" : "点赞")
-                    .accessibilityValue(String(item.likeCount))
-
-                    KnockPillActionButton(
-                        title: "\(item.commentCount)",
-                        systemImage: "bubble.right",
-                        isActive: false
-                    ) {
-                        commentTarget = item
-                    }
+                .accessibilityLabel(item.isLiked ? "取消点赞" : "点赞")
+                counter("bubble.right", item.commentCount) { commentTarget = item }
                     .accessibilityLabel("评论")
-                    .accessibilityValue(String(item.commentCount))
-
-                    Spacer(minLength: 0)
-                }
             }
         }
     }
 
-    private func commentLine(_ comment: MomentCommentItem) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: KnockTokens.spacingXS) {
-            KnockText(comment.authorName, role: .captionStrong, lineLimit: 1)
-            if !comment.replyToName.isEmpty {
-                KnockText("回复", role: .caption, color: KnockTokens.textTertiary, lineLimit: 1)
-                KnockText("@\(comment.replyToName)", role: .captionStrong, lineLimit: 1)
+    private func counter(_ symbol: String, _ count: Int, active: Bool = false,
+                         action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: symbol).font(.system(size: 14, weight: .bold))
+                Text(count.formatted(.number.notation(.compactName)))
+                    .knockFont(.captionStrong).lineLimit(1).minimumScaleFactor(0.7)
             }
-            KnockText("：\(comment.text)", role: .caption, color: KnockTokens.textSecondary, lineSpacing: 2, lineLimit: 2)
+            .foregroundStyle(active ? KnockTokens.feedLink : KnockTokens.textSecondary)
+            .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44)
+            .contentShape(Rectangle())
         }
-        .padding(.leading, comment.parentCommentId > 0 ? 14 : 0)
+        .buttonStyle(.plain)
+        .accessibilityValue(String(count))
     }
 
     // MARK: - 数据
@@ -345,7 +332,6 @@ struct MomentsView: View {
         case .success(let page):
             items = page.items
             hasMore = page.hasMore
-            await prefetchComments(page.items)
         case .failure(let error):
             errorText = error.message
         }
@@ -362,30 +348,8 @@ struct MomentsView: View {
             let fresh = page.items.filter { !existing.contains($0.id) }
             items.append(contentsOf: fresh)
             hasMore = page.hasMore && !fresh.isEmpty
-            await prefetchComments(page.items)
         case .failure(let error):
             showToast("加载更多失败：\(error.message)")
-        }
-    }
-
-    private func prefetchComments(_ page: [MomentItem]) async {
-        // T60：评论数变化后必须重新拉取预览（干员 AI 评论异步落库），不能只在首次加载时取。
-        for item in page {
-            if item.commentCount > 0 {
-                await loadCommentsPreview(for: item)
-            } else {
-                commentsByMoment[item.id] = []
-            }
-        }
-    }
-
-    private func loadCommentsPreview(for item: MomentItem) async {
-        guard item.commentCount > 0 else {
-            commentsByMoment[item.id] = []
-            return
-        }
-        if case .success(let comments) = await environment.bridge.loadMomentComments(momentId: item.id) {
-            commentsByMoment[item.id] = comments
         }
     }
 
@@ -417,7 +381,6 @@ struct MomentsView: View {
             return
         }
         items.removeAll { $0.id == item.id }
-        commentsByMoment[item.id] = nil
         showToast("已删除")
         SelfTestLog.add("moments delete ok id=\(item.id)")
     }
@@ -481,35 +444,38 @@ private struct MomentFeedCard<Menu: View, Interactions: View>: View {
     @State private var missing = false
 
     var body: some View {
+        let shape = UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 18,
+                                           bottomTrailingRadius: 3, topTrailingRadius: 18)
         VStack(alignment: .leading, spacing: 0) {
-            if let cover {
+            if item.hasImage && !missing {
+                let ratio = cover.map { $0.size.width / max(1, $0.size.height) } ?? 1
                 Button(action: openImage) {
                     Rectangle().fill(KnockTokens.row)
-                        .aspectRatio(4.0 / 3.0, contentMode: .fit)
-                        .overlay { Image(uiImage: cover).resizable().scaledToFill() }
+                        .aspectRatio(min(1.6, max(0.76, ratio)), contentMode: .fit)
+                        .overlay {
+                            if let cover { Image(uiImage: cover).resizable().scaledToFill() }
+                        }
                         .clipped()
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .disabled(cover == nil)
                 .accessibilityLabel("查看\(item.authorName)的动态原图")
             }
-            VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
-                HStack(alignment: .top, spacing: KnockTokens.spacingS) {
-                    KnockAvatar(avatarId: item.authorAvatarId, name: item.authorName, size: 44)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .top, spacing: 6) {
+                    KnockAvatar(avatarId: item.authorAvatarId, name: item.authorName, size: 34)
                         .padding(3)
-                        .background(KnockTokens.panel, in: Circle())
-                        .padding(.top, cover == nil ? 0 : -28)
+                        .background(KnockTokens.feedCard, in: Circle())
+                        .padding(.top, item.hasImage && !missing ? -27 : 0)
                         .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: KnockTokens.spacingXXS) {
-                        HStack {
-                            KnockText(item.authorName, role: .rowTitle)
-                            if item.isMine { KnockBadge(text: "我") }
-                        }
+                    VStack(alignment: .leading, spacing: 3) {
+                        KnockText(item.authorName, role: .captionStrong, lineLimit: 2)
+                        Capsule().fill(KnockTokens.strokeSecondary).frame(height: 2)
                         KnockText(item.createdAtText, role: .caption, color: KnockTokens.timestampText)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityElement(children: .combine)
-                    Spacer(minLength: 0)
-                    menu()
                 }
                 if !item.text.isEmpty { MomentExcerpt(text: item.text) }
                 if missing {
@@ -517,15 +483,18 @@ private struct MomentFeedCard<Menu: View, Interactions: View>: View {
                         .knockFont(.caption)
                         .foregroundStyle(KnockTokens.textSecondary)
                 }
-                interactions()
+                HStack(spacing: 0) {
+                    interactions()
+                    menu()
+                }
             }
-            .padding(.horizontal, KnockTokens.spacingL)
-            .padding(.vertical, KnockTokens.spacingM)
+            .padding(.horizontal, 10)
+            .padding(.top, 9)
+            .padding(.bottom, 2)
         }
-        .background(KnockTokens.panel)
-        .clipShape(RoundedRectangle(cornerRadius: KnockTokens.panelRadius, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: KnockTokens.panelRadius, style: .continuous)
-            .strokeBorder(KnockTokens.stroke, lineWidth: KnockTokens.strokeWidth))
+        .background(KnockTokens.feedCard)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(KnockTokens.feedOutline, lineWidth: 2).allowsHitTesting(false))
         .task(id: item.imageId) {
             cover = nil
             missing = false
@@ -574,10 +543,23 @@ private struct MomentExcerpt: View {
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
-        let full = KnockText(text, role: .body, lineSpacing: 4).fixedSize(horizontal: false, vertical: true)
-        let short = KnockText(text, role: .body, lineSpacing: 4, lineLimit: 3).fixedSize(horizontal: false, vertical: true)
-        VStack(alignment: .leading, spacing: 0) {
-            if expanded || size.isAccessibilitySize {
+        // 没有独立标题字段，只突出原文首句，正文不重复首句。
+        let end = text.prefix(26).firstIndex { "。！？!?\n".contains($0) }.map { text.index(after: $0) }
+        let lead = end.map { String(text[..<$0]).trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+        let bodyText = end.map { String(text[$0...]).trimmingCharacters(in: .whitespacesAndNewlines) } ?? text
+        let color = lead.isEmpty ? KnockTokens.feedLink : KnockTokens.textSecondary
+        let full = KnockText(bodyText, role: .rowTitle, color: color, lineSpacing: 3)
+            .fixedSize(horizontal: false, vertical: true)
+        let short = KnockText(bodyText, role: .rowTitle, color: color, lineSpacing: 3, lineLimit: lead.isEmpty ? 4 : 3)
+            .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 5) {
+            if !lead.isEmpty {
+                KnockText(lead, role: .rowTitle, color: KnockTokens.feedLink, lineSpacing: 3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if bodyText.isEmpty {
+                EmptyView()
+            } else if expanded || size.isAccessibilitySize {
                 full
             } else {
                 short.frame(maxWidth: .infinity, alignment: .leading)

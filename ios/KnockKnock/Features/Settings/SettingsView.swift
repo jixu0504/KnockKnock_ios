@@ -59,14 +59,13 @@ struct SettingsView: View {
                     VStack(spacing: KnockTokens.spacingXL) {
                         SettingsKnockPageTitle(
                             title: "设置",
-                            subtitle: "敲敲 · 偏好与本机数据"
+                            subtitle: "身份、外观与聊天偏好"
                         )
                         .padding(.horizontal, KnockTokens.spacingXS)
 
-                        environmentGroup
-                        promptEngineV2Group
                         navigationGroup
                             .id(Self.routeRowsAnchor)
+                        promptEngineV2Group
                         memoryGroup
                         // P6 同步分组（禁用态占位：设备名只读 / 目录未接入 / 立即同步禁用）
                         SyncSettingsSection()
@@ -182,33 +181,15 @@ struct SettingsView: View {
 
     private var environmentGroup: some View {
         SettingsKnockGroup("本机数据", systemImage: "internaldrive") {
-            KnockPanel {
-                VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
-                    HStack(spacing: KnockTokens.spacingM) {
-                        KnockRowGlyph(systemImage: "checkmark.seal.fill", tint: KnockTokens.textPrimary, size: 36)
-                        VStack(alignment: .leading, spacing: KnockTokens.spacingXXS) {
-                            KnockText("本地数据已就绪", role: .rowTitle, lineLimit: 1)
-                            KnockText(
-                                "\(environment.sessionCount) 个会话 · \(environment.memoryCount) 条记忆",
-                                role: .caption,
-                                color: KnockTokens.textSecondary,
-                                lineLimit: 1
-                            )
-                        }
-                        Spacer(minLength: KnockTokens.spacingS)
-                        KnockBadge(text: "本机", variant: .neutral)
-                    }
-
-                    KnockDivider()
-
-                    KnockText(
-                        "离线可查看本机会话与记忆。使用在线模型回复需要联网。导入备份后，请重启应用完成恢复。",
-                        role: .caption,
-                        color: KnockTokens.textSecondary,
-                        lineSpacing: 2
-                    )
-                }
+            KnockListRow(
+                title: "数据与备份",
+                subtitle: "\(environment.sessionCount) 个会话 · \(environment.memoryCount) 条记忆",
+                systemImage: "externaldrive"
+            ) {
+                router.settingsPath.append(Route.settingsBackup)
             }
+            KnockText("本机记录可离线查看，在线回复需要联网。\n导入备份后，请重启应用。", role: .caption, color: KnockTokens.textSecondary, lineSpacing: 2)
+                .padding(.horizontal, KnockTokens.spacingS)
         }
     }
 
@@ -474,7 +455,9 @@ struct SettingsView: View {
                 }
             }
 
-            SettingsKnockGroup("高级设置", systemImage: "slider.horizontal.3") {
+            environmentGroup
+
+            SettingsKnockGroup("聊天与角色", systemImage: "bubble.left.and.bubble.right.fill") {
                 VStack(spacing: KnockTokens.spacingS) {
                     KnockListRow(
                         title: "模型供应商",
@@ -490,14 +473,14 @@ struct SettingsView: View {
                     }
                     KnockListRow(
                         title: "自动内容",
-                        subtitle: "每日固定动态与主动私聊 · 计划诊断",
+                        subtitle: "安排每日动态和主动私聊",
                         systemImage: "wand.and.stars"
                     ) {
                         router.settingsPath.append(Route.settingsAutoContent)
                     }
                     KnockListRow(
                         title: "个人语言指纹",
-                        subtitle: "角色专属说话风格 · 样本/证据/偏好",
+                        subtitle: "管理角色的说话风格与样本",
                         systemImage: "waveform.path.ecg.rectangle"
                     ) {
                         router.settingsPath.append(Route.settingsPlf)
@@ -510,16 +493,8 @@ struct SettingsView: View {
                     }
                 }
             }
-
-            SettingsKnockGroup("数据", systemImage: "externaldrive") {
-                KnockListRow(
-                    title: "数据与备份",
-                    systemImage: "externaldrive"
-                ) {
-                    router.settingsPath.append(Route.settingsBackup)
-                }
-            }
         }
+        .environment(\.knockDottedRows, true)
     }
 
     // MARK: 关于

@@ -127,6 +127,7 @@ struct KnockRowTrailingText: View {
 /// 高度 64–72pt（默认 68）；有 `action` 时渲染为 Button。
 /// `isSelected == true` → 电光黄底 + 浅蓝外圈 + 黑字（Mac 左栏「当前会话」）。
 struct KnockListRow<Leading: View, Trailing: View>: View {
+    @Environment(\.knockDottedRows) private var dotted
     private let title: String
     private let subtitle: String?
     private let height: CGFloat
@@ -164,7 +165,7 @@ struct KnockListRow<Leading: View, Trailing: View>: View {
     }
 
     private var fillColor: Color {
-        isSelected ? KnockTokens.electric : KnockTokens.row
+        isSelected ? KnockTokens.electric : (dotted ? KnockTokens.chatRow : KnockTokens.row)
     }
 
     private var titleColor: Color {
@@ -206,7 +207,11 @@ struct KnockListRow<Leading: View, Trailing: View>: View {
             Capsule(style: .continuous)
                 .fill(fillColor)
                 // 黄底不叠棋盘格（白墨会脏化纯黄），深灰行才叠
-                .overlay(KnockCheckerOverlay().opacity(isSelected ? 0 : 1))
+                .overlay {
+                    if !isSelected {
+                        if dotted { KnockDotOverlay() } else { KnockCheckerOverlay() }
+                    }
+                }
                 .clipShape(Capsule(style: .continuous))
         }
         .overlay {

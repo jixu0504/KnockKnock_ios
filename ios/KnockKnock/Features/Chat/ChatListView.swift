@@ -34,6 +34,8 @@ struct ChatListView: View {
     @State private var unreadSelftestDidStart = false
     /// 搜索（本地过滤会话标题 / 最近消息）
     @State private var searchText = ""
+    private enum Inbox: String { case all = "全部", direct = "私聊", groups = "群聊" }
+    @State private var inbox: Inbox = .all
     /// 顶栏「⋮」溢出菜单（敲敲弹层）
     @State private var isOverflowPresented = false
 
@@ -41,20 +43,15 @@ struct ChatListView: View {
 
     private var filteredSessions: [SessionItem] {
         let keyword = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !keyword.isEmpty else { return sessions }
-        return sessions.filter {
-            $0.title.localizedCaseInsensitiveContains(keyword)
-                || $0.lastMessage.localizedCaseInsensitiveContains(keyword)
+        return sessions.filter { session in
+            if inbox != .all && session.id.hasPrefix("group_") != (inbox == .groups) { return false }
+            return keyword.isEmpty || session.title.localizedCaseInsensitiveContains(keyword)
+                || session.lastMessage.localizedCaseInsensitiveContains(keyword)
         }
     }
 
     private var unreadTotal: Int {
         sessions.reduce(0) { $0 + $1.unreadCount }
-    }
-
-    /// 头部汇总：会话数 + 未读（产品化文案，不暴露桥/任务号）
-    private var headerSummary: String {
-        sessions.isEmpty ? "还没有开始对话" : "\(sessions.count) 个会话 · 最近消息优先"
     }
 
     var body: some View {
@@ -66,6 +63,14 @@ struct ChatListView: View {
                     topBar
                     titleBlock
                     KnockSearchBar(placeholder: "搜索会话", text: $searchText)
+
+                    if !sessions.isEmpty {
+                        KnockSegmentedBar(items: [
+                            KnockSegmentItem(value: Inbox.all, title: Inbox.all.rawValue, systemImage: "bubble.left.and.bubble.right.fill"),
+                            KnockSegmentItem(value: Inbox.direct, title: Inbox.direct.rawValue, systemImage: "person.fill"),
+                            KnockSegmentItem(value: Inbox.groups, title: Inbox.groups.rawValue, systemImage: "person.2.fill")
+                        ], selection: $inbox, height: 44)
+                    }
 
                     if let actionError {
                         errorRow(actionError)
@@ -145,10 +150,12 @@ struct ChatListView: View {
                 KnockText("聊天", role: .display, lineLimit: 1)
                 Spacer(minLength: KnockTokens.spacingS)
                 if unreadTotal > 0 {
-                    KnockBadge(text: "\(unreadTotal) 未读", variant: .chat)
+                    KnockText("\(unreadTotal) 未读", role: .captionStrong, color: KnockTokens.onElectric)
+                        .padding(.horizontal, 10)
+                        .frame(minHeight: 24)
+                        .background(KnockTokens.unreadFill, in: Capsule())
                 }
             }
-            KnockText(headerSummary, role: .caption, color: KnockTokens.textSecondary, lineLimit: 1)
         }
     }
 
@@ -173,6 +180,8 @@ struct ChatListView: View {
                 message: "点右上角加号，选择聊天对象。",
                 systemImage: "bubble.left.and.bubble.right"
             )
+        } else if filteredSessions.isEmpty && searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            KnockEmptyState(title: "暂无\(inbox.rawValue)", message: "可切回全部查看其他会话。", systemImage: "bubble.left.and.bubble.right")
         } else if filteredSessions.isEmpty {
             KnockEmptyState(
                 title: "没有匹配的会话",
@@ -228,12 +237,14 @@ struct ChatListView: View {
         KnockListRow(
             title: session.title,
             subtitle: rowSubtitle(session),
+            lineLimit: 1,
             action: { open(session) }
         ) {
             KnockAvatar(
                 avatarId: session.avatarId,
                 name: session.title,
-                size: KnockTokens.rowIconSize
+                size: 48,
+                style: KnockAvatarStyle(ringColor: .black, ringWidth: 3)
             )
             .accessibilityHidden(true)
         } trailing: {
@@ -246,16 +257,28 @@ struct ChatListView: View {
                             .foregroundStyle(KnockTokens.textTertiary)
                             .accessibilityHidden(true)
                     }
-                    if session.unreadCount > 0 {
-                        KnockBadge(text: "\(session.unreadCount)", variant: .chat)
-                    }
                 }
+            }
+        }
+        .environment(\.knockDottedRows, true)
+        .overlay(alignment: .topTrailing) {
+            if session.unreadCount > 0 {
+                KnockText(session.unreadCount > 99 ? "99+" : String(session.unreadCount),
+                          role: .captionStrong, color: KnockTokens.onElectric)
+                    .padding(.horizontal, 6)
+                    .frame(minWidth: 26, minHeight: 26)
+                    .background(KnockTokens.unreadFill, in: Capsule())
+                    .overlay(Capsule().strokeBorder(.black, lineWidth: 2.5))
+                    .offset(x: 3, y: -5)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
         }
         // 原版：长按会话行弹出「置顶/取消置顶、标记已读、从主页移除」
         // 敲敲自绘面板（替代系统 `.contextMenu` 的 iOS 26 液态玻璃）；动作集合 / 顺序 / 条件不变
         .knockContextMenu(actions: sessionMenuActions(session))
         .accessibilityLabel("\(session.title)，\(session.lastMessage)\(session.isPinned ? "，已置顶" : "")")
+        .accessibilityValue(session.unreadCount > 0 ? "\(session.unreadCount) 条未读" : "")
         .accessibilityHint("打开与 \(session.title) 的聊天；长按可置顶、标记已读或从主页移除")
     }
 
@@ -282,7 +305,7 @@ struct ChatListView: View {
     private func rowSubtitle(_ session: SessionItem) -> String {
         // 最近消息可能含显式换行：行副标题压成单段（多行交给 KnockListRow 的 lineLimit）。
         let raw = session.lastMessage.replacingOccurrences(of: "\n", with: " ")
-        let message = raw.isEmpty ? "（暂无消息，点击开始对话）" : raw
+        let message = raw.isEmpty ? "点此开始聊天" : raw
         let mode = session.modeText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !mode.isEmpty, mode != "线上" else { return message }
         return "\(mode) · \(message)"

@@ -327,3 +327,29 @@ struct KnockSeededGenerator: RandomNumberGenerator {
         return z ^ (z >> 31)
     }
 }
+extension EnvironmentValues {
+    @Entry var knockDottedRows = false
+}
+
+struct KnockDotOverlay: View {
+    @Environment(\.knockTextureEnabled) private var enabled
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var scheme
+
+    // 小块静态错位网点，滚动时只平铺同一张位图。
+    private static let tile = UIGraphicsImageRenderer(size: CGSize(width: 8, height: 8)).image { context in
+        context.cgContext.setFillColor(UIColor.black.cgColor)
+        for offset in [1, 5] {
+            context.cgContext.fillEllipse(in: CGRect(x: offset, y: offset, width: 2, height: 3))
+        }
+    }
+
+    var body: some View {
+        if enabled && !reduceTransparency {
+            Rectangle().fill(ImagePaint(image: Image(uiImage: Self.tile)))
+                .opacity(scheme == .dark ? 0.18 : 0.034)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
