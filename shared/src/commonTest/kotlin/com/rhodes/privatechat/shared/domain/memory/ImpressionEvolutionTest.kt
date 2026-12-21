@@ -35,4 +35,19 @@ class ImpressionEvolutionTest {
         for (other in listOf(key.replace("positive","negative"),key.replace("柠檬茶","汇总"),key.replace("user","other")))
             assertNull(ImpressionEvolution.read(other, refs.map { it.copy(topic = other) }, now))
     }
+
+    @Test fun intentionsAndRevisions() {
+        fun read(predicate: String, ages: List<Int>, against: List<Int> = emptyList()): ImpressionEvolution.Reading {
+            val topic = "fact:positive:user|$predicate|合成事项"
+            return ImpressionEvolution.read(topic, ages.map { obs(it).copy(topic=topic) }, now,
+                contrary=against.map { obs(it).at })!!
+        }
+        assertEquals("有待确认", read("prefer",listOf(2), listOf(0)).stage)
+        assertEquals("近期变化", read("prefer",listOf(3,0), listOf(9)).stage)
+        assertEquals("已发生变化", read("prefer",listOf(9), listOf(3,0)).stage)
+        assertEquals("初步印象", read("prefer",listOf(0), listOf(100)).stage)
+        assertTrue("催促" in read("promise", listOf(9,4,0)).text)
+        assertTrue("似乎" in read("plan", listOf(9,4,0)).text)
+        assertTrue("我猜" in read("study", listOf(9,4,0)).text)
+    }
 }

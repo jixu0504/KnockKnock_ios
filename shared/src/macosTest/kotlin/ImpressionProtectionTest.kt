@@ -87,4 +87,36 @@ class ImpressionProtectionTest {
         evidence.unlink(id)
         assertTrue(source.load(req).isEmpty())
     }
+
+    @Test fun outsidePageAndOtherSession() = testDb { db, repo ->
+        val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
+        val memory = MemoryV2Repository(DatabaseWrapper().also { it.injectForTest(db) })
+        val evidence = ImpressionEvidenceRepository(db)
+        suspend fun seed(like: Boolean, age: Int, session: String = "one"): Long {
+            val verb = if (like) "prefer" else "dislike"
+            val sign = if (like) "positive" else "negative"
+            val topic = "fact:$sign:user|$verb|柠檬茶"
+            val time = now - age * 86400000L
+            val id = repo.upsert(draft.copy(subject="user", predicate=verb, polarity=sign, value="柠檬茶", factKey=topic, evidenceCount=1),time)
+            evidence.link(id,memory.insertMemoryItem(MemoryItem(ownerType="operator",ownerId="a",
+                memoryLevel=MemoryLevel.L2,memoryType="event",sourceKind=MemorySourceKind.PRIVATE_CHAT,
+                sourceRefId="s$age",sessionId=session,topicKey=topic,content="测试$age",createdAt=time,updatedAt=time,expiresAt=Long.MAX_VALUE)))
+            return id
+        }
+        val old = seed(true,12)
+        val current = seed(false,4)
+        suspend fun page() = repo.readings(repo.listAllForOwner("operator","a").filter { it.id == current },
+            repo.visibleEvidence(listOf(current),now),emptySet(),now,"one").getValue(current).stage
+        assertEquals("有待确认",page())
+        seed(false,1)
+        seed(true,0,"two")
+        assertEquals("近期变化",page())
+        val req = PersonaContextSourceRequest("a","one","t","pre","private","online","")
+        val source = operaImpressionsSource(db)
+        assertTrue("不喜欢" in source.load(req).single().value)
+        assertTrue(repo.setStatus("operator","a","fact:positive:user|prefer|柠檬茶","frozen",now))
+        assertEquals("以人工确认为准",page())
+        evidence.unlink(old)
+        assertEquals("最近留意到",page())
+    }
 }

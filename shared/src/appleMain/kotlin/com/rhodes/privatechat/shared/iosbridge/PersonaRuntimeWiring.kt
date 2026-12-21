@@ -85,7 +85,7 @@ internal fun operaImpressionsSource(db: RhodesDatabase): PersonaImpressionSource
     rows.mapNotNull { row ->
         val aggregate = row.id in aggregates
         val reading = readings[row.id]
-        if (reading?.stage == "旧印象") return@mapNotNull null
+        if (reading?.stage in setOf("旧印象", "已发生变化", "以人工确认为准")) return@mapNotNull null
         if (((row.factKey.startsWith("fact:") || row.factKey.startsWith("legacy:")) && row.evidenceCount > 0) || row.id in refs) {
             if (request.surface != PersonaContextSurface.PRIVATE || request.sessionId.isBlank() ||
                 refs[row.id].orEmpty().none { it.sessionId == request.sessionId && it.sourceKind == "PRIVATE_CHAT" && it.observedAt <= now }) return@mapNotNull null

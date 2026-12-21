@@ -11,9 +11,10 @@ internal object ImpressionEvolution {
     }
 
     fun read(key: String, observations: List<Observation>, now: Long,
-             profile: CharacterDefinitionProfile? = null, conflict: Boolean = false, aggregateEvidence: String? = null): Reading? {
+             profile: CharacterDefinitionProfile? = null, conflict: Boolean = false, aggregateEvidence: String? = null,
+             contrary: List<Long> = emptyList(), protected: Boolean = false): Reading? {
         val fact = MemoryParseRules.parseTopicKey(key) ?: return null
-        if (fact.subject.lowercase() !in setOf("用户","user","你","绳匠") || fact.polarity != "positive") return null
+        if (fact.subject.lowercase() !in setOf("用户","user","你","绳匠") || (fact.polarity != "positive" && !(fact.predicate == "dislike" && fact.polarity == "negative"))) return null
         // Do not remove qualifiers such as “不加糖”, or infer a specific preference from a bucket.
         val value = key.substringAfter('|').substringAfter('|').trim()
         if ('|' in value || value.length !in 1..48 ||
@@ -25,6 +26,7 @@ internal object ImpressionEvolution {
             "dislike" -> "不喜欢$value"
             "study" -> "在学$value"
             "plan" -> "打算$value"
+            "promise" -> "答应过「$value」"
             else -> return null
         }
         // Dedup before applying windows so reprocessing old events cannot renew an impression.
@@ -43,6 +45,7 @@ internal object ImpressionEvolution {
                 "prefer" -> "你的喜好"
                 "dislike" -> "你不喜欢的事"
                 "study" -> "你在学的东西"
+                "promise" -> "你提过的承诺"
                 else -> "你的打算"
             }
             if (recent.isEmpty()) return Reading("关于$topic，我只记得以前的事。", "旧印象", 0.1, 0)
@@ -56,7 +59,18 @@ internal object ImpressionEvolution {
             return Reading("几次聊到$topic，$thought\n$aggregateEvidence", "反复聊到的话题", 0.5, days)
         }
         if (recent.isEmpty()) return Reading("我记得你以前提过自己$phrase。现在还这样吗？", "旧印象", 0.1, 0)
-        if (conflict) return Reading("关于「$value」，我听过不同的说法。还是先问问你现在怎么想。", "有待确认", 0.25, days)
+        if (protected) return Reading("关于「$value」，我会以你确认过的说法为准。", "以人工确认为准", 0.1, days)
+        val opposite = contrary.filter { it in 1..now && now - it < 90 * DAY }
+        if (opposite.isNotEmpty()) {
+            val cutoff = opposite.max()
+            fun sustained(times: List<Long>) = times.size >= 2 && times.max() - times.min() >= DAY
+            if (sustained(opposite.filter { it > last }))
+                return Reading("以前你提过自己$phrase，后来有了不同的说法。", "已发生变化", 0.15, days)
+            val newer = recent.filter { it.at > cutoff }
+            if (sustained(newer.map { it.at }) && now - last < 60 * DAY)
+                return Reading("听你最近几次说起，感觉你现在$phrase。我会先问问你，不按以前的想法来。", "近期变化", 0.6, newer.map { it.at / DAY }.distinct().size)
+        }
+        if (conflict || opposite.isNotEmpty()) return Reading("关于「$value」，我听过不同的说法。还是先问问你现在怎么想。", "有待确认", 0.25, days)
         if (now - last >= 60 * DAY) {
             return Reading("以前我记得你$phrase。过了这么久，不知道现在还是不是这样。", "近况待确认", 0.35, days)
         }
@@ -66,6 +80,10 @@ internal object ImpressionEvolution {
         val stage = if (lasting) "长期观察" else "最近留意到"
         val opening = if (lasting) "这段时间我慢慢发现，你" else "我留意到，你最近好几次提到自己"
         val thought = when {
+            fact.predicate == "promise" -> if (guarded) "我还不知道后来的结果，不想用这件事评价你。" else "我有点在意后来的进展，但不想让问候听起来像催促。"
+            lasting && fact.predicate == "study" -> "我猜你挺愿意在这件事上花心思。下次先听听你的进展。"
+            lasting && fact.predicate == "plan" -> "这件事似乎对你挺重要。我想先问问你需不需要帮忙。"
+            lasting && fact.predicate == "dislike" -> "这可能是你在意的界限，我会尊重你的选择。"
             guarded -> "不过，我不想替你下结论。"
             !warm -> ""
             fact.predicate == "prefer" -> "下次聊到这个，我想听听你最喜欢它哪一点。"

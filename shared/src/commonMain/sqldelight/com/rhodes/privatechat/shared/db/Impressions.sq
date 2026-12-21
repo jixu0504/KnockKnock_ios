@@ -163,3 +163,20 @@ ORDER BY createdAt, id;
 
 linkedImpressionIds:
 SELECT DISTINCT impressionId FROM memory_impression_evidence WHERE impressionId IN ?;
+
+-- Resolve opposite preferences outside the displayed page without reading other chat bodies.
+opposingPreferences:
+SELECT i.id AS targetId, m.sessionId AS sessionKey, m.sourceRefId AS origin,
+       MIN(m.createdAt) AS firstObservation, o.status AS decision,
+       EXISTS(SELECT 1 FROM impression_history h WHERE h.impressionId=o.id AND h.action='edit') AS corrected
+FROM impressions i JOIN impressions o ON o.ownerType=i.ownerType AND o.ownerId=i.ownerId
+JOIN memory_impression_evidence e ON e.impressionId=o.id
+JOIN memory_items m ON m.id=e.memoryId
+WHERE i.id IN ? AND i.ownerType='operator' AND o.status IN ('active','frozen')
+ AND (o.characterId='' OR o.characterId=i.ownerId)
+ AND o.subject IN ('用户','user','你','绳匠') AND o.value=i.value AND i.value!='汇总'
+ AND ((i.predicate='prefer' AND o.predicate='dislike') OR (i.predicate='dislike' AND o.predicate='prefer' AND o.polarity='positive'))
+ AND instr(o.factKey,'|q=')=0 AND m.topicKey=o.factKey
+ AND m.ownerType=i.ownerType AND m.ownerId=i.ownerId AND m.sourceKind='PRIVATE_CHAT'
+ AND m.status='active' AND m.expiresAt > ? AND m.createdAt > 0 AND m.createdAt <= ? AND m.sourceRefId!=''
+GROUP BY i.id, o.id, m.sessionId, m.sourceRefId;

@@ -282,6 +282,10 @@ class ImpressionRepository(private val db: RhodesDatabase) {
     ): Map<Long, ImpressionEvolution.Reading> = withContext(Dispatchers.Default) {
         val definitions = CharacterDefinitionRepository(db)
         val result = mutableMapOf<Long, ImpressionEvolution.Reading>()
+        val preferenceIds = rows.filter { it.predicate in setOf("prefer", "dislike") && !it.factKey.endsWith("|汇总") }.map { it.id }
+        val opposites = preferenceIds.chunked(400).flatMap {
+            queries.opposingPreferences(it, now, now).executeAsList()
+        }.groupBy { it.targetId }
         for ((owner, group) in rows.groupBy { it.ownerId }) {
             val profile by lazy { (definitions.getActive(owner) as? ActiveDefinitionLookup.Valid)?.profile }
             val scoped = group.associate { row -> row.id to evidence[row.id].orEmpty().filter {
@@ -293,13 +297,9 @@ class ImpressionRepository(private val db: RhodesDatabase) {
                     row.characterId.isNotBlank() && row.characterId != owner) continue
                 val refs = scoped.getValue(row.id)
                 if (refs.isEmpty() || refs.map { it.sessionId }.distinct().size != 1) continue
-                val conflict = group.any { other ->
-                    other.id != row.id && other.value == row.value && other.subject == row.subject &&
-                        other.status != STATUS_REJECTED && scoped.getValue(other.id).any {
-                            it.sessionId == refs.first().sessionId && now - it.observedAt < 90 * ImpressionEvolution.DAY
-                        } && (setOf(other.predicate, row.predicate) == setOf("prefer", "dislike") ||
-                        other.predicate == row.predicate && other.polarity != row.polarity)
-                }
+                val opposing = opposites[row.id].orEmpty().filter { it.sessionKey == refs.first().sessionId }
+                val protected = opposing.any { it.decision == "frozen" || it.corrected }
+                val contrary = opposing.mapNotNull { it.firstObservation }
                 val inputs = refs.map { ImpressionEvolution.Observation(it.sourceRef, it.observedAt, it.topic) }
                 val summary = if (row.factKey.endsWith("|汇总"))
                     com.rhodes.privatechat.shared.domain.memory.ImpressionNarrative.fromEvidence(
@@ -307,7 +307,7 @@ class ImpressionRepository(private val db: RhodesDatabase) {
                             .sortedBy { it.observedAt }.distinctBy { it.sourceRef }.asReversed().map { it.content }
                             .ifEmpty { refs.map { it.content } }
                     ) else null
-                ImpressionEvolution.read(row.factKey, inputs, now, profile, conflict, summary)?.let { result[row.id] = it }
+                ImpressionEvolution.read(row.factKey, inputs, now, profile, aggregateEvidence = summary, contrary = contrary, protected = protected)?.let { result[row.id] = it }
             }
         }
         result
