@@ -20,3 +20,11 @@ noise = re.findall(r"semantic071 unrelated=4 false_hits=(\d+)", run.stdout)
 if len(noise) != 1 or int(noise[0]) > 4:
     raise SystemExit("Incomplete unrelated-query set")
 print(f"unrelated n=4 false_hits={noise[0]}")
+for line in run.stdout.splitlines():
+    if re.fullmatch(r"(semantic071 first_ms=\d+ p95_ms=\d+|held071 hybrid=(true|false) top4=\d+/12 false_hits=\d+/8 total_ms=\d+)", line):
+        print(line)
+for mode in ("false","true"):
+    row = re.findall(rf"new071 hybrid={mode} top4=(\d+)/12 false_hits=(\d+)/8",run.stdout)
+    if len(row) != 1:
+        raise SystemExit("Incomplete unseen-topic set")
+    print(f"new071 hybrid={mode} top4={row[0][0]}/12 false_hits={row[0][1]}/8")

@@ -11,6 +11,7 @@ class MemoryVectorService(
     private val vectorStoreGateway: VectorStoreGateway,
     private val embeddingFactory: (SettingsRepository) -> EmbeddingGateway = ::createEmbeddingGateway,
 ) {
+    internal fun isLocalMode() = settings.vectorProviderMode == "local"
     private var gatewaySignature = ""
     private var gateway: EmbeddingGateway? = null
     // iOS-port：原实现为 JVM 匿名 LinkedHashMap 子类（access-order + removeEldestEntry），

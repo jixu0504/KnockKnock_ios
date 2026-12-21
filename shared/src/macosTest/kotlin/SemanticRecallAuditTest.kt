@@ -45,6 +45,21 @@ class SemanticRecallAuditTest {
                 Triple("社区诊所周日不营业","诊所周日开门吗","礼拜天能找大夫看病吗"),
                 Triple("音乐厅禁止摄影录像","音乐厅让录像吗","听演奏时能拍照吗")
             )
+            // Separate topics frozen after choosing thresholds. Do not tune on these.
+            val unseen = listOf(
+                "旧街洗衣房提供衣物烘干服务" to "洗完的衣服没晒干去哪处理",
+                "北门药房出售退烧药" to "发热了去哪买降温的药",
+                "博物馆学生凭证半价" to "上学的人参观展品有没有优惠",
+                "灯塔附近禁止无人机飞行" to "灯塔周围能放航拍器吗",
+                "体育中心篮球场需要提前登记" to "想打篮球该怎么申请场地",
+                "植物园樱花三月盛开" to "几月份去赏樱比较好",
+                "广场喷泉晚上八点启动" to "夜里几点能看到喷水表演",
+                "社区食堂为老人送餐上门" to "年纪大了可以让人把饭送到家吗",
+                "电影院散场后有接驳巴士" to "看完电影还有公交接人吗",
+                "南站行李寄存处收取押金" to "在南站暂放箱子要先交钱吗",
+                "地下通道可供轮椅通行" to "行动不便的人怎么过马路",
+                "面包店每日清晨出炉新鲜可颂" to "早上能买到刚烤好的牛角包吗"
+            )
             val distractors = listOf("公园夜间开放","码头售票时间","前台提供地图","车站商铺招租","周末看电影","图书馆门前施工","海边展览预约","广场音乐表演","维修工具清单","社区餐厅菜单","小店甜点打折","宠物用品上新")
             for ((i,id) in (books+"denied").withIndex()) {
                 repo.save(KnowledgeBase(id,id,"",indexStatus="ready",indexedEmbeddingSignature=signature,createdAt=1,updatedAt=1),emptyList())
@@ -61,8 +76,12 @@ class SemanticRecallAuditTest {
             }
             repo.replaceAssignments(principal,books.mapIndexed { i,id -> OperatorKnowledgeBaseAssignment(principal,id,sortOrder=i) })
             val builder = KnowledgeBaseContextBuilder(repo,vectors)
-            suspend fun search(query: String): List<String> {
-                val result = builder.forOperatorRecall(principal,query,4,1400,books.toSet(),perBookResults=10,prioritizeGroupTerms=true)
+            val timing = mutableListOf<Long>()
+            suspend fun search(query: String, hybrid: Boolean = true): List<String> {
+                val start = TimeSource.Monotonic.markNow()
+                val result = builder.forOperatorRecall(principal,query,4,1400,books.toSet(),perBookResults=10,prioritizeGroupTerms=hybrid)
+                if (hybrid) timing.add(start.elapsedNow().inWholeMilliseconds)
+                assertNotEquals("timeout",result.reason)
                 assertFalse("禁止混入" in result.text || result.hits.any { it.book !in books })
                 return result.injectedHits.map { it.snippet }
             }
@@ -80,6 +99,35 @@ class SemanticRecallAuditTest {
             val unrelated = listOf("怎样烤面包","谁会写代码","窗帘要怎么清洗","想练习毛笔字")
             val noise = unrelated.count { search(it).isNotEmpty() }
             println("semantic071 unrelated=4 false_hits=$noise")
+            println("semantic071 first_ms=${timing.first()} p95_ms=${timing.sorted()[26]}")
+            // Fresh questions with different wording. Same authorized books and vectors.
+            val fresh = listOf("最后一趟火车还能赶上吗","下大雨没带伞找谁","给小猫打针去哪儿",
+                "借来的读物能延长归还期限吗","坏掉的摩托车谁能修","皮包弄丢要去哪里挂失",
+                "哪儿能看星星从天上划过","轮渡能不能运脚踏车","过生日想订个奶油糕点",
+                "停车场能给汽车补电吗","星期天医生坐诊吗","演出期间能拍视频吗")
+            val negatives = listOf("为什么最近睡不着","周末可以找人教我画画吗","哪里能办理护照","我的耳机怎么连接手机",
+                "可以帮忙推荐小说吗","明天会不会降温","我想学习游泳","什么时候开始放暑假")
+            for (hybrid in listOf(false,true)) {
+                val start = TimeSource.Monotonic.markNow()
+                val found = fresh.indices.count { cases[it].first in search(fresh[it],hybrid) }
+                val falseHits = negatives.count { search(it,hybrid).isNotEmpty() }
+                println("held071 hybrid=$hybrid top4=$found/12 false_hits=$falseHits/8 total_ms=${start.elapsedNow().inWholeMilliseconds}")
+            }
+            for ((i,id) in books.withIndex()) {
+                val key = id + "134"
+                val body = unseen[i].first
+                store.upsert(VectorMemory(key,"knowledge_base",id,"chunk",key,body,
+                    embedding=vectors.embedForDiagnostics(body),embeddingSignature=signature))
+            }
+            val unrelatedNew = listOf("我的眼镜该换了吗","如何给键盘换轴","谁懂钢琴调音","想找人教我潜水",
+                "天上的云为什么是白的","太空旅行什么时候普及","你喜欢什么颜色","怎么用毛线织围巾")
+            for (hybrid in listOf(false,true)) {
+                val found = unseen.count { (answer,q) -> answer in search(q,hybrid) }
+                val falseHits = unrelatedNew.count { search(it,hybrid).isNotEmpty() }
+                println("new071 hybrid=$hybrid top4=$found/12 false_hits=$falseHits/8")
+            }
+            repo.replaceAssignments(principal, emptyList())
+            assertTrue(search(unseen.first().second).isEmpty())
         } finally {
             driver.close()
             defaults.removePersistentDomainForName(suite)

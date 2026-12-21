@@ -119,6 +119,33 @@ class KnowledgeBaseContextBuilder(
                 val rendered = renderCandidates(exact, maxChars)
                 return Recall(rendered, hits = exact.map { hitOf(it, rendered) }, assignedBooks = assignments.size)
             }
+            if (vectorService.isLocalMode()) {
+                val remaining = deadline - Clock.System.now().toEpochMilliseconds()
+                val ranked = withTimeoutOrNull(minOf(remaining, 750L)) {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        val ranker = LocalGroupRanker(query)
+                        var cursor = ""
+                        var best = emptyList<KnowledgeBaseRecallPolicy.Candidate>()
+                        do {
+                            val rows = repository.groupTerms(ids, activeSignature, Clock.System.now().toEpochMilliseconds(), cursor)
+                            val page = rows.mapNotNull { row ->
+                                val score = ranker.score(row.text)
+                                if (score <= 0.0) return@mapNotNull null
+                                val text = row.text.substringAfter("正文：", row.text).trim().escapeReservedMarkers()
+                                if (text.isBlank()) return@mapNotNull null
+                                KnowledgeBaseRecallPolicy.Candidate(books.getValue(row.book).name.escapeReservedMarkers(),
+                                    text, score, order.getValue(row.book))
+                            }
+                            best = KnowledgeBaseRecallPolicy.selectTop((best + page).sortedByDescending { it.score }, maxEntries)
+                            cursor = rows.lastOrNull()?.id.orEmpty()
+                        } while (rows.size == 128)
+                        best.filter { it.score >= best.first().score * 0.55 }
+                    }
+                } ?: return Recall("无", reason = "timeout")
+                if (ranked.isEmpty() || !grantsUnchanged()) return Recall("无", reason = "no_match")
+                val rendered = renderCandidates(ranked, maxChars)
+                return Recall(rendered, hits = ranked.map { hitOf(it, rendered) }, assignedBooks = assignments.size)
+            }
         }
         val queryEmbedding = withTimeoutOrNull(queryEmbeddingTimeoutMs) {
             try {

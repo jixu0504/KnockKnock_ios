@@ -379,6 +379,8 @@
 					"$(inherited)",
 					"-framework",
 					Shared,
+					"-framework",
+					NaturalLanguage,
 					"-lsqlite3",
 				);
 				OTHER_SWIFT_FLAGS = "$(inherited) -disable-sandbox";
@@ -421,6 +423,8 @@
 					"$(inherited)",
 					"-framework",
 					Shared,
+					"-framework",
+					NaturalLanguage,
 					"-lsqlite3",
 				);
 				OTHER_SWIFT_FLAGS = "$(inherited) -disable-sandbox";
@@ -452,7 +456,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 0.7.0;
-				OTHER_LDFLAGS = "$(inherited) -framework Shared -lsqlite3";
+				OTHER_LDFLAGS = "$(inherited) -framework Shared -framework NaturalLanguage -lsqlite3";
 				PRODUCT_BUNDLE_IDENTIFIER = com.xsbcjx.knockknock.mac;
 				PRODUCT_NAME = KnockKnock;
 				SDKROOT = macosx;
@@ -482,7 +486,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 0.7.0;
-				OTHER_LDFLAGS = "$(inherited) -framework Shared -lsqlite3";
+				OTHER_LDFLAGS = "$(inherited) -framework Shared -framework NaturalLanguage -lsqlite3";
 				PRODUCT_BUNDLE_IDENTIFIER = com.xsbcjx.knockknock.mac;
 				PRODUCT_NAME = KnockKnock;
 				SDKROOT = macosx;
@@ -524,6 +528,8 @@
 				"$(inherited)",
 				"-framework",
 				Shared,
+				"-framework",
+				NaturalLanguage,
 				"-lsqlite3",
 			);
 			OTHER_SWIFT_FLAGS = "$(inherited) -disable-sandbox";
@@ -567,6 +573,8 @@
 				"$(inherited)",
 				"-framework",
 				Shared,
+				"-framework",
+				NaturalLanguage,
 				"-lsqlite3",
 			);
 			OTHER_SWIFT_FLAGS = "$(inherited) -disable-sandbox";
