@@ -61,7 +61,7 @@ SELECT e.id, e.character_id, e.decision_id, e.turn_id
 FROM character_state_events e JOIN operators o ON o.id = e.character_id
 WHERE e.id IN (
     SELECT MAX(id) FROM character_state_events
-    WHERE scope='life' AND kind='outing' AND turn_id IN (:today, :tomorrow)
+    WHERE scope='life' AND kind='outing' AND turn_id IN (:today, :tomorrow, :later)
     GROUP BY character_id, turn_id
 ) AND e.decision_id != ''
 AND (e.session_id = '' OR EXISTS (

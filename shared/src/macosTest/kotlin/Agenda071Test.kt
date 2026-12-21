@@ -116,4 +116,53 @@ class Agenda071Test {
             assertEquals("澄辉坪",NewEridu.home(listOf("云岿山弟子"),true))
         } finally { driver.close() }
     }
+
+    @Test fun crossDayMoveKeepsRemindersAndHistoryConsistent() {
+        val driver = NativeSqliteDriver(RhodesDatabase.Schema,"cross-day-move",onConfiguration={it.copy(inMemory=true)})
+        try {
+            val db = RhodesDatabase(driver)
+            val planner = NewEriduAgenda(db)
+            val prefs = com.rhodes.privatechat.shared.settings.SettingsRepository(
+                com.rhodes.privatechat.shared.prompt.PromptTestSettings()).apply {
+                autoAiEnabled = true
+                promptEngineV2Enabled = true
+                quietHoursEnabled = false
+            }
+            val day = planner.day(1728000000000L)
+            val hour = 3600000L
+            val minute = 60000L
+            var now = day + 9*hour
+            var n = 1L
+            driver.execute(null,"INSERT INTO chat_sessions(id,operatorId,operatorName) VALUES ('a','op','test')",0)
+            db.operatorsQueries.insertPublicOperator("op","test","","")
+            fun turn(user:String,ai:String="好呀！",sid:String="a"): Boolean {
+                n += 2
+                now += 1000
+                fun message(i:Long,body:String,me:Long) = db.chatMessagesQueries.insertMessage(i,sid,"","test",body,if (body.startsWith("{")) "ai_json" else "text","online","","","","","",0,now,me)
+                message(n,user,1)
+                message(n+1,ai,0)
+                return planner.afterReply(sid,setOf(n),n+1,now)
+            }
+            fun hint() = planner.privateHint("op","a",now)
+            fun times() = AutomationTiming.reminders(db,prefs,now)
+            assertTrue(turn("今天下午三点在六分街见吧"))
+            assertEquals(listOf(day+15*hour-10*minute),times())
+            // 今天改到明天：旧日期写入取消墓碑，提醒跟着改到新日期。
+            assertTrue(turn("今天改到明天下午四点，在光映广场见吧"))
+            assertTrue("今天" !in hint())
+            assertTrue("明天16:00 光映广场" in hint())
+            assertEquals(listOf(day+24*hour+16*hour-10*minute),times())
+            // 明天再改到后天（原先被“后天”不确定词拒绝），提示与提醒同步。
+            assertTrue(turn("改到后天晚上七点吧"))
+            assertTrue("后天19:00 光映广场" in hint())
+            assertTrue("明天" !in hint())
+            assertEquals(listOf(day+2*24*hour+19*hour-10*minute),times())
+            // 目标日已有未过期约定时不做跨日移动，避免静默覆盖。
+            assertTrue(turn("明天上午十点在录像店见吧"))
+            assertTrue(turn("今天下午两点在六分街见吧"))
+            assertFalse(turn("今天改到明天下午四点吧"))
+            // 非改约语境里的“后天”邀约仍按不确定处理，不自动记录。
+            assertFalse(turn("后天下午三点在光映广场见吧"))
+        } finally { driver.close() }
+    }
 }

@@ -23,7 +23,7 @@ internal object AutomationTiming {
             !settings.getBoolean("notify_private_reply", true)) return emptyList()
         val day = NewEriduAgenda(db).day(now)
         val prefs = DailyContentPlanner.DailyPlanSettings.fromSettings(settings, emptySet(), null)
-        return db.characterStateEventsQueries.outingReminders(day.toString(), (day+DAY).toString())
+        return db.characterStateEventsQueries.outingReminders(day.toString(), (day+DAY).toString(), (day+2*DAY).toString())
             .executeAsList().asSequence().mapNotNull { row ->
                 val at = row.decision_id.toLongOrNull() ?: return@mapNotNull null
                 val date = row.turn_id.toLongOrNull() ?: return@mapNotNull null
