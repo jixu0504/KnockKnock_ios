@@ -81,6 +81,27 @@ class AutomationBridge internal constructor(
     private val life = activityDb?.let {
         com.rhodes.privatechat.shared.domain.automation.LifeCoordinator(it,chatRepo.memoryV2)
     }
+    fun dayPlan(operatorId: String, hour: Int, place: String, onDone: (String?) -> Unit) {
+        workScope.launch {
+            val text: String? = try {
+                val db = requireNotNull(activityDb)
+                val op = requireNotNull(chatRepo.getOperator(operatorId))
+                val now = clock()
+                val day = now - (now + 28800000L) % 86400000L
+                val planner = com.rhodes.privatechat.shared.domain.automation.IndependentLife(db)
+                db.transactionWithResult {
+                    if (hour != -1) {
+                        val start = if (hour == -2) now else day + hour * 3600000L
+                        planner.reserve(operatorId,day,start,place,now)
+                    }
+                    planner.status(op,day,now)
+                }
+            } catch (e: CancellationException) { throw e }
+              catch (_: Exception) { null }
+            mainScope.launch { onDone(text) }
+        }
+    }
+
     private fun advanceLife(op: Operator, now: Long, dispatched: Boolean = false): String? {
         if (life == null || !settings.promptEngineV2Enabled || !settings.autoAiEnabled ||
             !settings.idleProactiveChatEnabled || !settings.getOperatorMsgPermission(op.id) ||

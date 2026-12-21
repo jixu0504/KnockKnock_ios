@@ -257,7 +257,6 @@ internal class MemoryRecallEngine(
             MemorySourceKind.MOMENT,
             MemorySourceKind.MOMENT_COMMENT,
             MemorySourceKind.DIARY,
-            MemorySourceKind.SELF_ACTIVITY,
             MemorySourceKind.MANUAL_MEMORY,
         ).forEach { source ->
             if (settings.isMemoryInjectionAllowed("private_chat", source.name)) add(source.name)

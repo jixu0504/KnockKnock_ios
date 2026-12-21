@@ -64,6 +64,7 @@ struct DiaryView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: KnockTokens.spacingM) {
                         listHeader
+                        AgentSchedulePanel()
 
                         if DiaryAutomation.isEnabled {
                             automationPanel
@@ -317,5 +318,108 @@ struct DiaryView: View {
 
         DiaryAutomation.finish(summary: "列表 \(entries.count) 条 / 未读干员 \(unreadCount) 位 / 打开 \(target.operatorName) 日记 id=\(target.id)")
         automationResult = DiaryAutomation.resultText
+    }
+}
+
+@MainActor
+private struct AgentSchedulePanel: View {
+    @EnvironmentObject private var environment: AppEnvironment
+    @Environment(\.scenePhase) private var phase
+    @State private var expanded = false
+    @State private var roles: [RoleItem] = []
+    @State private var actor = ""
+    @State private var status = ""
+    @State private var place = "六分街"
+    @State private var hour: Int32 = -2
+    @State private var editing = false
+    @State private var saving = false
+    @State private var revision = 0
+    private let areas = ["六分街","光映广场","芭莱大厦前","斯科特哨站","野火镇","澄辉坪"]
+
+    var body: some View {
+        KnockPanel {
+            VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
+                Button {
+                    expanded.toggle()
+                } label: {
+                    HStack {
+                        Image(systemName: "clock")
+                        KnockText("今日行程", role: .rowTitle)
+                        Spacer()
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                    }.frame(minHeight: 44).contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(saving)
+                if expanded {
+                    if !roles.isEmpty {
+                        KnockDropdown(items: roles.map {
+                            KnockSegmentItem(value: $0.id, title: $0.name, systemImage: nil)
+                        }, selection: $actor).disabled(saving)
+                    }
+                    Text(status).font(.subheadline.bold()).lineSpacing(6)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !actor.isEmpty {
+                        HStack {
+                            Button("约定时间") { editing.toggle() }
+                            Spacer()
+                            Button("刷新") { Task { await update() } }
+                        }.buttonStyle(KnockSecondaryButtonStyle()).disabled(saving)
+                        if editing { booking }
+                        KnockText("北京时间 · 根据最近互动调整，地点仅为日程设定。", role: .caption, color: KnockTokens.textSecondary)
+                    }
+                }
+            }
+        }
+        .task(id: expanded) {
+            guard expanded else { return }
+            if roles.isEmpty {
+                status = "读取角色中…"
+                if case .success(let items) = await environment.bridge.loadRoles(), let first = items.first {
+                    roles = items
+                    actor = first.id
+                } else { status = "暂无可用角色" }
+            } else { await update() }
+        }
+        .onChange(of: actor) { _, _ in
+            editing = false
+            status = "读取行程中…"
+            Task { await update() }
+        }
+        .onChange(of: phase) { _, next in
+            if expanded && next == .active && !saving { Task { await update() } }
+        }
+    }
+
+    private var booking: some View {
+        VStack(alignment: .leading) {
+            KnockText("为已确认的约定留出两小时，替换今天原有约定。不会写成共同回忆。", role: .caption)
+            HStack {
+                Picker("地点", selection: $place) {
+                    ForEach(areas, id: \.self) { Text($0) }
+                }
+                Picker("时间", selection: $hour) {
+                    Text("从现在起").tag(Int32(-2))
+                    ForEach(0..<23, id: \.self) { h in Text("\(h):00").tag(Int32(h)) }
+                }
+            }.tint(.white)
+            HStack {
+                Button("留出时间") { Task { await update(hour, place) } }
+                    .buttonStyle(KnockPrimaryButtonStyle())
+                Button("取消约定") { Task { await update(-2, "") } }
+                    .buttonStyle(KnockSecondaryButtonStyle())
+            }
+        }.disabled(saving)
+    }
+
+    private func update(_ selected: Int32 = -1, _ area: String = "") async {
+        guard !actor.isEmpty, !saving else { return }
+        revision += 1
+        let request = revision
+        let id = actor
+        saving = selected != -1
+        defer { if request == revision { saving = false } }
+        let value = await environment.bridge.dayPlan(id, hour: selected, place: area)
+        guard id == actor, request == revision else { return }
+        status = value ?? (selected == -1 ? "读取失败，请刷新" : "未保存，请选择今天尚未过去且不晚于 22 点的时间。")
+        if value != nil && selected != -1 { editing = false }
     }
 }

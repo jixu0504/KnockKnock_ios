@@ -743,6 +743,10 @@ class MemoryV2Pipeline(
         allowPrivateVisualRecall: Boolean = settings.privateRecallPrivateChatMemory,
         sessionId: String? = null,
     ): String {
+        // Never broaden unscoped recall. Solo experiences inherit diary permission only in a verified private session.
+        val solo = MemorySourceKind.SELF_ACTIVITY.name
+        val scopedSources = if (!sessionId.isNullOrBlank() && MemorySourceKind.DIARY.name in allowedSources &&
+            settings.isMemoryInjectionAllowed("private_chat", solo)) allowedSources + solo else allowedSources - solo
         val filter: (suspend (List<Long>) -> Set<Long>)? = sessionId?.let { scopedSession ->
             { ids ->
                 val items = repository.memoryV2.getActiveMemoryItemsByIds(ids, nowMillis())
@@ -751,7 +755,7 @@ class MemoryV2Pipeline(
                         it.operatorId == operatorId && it.members.isBlank() && !it.id.startsWith("group") && !it.id.startsWith("tmpgroup")
                     } == true
                 items.filter { item ->
-                    item.ownerType == "operator" && item.ownerId == operatorId && item.sourceKind.name in allowedSources &&
+                    item.ownerType == "operator" && item.ownerId == operatorId && item.sourceKind.name in scopedSources &&
                         if (item.sourceKind == MemorySourceKind.SELF_ACTIVITY) ownPrivate && item.sessionId.isBlank() &&
                             item.privacy == "private" && settings.isMemoryInjectionAllowed("private_chat","SELF_ACTIVITY")
                         else item.sessionId == scopedSession
@@ -759,7 +763,7 @@ class MemoryV2Pipeline(
                     .mapTo(mutableSetOf()) { it.id }
             }
         }
-        return recallEngine.buildPrivateChatMemoryContext(operatorId, query, allowedSources, allowPrivateVisualRecall, filter)
+        return recallEngine.buildPrivateChatMemoryContext(operatorId, query, scopedSources, allowPrivateVisualRecall, filter)
     }
 
     fun privateChatAllowedSources(): Set<String> = recallEngine.privateChatAllowedSources()

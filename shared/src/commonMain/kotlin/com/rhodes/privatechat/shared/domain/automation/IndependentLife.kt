@@ -3,8 +3,10 @@ package com.rhodes.privatechat.shared.domain.automation
 import com.rhodes.privatechat.shared.db.RhodesDatabase
 import com.rhodes.privatechat.shared.domain.persona.state.CharacterStateRepository
 import com.rhodes.privatechat.shared.model.Operator
+import com.rhodes.privatechat.shared.domain.persona.definition.ActiveDefinitionLookup
+import com.rhodes.privatechat.shared.domain.persona.definition.CharacterDefinitionRepository
 
-/** One of two simulated solo intervals per local day. No access to messages or relationship state. */
+/** One of two simulated solo intervals per local day. Checks interaction times and modes only, never message content. */
 internal class IndependentLife(private val db: RhodesDatabase, private val second: Boolean = false) {
     enum class Activity(val outcome: String, val reflection: String) {
         REST("给自己留了一段安静休息的时间", "放慢节奏以后，心里最先浮现的是什么？"),
@@ -15,7 +17,7 @@ internal class IndependentLife(private val db: RhodesDatabase, private val secon
         STRETCH("停下来做了一会儿舒展活动", "身体松下来后，心情有没有变化？")
     }
     enum class Phase { PLANNED, RUNNING, DONE, CANCELLED }
-    data class Slot(val activity: Activity, val start: Long, val end: Long, val phase: Phase) {
+    data class Slot(val activity: Activity, val start: Long, val end: Long, val phase: Phase, val place: String = "") {
         fun diaryHint(): String? = if (phase != Phase.DONE) null else
             "昨天的个人活动（仅角色独处，不涉及绳匠或其他人）：${activity.outcome}。可选反思，不能当作已发生的事实：${activity.reflection}"
     }
@@ -41,9 +43,21 @@ internal class IndependentLife(private val db: RhodesDatabase, private val secon
     private fun event(id: String, day: Long, stage: String) =
         states.findEventByDedupeKey(key(id,day,stage))?.takeIf { it.characterId == id && it.scope == "life" }
 
-    private fun record(id: String, day: Long, stage: String, kind: String, activity: Activity, at: Long, now: Long) {
+    private fun record(id: String, day: Long, stage: String, kind: String, activity: Activity, at: Long, now: Long, place: String = "") {
         events.insertStateEvent(CharacterStateRepository.defaultEventId(),key(id,day,stage),id,"","life",
-            day.toString(),"system",kind,"rule",at.toString(),activity.name,"{}","{}",0L,0L,null,now)
+            day.toString(),"system",kind,"rule",at.toString(),activity.name,"{}",if (place in places) """{"place":"$place"}""" else "{}",0L,0L,null,now)
+    }
+
+    private fun setting(op: Operator, activity: Activity): String {
+        if (op.location in places) return op.location
+        val active = CharacterDefinitionRepository(db).getActive(op.id) as? ActiveDefinitionLookup.Valid
+        val identity = active?.profile?.identity ?: return ""
+        val anchors = identity.affiliation + identity.role
+        val candidates = places.filter { area -> anchors.any { it == area || it.contains(area + "居民") } }.toSet()
+        if (candidates.size == 1) return candidates.single()
+        if (candidates.isNotEmpty()) return ""
+        if (anchors.any { it.contains("Random Play",ignoreCase=true) } && activity != Activity.PRACTICE) return "六分街"
+        return ""
     }
 
     fun plan(op: Operator, day: Long, now: Long, energy: Double, curiosity: Double, reserve: Double, after: Slot? = null): Slot? =
@@ -69,7 +83,7 @@ internal class IndependentLife(private val db: RhodesDatabase, private val secon
                 val different = choices.filterNot { it == after?.activity }
                 val pool = different.filterNot { it.name == previous }.ifEmpty { different }
                 val activity = pool[((seed/660)%pool.size).toInt()]
-                record(op.id,day,"plan","life_plan",activity,start,now)
+                record(op.id,day,"plan","life_plan",activity,start,now,setting(op,activity))
             }
             advance(op.id,day,now,false)
         }
@@ -77,7 +91,7 @@ internal class IndependentLife(private val db: RhodesDatabase, private val secon
     fun read(id: String, day: Long, now: Long, cancel: Boolean = false): Slot? =
         db.transactionWithResult { advance(id,day,now,cancel) }
 
-    private fun advance(id: String, day: Long, now: Long, cancel: Boolean): Slot? {
+    private fun advance(id: String, day: Long, now: Long, cancel: Boolean, persist: Boolean = true): Slot? {
         val planned = event(id,day,"plan") ?: return null
         val start = planned.decisionId.toLongOrNull() ?: return null
         if (planned.createdAt > now || start !in day until day+DAY || start <= planned.createdAt) return null
@@ -89,15 +103,70 @@ internal class IndependentLife(private val db: RhodesDatabase, private val secon
             terminal?.kind == "life_cancel" -> Phase.CANCELLED
             terminal != null -> if (terminal.kind == "life_done" && now >= end) Phase.DONE else return null
             cancel || now-day >= 2*DAY -> Phase.CANCELLED
+            busy(id, day, start, minOf(now + 1, end)) -> Phase.CANCELLED
             now >= end -> Phase.DONE
             now >= start -> Phase.RUNNING
             else -> Phase.PLANNED
         }
-        if (terminal == null && (phase == Phase.DONE || phase == Phase.CANCELLED))
+        if (persist && terminal == null && (phase == Phase.DONE || phase == Phase.CANCELLED))
             record(id,day,"end",if (phase == Phase.DONE) "life_done" else "life_cancel",activity,start,now)
-        return Slot(activity,start,end,phase)
+        val place = places.firstOrNull { planned.afterJson == """{"place":"$it"}""" }.orEmpty()
+        return Slot(activity,start,end,phase,place)
     }
+    fun peek(id: String, day: Long, now: Long) = advance(id,day,now,false,false)
+
+    private fun busy(id: String, day: Long, start: Long, until: Long): Boolean {
+        if (until <= start) return false
+        val outing = events.latestOuting(id,day.toString()).executeAsOneOrNull()
+        val at = outing?.decision_id?.toLongOrNull()
+        if (at != null && at < until && at + 120*MIN > start) return true
+        return db.chatMessagesQueries.soloConflict(id,start-120*MIN,until,start-30*MIN).executeAsOne()
+    }
+
+    // One editable reservation per Beijing day. A reservation is never evidence of a shared experience.
+    fun reserve(id: String, day: Long, start: Long, place: String, now: Long) {
+        require(id.isNotBlank() && now in day until day+DAY)
+        require(place.isEmpty() || (place in places && start in now..day+22*60*MIN))
+        events.insertStateEvent(CharacterStateRepository.defaultEventId(),null,id,"","life",day.toString(),
+            "system","outing","rule",if (place.isEmpty()) "" else start.toString(),place,"{}","{}",0L,0L,null,now)
+    }
+
+    fun status(op: Operator, day: Long, now: Long): String {
+        fun time(at: Long): String {
+            val m = (at-day)/MIN
+            return (m/60).toString().padStart(2,'0') + ":" + (m%60).toString().padStart(2,'0')
+        }
+        val booking = events.latestOuting(op.id,day.toString()).executeAsOneOrNull()
+        val at = booking?.decision_id?.toLongOrNull()
+        val lines = mutableListOf<String>()
+        if (at != null && at+120*MIN > now)
+            lines.add("约定留空 " + time(at) + "–" + time(at+120*MIN) + " · " + booking.cause)
+        val slots = listOfNotNull(peek(op.id,day,now),IndependentLife(db,true).peek(op.id,day,now))
+        for (slot in slots) {
+            val reserved = slot.phase == Phase.PLANNED && at != null && at < slot.end && at + 120*MIN > slot.start
+            val label = if (reserved) "约定优先" else when (slot.phase) {
+                Phase.CANCELLED -> "已让出"
+                Phase.DONE -> "已结束"
+                Phase.RUNNING -> "进行中"
+                Phase.PLANNED -> "计划"
+            }
+            val action = when (slot.activity) {
+                Activity.REST -> "休息"
+                Activity.NOTICE -> "观察周围"
+                Activity.SORT -> "整理物品"
+                Activity.PRACTICE -> "练习基本功"
+                Activity.NOTE -> "写随笔"
+                Activity.STRETCH -> "舒展身体"
+            }
+            val location = slot.place.ifEmpty { "地点未定" }
+            val detail = if (reserved || slot.phase == Phase.CANCELLED) "" else " · $location · $action"
+            lines.add("$label " + time(slot.start) + "–" + time(slot.end) + detail)
+        }
+        return lines.joinToString("\n").ifEmpty { "今天还没有安排" }
+    }
+
     private companion object {
+        val places = setOf("六分街","光映广场","芭莱大厦前","斯科特哨站","野火镇","澄辉坪")
         const val MIN = 60000L
         const val DAY = 1440*MIN
     }

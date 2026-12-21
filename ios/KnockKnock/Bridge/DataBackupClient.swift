@@ -584,3 +584,23 @@ extension AppGraphClient {
         }
     }
 }
+
+extension AppGraphClient {
+    func publicCard(_ action: String, input: String) async -> String? {
+        await withCheckedContinuation { continuation in
+            dataBackupBridge.publicCard(action: action, input: input) { value in
+                continuation.resume(returning: value)
+            }
+        }
+    }
+}
+
+extension AppGraphClient {
+    func dayPlan(_ id: String, hour: Int32, place: String) async -> String? {
+        await withCheckedContinuation { continuation in
+            automationBridge.dayPlan(operatorId: id, hour: hour, place: place) { value in
+                continuation.resume(returning: value)
+            }
+        }
+    }
+}

@@ -55,7 +55,27 @@ class DataBackupBridge internal constructor(
     private val settingsRepo: SettingsRepository,
     private val workScope: CoroutineScope,
     private val mainScope: CoroutineScope,
+    private val cardDatabase: () -> com.rhodes.privatechat.shared.db.RhodesDatabase,
 ) {
+    fun publicCard(action: String, input: String, onDone: (String?) -> Unit) {
+        workScope.launch {
+            val result = try {
+                val cards = com.rhodes.privatechat.shared.backup.operatorcard.PublicPersonaCard(cardDatabase())
+                when (action) {
+                    "export" -> cards.exportPreview(input)
+                    "preview" -> cards.preview(input)
+                    "create" -> cards.importNew(input, Clock.System.now().toEpochMilliseconds())
+                    else -> null
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            mainScope.launch { onDone(result) }
+        }
+    }
+
     private val mediaStore: MediaStoreIos = MediaStoreIos()
     private val mediaRepository: MediaRepository = MediaRepository(mediaStore)
     private val chatExportReader = ChatExportReader()

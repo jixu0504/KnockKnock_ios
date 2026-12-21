@@ -11,6 +11,37 @@ import kotlinx.coroutines.*
 import kotlin.test.*
 
 class LifeEffects071Test {
+    @Test fun interruptionsPreventSettlement() {
+        val driver = NativeSqliteDriver(RhodesDatabase.Schema,"interrupt",onConfiguration={it.copy(inMemory=true)})
+        try {
+            val db = RhodesDatabase(driver)
+            val life = IndependentLife(db)
+            val day = 1728000000000L - 8*3600000
+            for ((i,mode) in listOf("online","offline","outing","other").withIndex()) {
+                val op = Operator("actor$i","合成")
+                val slot = assertNotNull(life.plan(op,day,day,1.0,0.5,0.5))
+                val t = slot.start - (if (mode == "offline") 90 else 10)*60000L
+                if (mode == "outing") {
+                    life.reserve(op.id,day,t,"六分街",t)
+                    assertTrue("六分街" in life.status(op,day,t))
+                } else {
+                    val owner = if (mode == "other") "unrelated" else op.id
+                    driver.execute(null,"INSERT INTO chat_sessions(id,operatorId,operatorName) VALUES ('s$i','$owner','test')",0)
+                    driver.execute(null,"INSERT INTO chat_messages(id,sessionId,senderName,content,mode,timestamp,isMe) VALUES ($i,'s$i','test','','$mode',$t,1)",0)
+                }
+                val result = assertNotNull(life.read(op.id,day,slot.end))
+                if (mode == "other") assertEquals(IndependentLife.Phase.DONE,result.phase)
+                else {
+                    assertEquals(IndependentLife.Phase.CANCELLED,result.phase)
+                    assertNull(result.diaryHint())
+                    val coordinator = LifeCoordinator(db, MemoryV2Repository(DatabaseWrapper().also { it.injectForTest(db) }))
+                    assertNull(coordinator.advance(op,slot.end,true))
+                    assertNull(CharacterStateRepository(db).getStateRow(op.id))
+                }
+            }
+        } finally { driver.close() }
+    }
+
     @Test fun twoSlotsAndReplay() = runBlocking {
         val driver = NativeSqliteDriver(RhodesDatabase.Schema,"life-effects",onConfiguration={it.copy(inMemory=true)})
         try {
@@ -82,6 +113,9 @@ class LifeEffects071ScopeTest {
             suspend fun has(owner:String,session:String) =
                 "QA_SOLO" in pipeline.buildPrivateChatMemoryContext(owner,question,sessionId=session)
             assertTrue(has("a",a.id))
+            assertFalse("QA_SOLO" in pipeline.buildPrivateChatMemoryContext("a",question))
+            assertFalse("QA_SOLO" in pipeline.buildPrivateChatMemoryContext("a",question,
+                allowedSources=setOf("PRIVATE_CHAT"),sessionId=a.id))
             assertFalse(has("a",b.id))
             assertFalse(has("b",b.id))
             assertFalse(settings.isMemoryInjectionAllowed("group_chat","SELF_ACTIVITY"))

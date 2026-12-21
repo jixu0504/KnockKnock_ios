@@ -126,3 +126,11 @@ UPDATE chat_messages SET content = ? WHERE id = ? AND content = ?;
 getMessagesAfterPosition:
 SELECT * FROM chat_messages WHERE sessionId = ? AND (timestamp > ? OR (timestamp = ? AND id > ?))
 ORDER BY timestamp ASC, id ASC LIMIT ?;
+
+soloConflict:
+SELECT EXISTS(
+ SELECT 1 FROM chat_messages m JOIN chat_sessions s ON s.id = m.sessionId
+ WHERE s.operatorId = ? AND s.members = '' AND m.isMe = 1
+ AND m.timestamp >= :earliest AND m.timestamp < :untilTime
+ AND (m.timestamp >= :onlineSince OR lower(m.mode) = 'offline')
+);

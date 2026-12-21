@@ -63,6 +63,8 @@ struct BackupSettingsView: View {
     @State private var sessions: [SessionItem] = []
     @State private var roles: [RoleItem] = []
     @State private var selectedSessionId: String = ""
+    @State private var cardPreview: String?
+    @State private var creatingCard = false
     @State private var selectedRoleId: String = ""
 
     @State private var busy = false
@@ -92,7 +94,7 @@ struct BackupSettingsView: View {
     @State private var exportDocument: BackupExportDocument?
     @State private var exportFilename = ""
 
-    private enum ImportKind { case fullBackup, roleCard, chat, markdownChat }
+    private enum ImportKind { case fullBackup, roleCard, chat, markdownChat, publicCard }
 
     private var bridge: AppGraphClient { environment.bridge }
     private let selftestEnabled = ProcessInfo.processInfo.arguments.contains("--backup-selftest")
@@ -404,6 +406,64 @@ struct BackupSettingsView: View {
 
     // MARK: 角色卡
 
+    private var publicCardPanel: some View {
+        VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
+            KnockText("通用人设卡 · JSON", role: .rowTitle)
+            KnockText("只分享名称、称号和已启用的结构化人格。请检查文字中是否含有私人信息。", role: .caption, color: KnockTokens.textSecondary)
+            HStack {
+                Button("预览分享") {
+                    let id = selectedRoleId
+                    busy = true
+                    errorText = ""
+                    Task {
+                        creatingCard = false
+                        cardPreview = await bridge.publicCard("export", input: id)
+                        if cardPreview == nil { errorText = "请先启用有效的人格档案，并检查档案大小。" }
+                        busy = false
+                    }
+                }
+                .buttonStyle(KnockSecondaryButtonStyle())
+                .disabled(selectedRoleId.isEmpty)
+                Button("导入人设卡") {
+                    importerKind = .publicCard
+                    showImporter = true
+                }
+                .buttonStyle(KnockSecondaryButtonStyle())
+            }
+            if let preview = cardPreview {
+                KnockText(creatingCard ? "确认后新建角色并启用人格，同名角色保留。请只导入可信内容。" : "以下是文件的全部内容", role: .captionStrong)
+                ScrollView {
+                    Text(verbatim: preview).font(.system(.caption, design: .monospaced))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(height: 210)
+                HStack {
+                    Button("取消") { cardPreview = nil }
+                        .buttonStyle(KnockSecondaryButtonStyle())
+                    Button(creatingCard ? "新建并启用" : "保存到文件") {
+                        cardPreview = nil
+                        if creatingCard {
+                            busy = true
+                            Task {
+                                if let id = await bridge.publicCard("create", input: preview) {
+                                    await loadPickers()
+                                    selectedRoleId = id
+                                    statusText = "已新建角色并启用人格档案"
+                                } else { errorText = "导入失败，未新建角色。" }
+                                busy = false
+                            }
+                        } else {
+                            exportDocument = BackupExportDocument(data: Data(preview.utf8))
+                            exportFilename = "KnockKnock.persona.json"
+                            showExporter = true
+                        }
+                    }.buttonStyle(KnockPrimaryButtonStyle())
+                }
+            }
+        }
+        .disabled(busy)
+        .onChange(of: selectedRoleId) { _, _ in cardPreview = nil }
+    }
+
     private var roleCardSection: some View {
         SettingsKnockGroup("角色卡", systemImage: "person.crop.square") {
             KnockPanel {
@@ -421,6 +481,10 @@ struct BackupSettingsView: View {
                             )
                         }
                     }
+
+                    publicCardPanel
+                    Divider()
+                    KnockText("个人备份 · 可包含头像和关系，请勿公开分享", role: .captionStrong, color: KnockTokens.textSecondary)
 
                     HStack(spacing: KnockTokens.spacingM) {
                         Button {
@@ -588,6 +652,7 @@ struct BackupSettingsView: View {
     private var importContentTypes: [UTType] {
         switch importerKind {
         case .fullBackup: return [.database, .data]
+        case .publicCard: return [.json]
         case .roleCard, .chat: return [.zip, .data]
         case .markdownChat:
             var types: [UTType] = [.plainText, .text]
@@ -700,6 +765,22 @@ struct BackupSettingsView: View {
             busy = false
             importProgressText = ""
         }
+        if importerKind == .publicCard {
+            cardPreview = nil
+            let text = await Task.detached(priority: .userInitiated) { () -> String? in
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+                defer { try? handle.close() }
+                guard let data = try? handle.read(upToCount: 98305), data.count <= 98304,
+                      (try? handle.read(upToCount: 1)) == nil else { return nil }
+                return String(data: data, encoding: .utf8)
+            }.value
+            if let text { cardPreview = await bridge.publicCard("preview", input: text) }
+            creatingCard = true
+            if cardPreview == nil { errorText = "无法读取通用人设卡，请选择 96 KB 以内的敲敲人设卡 JSON。" }
+            return
+        }
         let localURL: URL
         do {
             localURL = try BackupFiles.stageImportedFile(from: url)
@@ -708,6 +789,7 @@ struct BackupSettingsView: View {
             return
         }
         switch importerKind {
+        case .publicCard: return
         case .fullBackup:
             let inspection = BackupSQLite.inspect(path: localURL.path, immutable: true)
             guard inspection.headerValid else {

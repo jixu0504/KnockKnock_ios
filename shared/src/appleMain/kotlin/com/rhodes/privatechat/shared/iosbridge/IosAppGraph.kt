@@ -138,7 +138,7 @@ class IosAppGraph internal constructor() {
     // T57：用户身份（settings user_name/user_gender/user_signature + 真实统计）。
     private val identityBridge = IdentityBridge(chatRepo, dbWrapper, settingsRepo, dbPath, workScope, mainScope)
     private val backupBridge = BackupBridge(dbPath, workScope, mainScope)
-    private val dataBackupBridge = DataBackupBridge(chatRepo, settingsRepo, workScope, mainScope)
+    private val dataBackupBridge = DataBackupBridge(chatRepo, settingsRepo, workScope, mainScope) { dbWrapper.database }
     // T58：Markdown 聊天记录导入（解析预览 + 目标角色导入 + 自检）。
     private val markdownImportBridge = MarkdownChatImportBridge(chatRepo, settingsRepo, workScope, mainScope, dbPath)
     private val chatEngineBridge = ChatEngineBridge(
