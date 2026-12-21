@@ -7,16 +7,93 @@ import com.rhodes.privatechat.shared.domain.persona.state.CharacterStateReposito
 /** Local area anchors. Aliases resolve destinations, never grant access to private lore. */
 internal object NewEridu {
     val areas = linkedMapOf(
-        "六分街" to listOf("录像店","Random Play","吟游唱针","电玩店"),
-        "光映广场" to listOf("光映电影院","治安局光映分署"),
+        "六分街" to listOf("录像店","Random Play","吟游唱针","电玩店","瀑汤谷-锦鲤","涡轮","金手指","COFF CAFE"),
+        "光映广场" to listOf("光映电影院","治安局光映分署","煮釜","三Z设计工作室"),
         "芭莱大厦前" to listOf("芭莱大厦"),
         "斯科特哨站" to listOf("零号空洞哨站"),
-        "野火镇" to listOf("野火镇"),
-        "澄辉坪" to listOf("云岿山","随便观")
+        "野火镇" to listOf("野火镇","芝托邦"),
+        "澄辉坪" to listOf("云岿山","随便观","饮茶仙","德丰大押","不掩小铺")
     )
-    fun matches(text: String) = areas.filter { (area, aliases) ->
-        area in text || aliases.any { text.contains(it, ignoreCase=true) }
-    }.keys
+    private data class Venue(val area:String,val name:String,val aliases:List<String>)
+    private val venues=listOf(
+        Venue("六分街","瀑汤谷-锦鲤拉面店",listOf("瀑汤谷-锦鲤拉面店","瀑汤谷-锦鲤","瀑汤谷拉面店","锦鲤拉面店","乔普师傅的拉面店")),
+        Venue("六分街","Random Play 录像店",listOf("Random Play","RandomPlay","录像店Random Play","六分街录像店")),
+        Venue("六分街","吟游唱针音像店",listOf("吟游唱针","吟游唱针音像店")),
+        Venue("六分街","金手指电玩店",listOf("金手指电玩店","God Finger","GodFinger","六分街电玩店","电玩店金手指")),
+        Venue("六分街","涡轮改装店",listOf("涡轮改装店","改装店涡轮")),
+        Venue("六分街","141杂货店",listOf("141杂货店","141杂货铺","一四一杂货店")),
+        Venue("六分街","COFF CAFE",listOf("COFF CAFE","Coff Cafe","CoffCafé","汀曼的咖啡店")),
+        Venue("六分街","盒玩具店",listOf("盒玩具店","玩具店盒")),
+        Venue("光映广场","光映电影院",listOf("光映电影院")),
+        Venue("光映广场","治安局光映分署",listOf("治安局光映分署")),
+        Venue("光映广场","煮釜火锅店",listOf("煮釜","煮釜火锅店")),
+        Venue("光映广场","三Z设计工作室",listOf("三Z设计工作室","三Z工作室")),
+        Venue("澄辉坪","饮茶仙",listOf("饮茶仙")),
+        Venue("澄辉坪","德丰大押",listOf("德丰大押")),
+        Venue("澄辉坪","不掩小铺",listOf("不掩小铺")),
+        Venue("野火镇","芝托邦餐厅",listOf("芝托邦","芝托邦餐厅")),
+        Venue("芭莱大厦前","芭莱大厦",listOf("芭莱大厦")),
+        Venue("斯科特哨站","零号空洞哨站",listOf("零号空洞哨站")),
+        Venue("光映广场","H.I.A. 俱乐部",listOf("H.I.A. 俱乐部","HIA俱乐部","HIA Club")),
+    )
+    private val genericPlaces = linkedMapOf(
+        "车里" to listOf("车里","车内","汽车里","出租车里"),
+        "车上" to listOf("车上","出租车上","公交车上"),
+        "咖啡店" to listOf("咖啡店","咖啡馆"),
+        "便利店" to listOf("便利店"),
+        "餐厅" to listOf("餐厅","饭店"),
+        "拉面店" to listOf("拉面店","面馆"),
+        "小吃店" to listOf("小吃店","小吃摊"),
+        "火锅店" to listOf("火锅店"),
+        "服装店" to listOf("服装店","衣服店"),
+        "杂货店" to listOf("杂货店","杂货铺"),
+        "电玩店" to listOf("电玩店","游戏厅"),
+        "改装店" to listOf("改装店","汽修店"),
+        "音像店" to listOf("音像店"),
+        "玩具店" to listOf("玩具店"),
+        "设计工作室" to listOf("设计工作室"),
+        "酒吧" to listOf("酒吧"),
+        "电影院" to listOf("电影院"),
+        "公园" to listOf("公园"),
+        "地铁站" to listOf("地铁站","车站"),
+        "停车场" to listOf("停车场"),
+        "公寓" to listOf("公寓"),
+        "家里" to listOf("家里","家中"),
+    )
+    fun matches(text: String):Set<String> = buildSet {
+        areas.filter { (area,aliases) -> area in text || aliases.any { text.contains(it,ignoreCase=true) } }
+            .keys.forEach(::add)
+        venues.filter { venue -> venue.aliases.any { text.contains(it,ignoreCase=true) } }
+            .map(Venue::area).forEach(::add)
+    }
+
+    fun destination(text:String):String? {
+        val matches=matches(text)
+        if (matches.size>1) return null
+        val area=matches.singleOrNull()
+        val named=venues.filter { place -> place.aliases.any { text.contains(it,ignoreCase=true) } }
+            .distinctBy { it.area to it.name }
+        val generics=genericPlaces.entries.asSequence()
+            .flatMap { (name,aliases) -> aliases.asSequence().map { name to it } }
+            .filter { (_,alias) -> text.contains(alias,ignoreCase=true) }
+            .distinctBy { it.first }
+            .toList()
+        if (named.size>1 || generics.size>1) return null
+        val venue=named.singleOrNull()
+        val generic=generics.singleOrNull()
+        if (venue!=null && area!=null && venue.area!=area) return null
+        if (venue!=null) return "${venue.area} · ${venue.name}"
+        if (generic!=null) return listOfNotNull(area,generic.first).joinToString(" · ")
+        return area
+    }
+
+    fun isDestination(place:String):Boolean = place in areas ||
+        venues.any { place=="${it.area} · ${it.name}" } ||
+        genericPlaces.keys.any { place==it || areas.keys.any { area -> place=="$area · $it" } }
+
+    fun compatible(first:String,second:String):Boolean = first==second ||
+        first.endsWith(" · $second") || second.endsWith(" · $first") ||
+        areas.keys.any { area -> (first==area && second.startsWith("$area · ")) || (second==area && first.startsWith("$area · ")) }
 
     fun home(anchors: List<String>, practice: Boolean): String {
         val candidates = areas.keys.filter { area -> anchors.any { it == area || it.contains(area+"居民") } }
@@ -168,11 +245,15 @@ internal class NewEriduAgenda(private val db: RhodesDatabase) {
         }
         val areas = NewEridu.matches(user)
         if (areas.size > 1) return false
-        val place = areas.singleOrNull() ?: old?.cause?.takeIf { (edit || drop) && it in NewEridu.areas } ?: return false
-        if (NewEridu.matches(answer).any { it != place } || (drop && place != old?.cause)) return false
+        val explicitPlace=NewEridu.destination(user)
+        val place = explicitPlace ?: old?.cause?.takeIf { (edit || drop) && NewEridu.isDestination(it) } ?: return false
+        val replyAreas=NewEridu.matches(answer)
+        if (replyAreas.any { !NewEridu.compatible(place,it) } ||
+            NewEridu.destination(answer)?.let { !NewEridu.compatible(place,it) }==true ||
+            (drop && place != old?.cause)) return false
         val times = time.findAll(u).toList()
         if (Regex("点(?!一起)[一二三四五六七八九十0-9刻]|点半[0-9]").containsMatchIn(u) && !Regex("点[0-5]?[0-9]分").containsMatchIn(u)) return false
-        if (times.size > 1 || (times.isEmpty() && !drop && (!edit || areas.isEmpty()))) return false
+        if (times.size > 1 || (times.isEmpty() && !drop && (!edit || explicitPlace==null))) return false
         val at = if (times.isEmpty()) prior ?: return false else date + (minutes(times.first()) ?: return false)*MIN
         if (drop && at != prior || !drop && at !in now..date+1320*MIN) return false
         if (time.findAll(a).any { minutes(it)?.toLong() != (at-date)/MIN }) return false
@@ -212,7 +293,7 @@ internal class NewEriduAgenda(private val db: RhodesDatabase) {
             val d = day(now) + i*DAY
             val row = events.latestOuting(id,d.toString()).executeAsOneOrNull() ?: return@mapNotNull null
             val at = row.decision_id.toLongOrNull() ?: return@mapNotNull null
-            if (row.session_id != session || at+120*MIN <= now || row.cause !in NewEridu.areas) return@mapNotNull null
+            if (row.session_id != session || at+120*MIN <= now || !NewEridu.isDestination(row.cause)) return@mapNotNull null
             val m = (at-d)/MIN
             "约定（仅计划，不能推断已经赴约）：" + labels[i] +
                 (m/60) + ":" + (m%60).toString().padStart(2,'0') + " " + row.cause

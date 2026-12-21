@@ -34,14 +34,15 @@ internal object ConversationActivity {
         fun evidence() = (if(shared) "双方在场" else "仅角色自身") + "（" + label + "）"
     }
 
-    private val rooms=listOf("卧室","客厅","厨房","浴室","宿舍","家里","家中","公寓","办公室","训练场","健身房","图书馆","商场","餐厅","拉面店","咖啡店","咖啡馆","电影院","公园","便利店","车上","街上")
-    private val venues=NewEridu.areas.values.flatten().distinct().sortedByDescending { it.length }
+    private val rooms=listOf("卧室","客厅","厨房","浴室","宿舍","家里","家中","公寓","办公室","训练场","健身房","图书馆","商场","餐厅","拉面店","咖啡店","咖啡馆","电影院","公园","便利店","车里","车内","汽车里","出租车里","车上","街上")
     private val uncertain=Regex("明天|昨天|上次|下次|待会|等会|一会儿|要不要|如果|打算|计划|约好|准备去|想去|想要|想和|想看|想吃|想睡|想亲|想抱|希望|想一起|要去|快到|还在路上去|假装|要是|说过|约在|不想|不打算|不吃|不看|不去|没去|没到|没睡|没吃|没看|还要|打算|计划|将要|可以|一起去|去不去|还没|没有|没在|别去|不在|不想|假如|曾经|回忆|[?？吗]|[「」“”]|\\d点")
     private val happening=Regex("正在|现在|我在|我们在|在家|在客厅|在卧室|在餐厅|带你来|带你到|跟着你|正坐在|我正|正在|我俩在|咱们在|已经|到了|抵达|走进|回到|睡着|入睡|抱住|吻住|出发|正和|正跟|正陪|正忙着|正吃|正看|正坐")
     // 主语不是角色本人：第二/第三人称作主语时不得记为角色活动。
     // 前缀排除「和/跟/陪/带/着/与/同/我」，避免把「我和你在客厅」误判成他人主语。
     private val otherSubject=Regex("(^|[^和跟陪带着与同我])(你|他|她|他们|她们)[^，。,.]{0,6}(正|现在|已经)?在")
     private val joint=Regex("我们|我俩|咱俩|咱们|一起|两人|和你|跟你|陪你|带你|跟着你|抱住你|亲吻你")
+    private val confirmedResponse=Regex("^(嗯|好|好啊|好呀|行|可以|没问题|当然|对|是啊|收到|我陪你|我在你旁边|这就来|走吧|一起吧)")
+    private val declinedResponse=Regex("不行|不去|不想|不吃|不看|不愿意|没空|拒绝|算了|改天|别去了|取消")
     // 隐含转场：更多「做完了」的写法（原先只认 8 种，漏掉大量「洗完/逛完/忙完」）。
     private val ended=Regex("吃完|看完|睡醒|醒来|结束了|离开了|不再|停下了|起床了|分开了|松开了|洗完|逛完|喝完|玩完|跑完|读完|做完|工作完|打完|聊完|买完|散完|锻炼完|训练完|学完|上完班|开完会|忙完|忙完了|完事了|搞定|收工|下课|散场")
     // 复杂否定与转折：只取「有效」语句判断活动，避免「不是A，而是B」取到被否定的一方。
@@ -64,9 +65,10 @@ internal object ConversationActivity {
     }
     private fun place(s:String):String {
         val area=NewEridu.matches(s).singleOrNull()
-        val venue=venues.firstOrNull { s.contains(it,true) && it != area }
+        val specific=NewEridu.destination(s)
+        if(specific!=null && (" · " in specific || area==null)) return specific
+        if(area!=null && specific==area) return area
         val room=rooms.firstOrNull { it in s }
-        if (venue!=null && area!=null) return "$area·$venue"
         return when {
             area!=null && room!=null -> "$area·$room"
             area!=null -> area
@@ -82,6 +84,17 @@ internal object ConversationActivity {
         k==Kind.WASH -> p in listOf("家里","家中","宿舍","公寓")
         p.endsWith("电影院") -> k in listOf(Kind.MOVIE,Kind.ARRIVED,Kind.TALK)
         p.endsWith("训练场") -> k in listOf(Kind.TRAIN,Kind.WORK,Kind.ARRIVED)
+        p.contains("拉面店") || p.endsWith("餐厅") || p.endsWith("火锅店") -> k in listOf(Kind.MEAL,Kind.COOK,Kind.TALK,Kind.ARRIVED)
+        p.contains("电玩店") -> k in listOf(Kind.GAME,Kind.SHOP,Kind.TALK,Kind.ARRIVED)
+        p.contains("电影院") -> k in listOf(Kind.MOVIE,Kind.TALK,Kind.ARRIVED)
+        p.contains("音像店") || p.contains("录像店") -> k in listOf(Kind.SHOP,Kind.MOVIE,Kind.TALK,Kind.ARRIVED)
+        p.contains("咖啡") -> k in listOf(Kind.COFFEE,Kind.MEAL,Kind.TALK,Kind.ARRIVED)
+        p.contains("改装店") -> k in listOf(Kind.WORK,Kind.SHOP,Kind.TALK,Kind.ARRIVED)
+        p.contains("杂货店") || p.contains("玩具店") || p.contains("设计工作室") -> k in listOf(Kind.SHOP,Kind.WORK,Kind.TALK,Kind.ARRIVED)
+        p.contains("德丰大押") || p.contains("不掩小铺") -> k in listOf(Kind.SHOP,Kind.TALK,Kind.ARRIVED)
+        p.contains("饮茶仙") -> k in listOf(Kind.COFFEE,Kind.MEAL,Kind.TALK,Kind.ARRIVED)
+        p.contains("COFF CAFE") -> k in listOf(Kind.COFFEE,Kind.MEAL,Kind.TALK,Kind.ARRIVED)
+        p=="车里" || p=="车上" -> k in listOf(Kind.TRAVEL,Kind.TALK,Kind.REST,Kind.ARRIVED)
         else -> true
     }
     private fun visible(m:ChatMessage):String {
@@ -129,6 +142,9 @@ internal object ConversationActivity {
             val fromReply=kind(fa)
             val action=when {
                 userNow && fromUser!=null && (fromUser==fromReply || fromUser==metadata) -> fromUser
+                // 线下共同活动可由用户说清楚、角色简短确认，不要求角色重复活动词。
+                userNow && fromUser!=null && fromReply==null && confirmedResponse.containsMatchIn(fa) &&
+                    !declinedResponse.containsMatchIn(fa) -> fromUser
                 direct && fromReply!=null -> fromReply
                 userNow && fromUser==Kind.ARRIVED && place(fb).isNotBlank() && place(fb)==place(m.location) -> Kind.ARRIVED
                 // 隐含转场：动作已结束、当前只交代了新地点 → 记为停留，避免场景丢失。
@@ -139,7 +155,14 @@ internal object ConversationActivity {
                 (joint.containsMatchIn(a) || joint.containsMatchIn(b) && !uncertain.containsMatchIn(fb))
             if(action.sensitive && !shared) continue
             if(!together && joint.containsMatchIn(a) && action !in listOf(Kind.TV,Kind.GAME,Kind.TALK)) continue
-            val confirmed=place(fa).ifEmpty { if(userNow && shared) place(fb) else "" }
+            val replyPlace=place(fa)
+            val userPlace=if(userNow && shared) place(fb) else ""
+            val confirmed=when {
+                replyPlace.isBlank() -> userPlace
+                userPlace.isBlank() -> replyPlace
+                NewEridu.compatible(replyPlace,userPlace) -> if(userPlace.length>replyPlace.length) userPlace else replyPlace
+                else -> replyPlace
+            }
             val prev=prior?.takeIf { m.timestamp < it.until && it.kind!=Kind.TRAVEL }
             val location=confirmed.ifEmpty { if(metadata==action) place(m.location) else "" }
                 .ifEmpty { if(action==Kind.ARRIVED) "" else prev?.place.orEmpty() }

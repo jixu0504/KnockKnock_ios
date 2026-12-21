@@ -11,6 +11,31 @@ import kotlinx.coroutines.*
 import kotlin.test.*
 
 class LifeEffects071Test {
+    @Test fun independentLifeAdvancesWhenAutomaticMessagesAreOff() {
+        val driver=NativeSqliteDriver(RhodesDatabase.Schema,"independent-life-setting",onConfiguration={it.copy(inMemory=true)})
+        try {
+            val db=RhodesDatabase(driver)
+            db.operatorsQueries.insertPublicOperator("role","合成角色","","")
+            val settings=com.rhodes.privatechat.shared.settings.SettingsRepository(
+                com.rhodes.privatechat.shared.prompt.PromptTestSettings()).apply {
+                promptEngineV2Enabled=true
+                autoAiEnabled=false
+                idleProactiveChatEnabled=false
+            }
+            val wrapper=DatabaseWrapper().also { it.injectForTest(db) }
+            val repository=com.rhodes.privatechat.shared.data.ChatRepository(wrapper,settings)
+            val scope=CoroutineScope(SupervisorJob()+Dispatchers.Default)
+            val bridge=AutomationBridge(repository,settings,scope,scope,clock={ 1728000000000L },activityDb=db)
+            assertFalse(bridge.isEnabled())
+            bridge.planIfNeeded(1728000000000L)
+            assertNull(IndependentLife(db).peek("role",NewEriduAgenda(db).day(1728000000000L),1728000000000L))
+            settings.independentLifeEnabled=true
+            assertTrue(bridge.isEnabled())
+            bridge.planIfNeeded(1728000000000L)
+            assertNotNull(IndependentLife(db).peek("role",NewEriduAgenda(db).day(1728000000000L),1728000000000L))
+        } finally { driver.close() }
+    }
+
     @Test fun interruptionsPreventSettlement() {
         val driver = NativeSqliteDriver(RhodesDatabase.Schema,"interrupt",onConfiguration={it.copy(inMemory=true)})
         try {

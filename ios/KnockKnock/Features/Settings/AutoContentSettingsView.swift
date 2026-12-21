@@ -27,6 +27,7 @@ struct AutoContentSettingsView: View {
 
     // 总开关
     @State private var autoEnabled = true
+    @State private var independentLifeEnabled = false
     // 每日固定动态
     @State private var dailyMomentEnabled = true
     @State private var dailyMomentTarget = 1
@@ -65,6 +66,7 @@ struct AutoContentSettingsView: View {
     // shared `SettingsRepository` 键（与 Android / 备份同键，不新建）
     private enum Keys {
         static let auto = "auto_ai_enabled"
+        static let independentLife = "independent_life_enabled"
         static let dailyMomentEnabled = "daily_auto_moment_enabled"
         static let dailyMomentTarget = "daily_moment_target"
         static let earlyDrafts = "proactive_prepare_early"
@@ -92,6 +94,7 @@ struct AutoContentSettingsView: View {
                     VStack(spacing: KnockTokens.spacingXL) {
                         introGroup
                         masterGroup
+                        independentLifeGroup
                         dailyMomentGroup
                         proactiveGroup
                         targetGroup.id("target-group")
@@ -164,6 +167,7 @@ struct AutoContentSettingsView: View {
 
     private func reload() {
         autoEnabled = environment.bridge.getBoolSetting(key: Keys.auto, default: true)
+        independentLifeEnabled = environment.bridge.getBoolSetting(key: Keys.independentLife, default: false)
         dailyMomentEnabled = environment.bridge.getBoolSetting(key: Keys.dailyMomentEnabled, default: true)
         dailyMomentTarget = environment.bridge.getIntSetting(key: Keys.dailyMomentTarget, default: 1)
         earlyDrafts = environment.bridge.getBoolSetting(key: Keys.earlyDrafts, default: false)
@@ -204,6 +208,7 @@ struct AutoContentSettingsView: View {
     private func save() {
         // 逐项落盘（与各控件即时写入一致，这里再兜一次，防止极端情况下遗漏）。
         environment.bridge.putBoolSetting(key: Keys.auto, value: autoEnabled)
+        environment.bridge.putBoolSetting(key: Keys.independentLife, value: independentLifeEnabled)
         environment.bridge.putBoolSetting(key: Keys.dailyMomentEnabled, value: dailyMomentEnabled)
         environment.bridge.putIntSetting(key: Keys.dailyMomentTarget, value: dailyMomentTarget)
         environment.bridge.putBoolSetting(key: Keys.earlyDrafts, value: earlyDrafts)
@@ -237,7 +242,7 @@ struct AutoContentSettingsView: View {
         saveOK = true
         saveMessage = autoEnabled
             ? "已保存，今日计划已按新设置重排。"
-            : "已保存。总开关关闭时不会生成计划或主动私聊。"
+            : "已保存。独立日程按单独设置运行。"
         SelfTestLog.add("automation settings save auto=\(autoEnabled) rebuiltNowMs=\(nowMs)")
     }
 
@@ -307,7 +312,7 @@ struct AutoContentSettingsView: View {
             KnockPanel {
                 SettingsKnockToggleRow(
                     title: "自动内容",
-                    detail: "关闭后不再生成计划动态或主动私聊；手动聊天、手动催发动态不受影响。",
+                    detail: "关闭后不生成固定动态或主动私聊。角色独立日程可单独开关。",
                     isOn: boolBinding(Keys.auto, $autoEnabled)
                 )
             }
@@ -315,6 +320,18 @@ struct AutoContentSettingsView: View {
     }
 
     // MARK: - 每日固定动态
+
+    private var independentLifeGroup: some View {
+        SettingsKnockGroup("角色独立日程", systemImage: "clock.arrow.circlepath") {
+            KnockPanel {
+                SettingsKnockToggleRow(
+                    title: "维护角色日程",
+                    detail: "按 App 启动、回到前台和已有后台执行机会推进角色活动，不生成动态或主动私聊。",
+                    isOn: boolBinding(Keys.independentLife, $independentLifeEnabled)
+                )
+            }
+        }
+    }
 
     private var dailyMomentGroup: some View {
         SettingsKnockGroup("每日固定动态", systemImage: "photo.on.rectangle.angled") {

@@ -153,7 +153,7 @@ internal class IndependentLife(private val db: RhodesDatabase, private val secon
     // One editable reservation per Beijing day. A reservation is never evidence of a shared experience.
     fun reserve(id: String, day: Long, start: Long, place: String, now: Long) {
         require(id.isNotBlank() && now in day until day+DAY)
-        require(place.isEmpty() || (place in places && start in now..day+22*60*MIN))
+        require(place.isEmpty() || (NewEridu.isDestination(place) && start in now..day+22*60*MIN))
         events.insertStateEvent(CharacterStateRepository.defaultEventId(),null,id,"","life",day.toString(),
             "system","outing","rule",if (place.isEmpty()) "" else start.toString(),place,"{}","{}",0L,0L,null,now)
     }

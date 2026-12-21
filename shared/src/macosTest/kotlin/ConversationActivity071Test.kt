@@ -140,6 +140,32 @@ class ConversationActivity071Test {
         assertEquals("咖啡店",scene.place)
     }
 
+    // 线下共同活动由用户说明、角色简短确认时仍应记录。
+    @Test fun shortAcknowledgementConfirmsObservedSharedActivity() {
+        val rows=pair("我们已经到餐厅了，正坐下吃饭","嗯，这家店的味道不错")
+        val scene=assertNotNull(ConversationActivity.current(rows,"s",now))
+        assertEquals(ConversationActivity.Kind.MEAL,scene.kind)
+        assertEquals("餐厅 · 吃饭",scene.label)
+        assertNull(ConversationActivity.current(pair("我们已经到餐厅了，正坐下吃饭","不行，我不想吃饭"),"s",now))
+    }
+
+    @Test fun venueAndCarAreShownAsSpecificPlaces() {
+        val scene=assertNotNull(ConversationActivity.current(
+            pair("我们已经到光映广场的咖啡店了","现在在咖啡店喝咖啡"),"s",now))
+        assertEquals("光映广场 · 咖啡店 · 喝咖啡",scene.label)
+        val car=assertNotNull(ConversationActivity.current(pair("我们已经在车里了","正坐在车里休息"),"s",now))
+        assertEquals("车里",car.place)
+        val ramen=assertNotNull(ConversationActivity.current(
+            pair("我们已经到瀑汤谷拉面店了","嗯，现在正在吃面"),"s",now))
+        assertEquals("六分街 · 瀑汤谷-锦鲤拉面店 · 吃饭",ramen.label)
+        val ownerAlias=assertNotNull(ConversationActivity.current(
+            pair("我们已经到乔普师傅的拉面店了","嗯，现在正在吃面"),"s",now))
+        assertEquals("六分街 · 瀑汤谷-锦鲤拉面店 · 吃饭",ownerAlias.label)
+        val mismatch=assertNotNull(ConversationActivity.current(
+            pair("我们在瀑汤谷拉面店","现在在看电影"),"s",now))
+        assertEquals("",mismatch.place)
+    }
+
     // 主体歧义：他人主语不得记为角色活动；共同在场的主语不得被误判。
     @Test fun thirdPersonActivityIsNotAttributed() {
         assertNull(ConversationActivity.current(pair("今天怎么样","我听他说他正在训练场训练","online"),"s",now))

@@ -104,15 +104,28 @@ class AutomationBridge internal constructor(
         }
     }
 
-    private fun advanceLife(op: Operator, now: Long, dispatched: Boolean = false): String? {
-        if (life == null || !settings.promptEngineV2Enabled || !settings.autoAiEnabled ||
-            !settings.idleProactiveChatEnabled || !settings.getOperatorMsgPermission(op.id) ||
+    private fun advanceLife(op: Operator, now: Long, dispatched: Boolean = false, independent: Boolean = false): String? {
+        if (life == null || !settings.promptEngineV2Enabled) return null
+        if (independent) {
+            if (!settings.independentLifeEnabled) return null
+        } else if (!settings.autoAiEnabled || !settings.idleProactiveChatEnabled ||
+            !settings.getOperatorMsgPermission(op.id) ||
             (settings.autoContentTargetMode == "selected" && op.id !in settings.autoContentTargetOperators)) return null
         return try {
             life.advance(op,now,settings.memoryV2Enabled && settings.diaryMemoryGenerationEnabled,dispatched)
                 ?.takeIf { settings.isMemoryInjectionAllowed("private_chat","SELF_ACTIVITY") }
         } catch (e: CancellationException) { throw e }
         catch (_: Exception) { null }
+    }
+
+    private suspend fun advanceIndependentLife(operators: List<Operator>, nowMs: Long) {
+        if (!settings.independentLifeEnabled || !settings.promptEngineV2Enabled || life == null) return
+        val dispatched=chatRepo.getActiveDispatches()
+            .flatMap { it.operatorIds.split(",") }
+            .map(String::trim)
+            .filter(String::isNotBlank)
+            .toSet()
+        operators.forEach { advanceLife(it,nowMs,it.id in dispatched,independent=true) }
     }
 
     private val deliveryMutex = kotlinx.coroutines.sync.Mutex()
@@ -254,8 +267,9 @@ class AutomationBridge internal constructor(
     }
 
     fun planIfNeeded(nowMs: Long): String = runBlocking {
-        if (!settings.autoAiEnabled) return@runBlocking ""
         val operators = chatRepo.getAllOperatorsSync()
+        advanceIndependentLife(operators,nowMs)
+        if (!settings.autoAiEnabled) return@runBlocking ""
         val planSettings = buildPlanSettings()
         if (life != null && planSettings.idleProactiveChatEnabled && settings.promptEngineV2Enabled) {
             val active = planSettings.contextOperatorIds.orEmpty()
@@ -357,11 +371,12 @@ class AutomationBridge internal constructor(
     /** 用户保存自动内容设置后重建当天计划（异步；不阻塞 UI）。 */    fun rebuildPlan(nowMs: Long) {
         workScope.launch {
             runCatching {
+                val operators = chatRepo.getAllOperatorsSync()
+                advanceIndependentLife(operators,nowMs)
                 if (!settings.autoAiEnabled) {
                     postScheduleChange()
                     return@launch
                 }
-                val operators = chatRepo.getAllOperatorsSync()
                 val planSettings = buildPlanSettings()
                 DailyContentPlanner.rebuildTodayPlan(nowMs, operators, settings, planSettings, timeZone)
                 postScheduleChange()
@@ -376,7 +391,7 @@ class AutomationBridge internal constructor(
     // 开关
     // ------------------------------------------------------------------
 
-    fun isEnabled(): Boolean = settings.autoAiEnabled
+    fun isEnabled(): Boolean = settings.autoAiEnabled || (settings.promptEngineV2Enabled && settings.independentLifeEnabled)
 
     fun enable() {
         settings.autoAiEnabled = true

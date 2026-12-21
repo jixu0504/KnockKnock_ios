@@ -80,6 +80,29 @@ class Agenda071Test {
         } finally { driver.close() }
     }
 
+    @Test fun namedVenuesAndEverydayLocationsRemainSpecific() {
+        val driver=NativeSqliteDriver(RhodesDatabase.Schema,"places",onConfiguration={it.copy(inMemory=true)})
+        try {
+            val db=RhodesDatabase(driver)
+            val planner=NewEriduAgenda(db)
+            val now=planner.day(1728000000000L)+9*3600000L
+            driver.execute(null,"INSERT INTO chat_sessions(id,operatorId,operatorName) VALUES ('s','op','test')",0)
+            var id=0L
+            fun turn(text:String):Boolean {
+                id+=1
+                val userId=id*2
+                val aiId=userId+1
+                db.chatMessagesQueries.insertMessage(userId,"s","","test",text,"text","offline","","","","","",0,now+id*1000,1)
+                db.chatMessagesQueries.insertMessage(aiId,"s","","test","好呀！","text","offline","","","","","",0,now+id*1000+1,0)
+                return planner.afterReply("s",setOf(userId),aiId,now+id*1000+1)
+            }
+            assertTrue(turn("今天下午三点在瀑汤谷拉面店见吧"))
+            assertTrue("15:00 六分街 · 瀑汤谷-锦鲤拉面店" in planner.privateHint("op","s",now))
+            assertEquals("六分街 · 瀑汤谷-锦鲤拉面店",NewEridu.destination("明天去乔普师傅的拉面店"))
+            assertNull(NewEridu.destination("先去六分街，再去光映广场"))
+        } finally { driver.close() }
+    }
+
     @Test fun retryWaitsForOfflineMeeting() {
         val driver = NativeSqliteDriver(RhodesDatabase.Schema,"offline-delay",onConfiguration={it.copy(inMemory=true)})
         try {

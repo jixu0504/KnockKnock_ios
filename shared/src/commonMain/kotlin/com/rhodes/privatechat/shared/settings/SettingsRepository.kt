@@ -574,6 +574,10 @@ class SettingsRepository(private val settings: ObservableSettings) {
         get() = getBoolean("idle_proactive_chat_enabled", false)
         set(value) = putBoolean("idle_proactive_chat_enabled", value)
 
+    var independentLifeEnabled: Boolean
+        get() = getBoolean("independent_life_enabled", false)
+        set(value) = putBoolean("independent_life_enabled", value)
+
     var autoMomentEnabled: Boolean
         get() = getBoolean("auto_moment_enabled", false)
         set(value) = putBoolean("auto_moment_enabled", value)
