@@ -59,7 +59,7 @@ internal class MemoryParseRules(
                 // Source policy is authoritative: private chats never become public by model choice,
                 // while public posts/comments cannot be downgraded into a private hidden record.
                 val privacy = when (sourceKind) {
-                    MemorySourceKind.PRIVATE_CHAT -> "private"
+                    MemorySourceKind.SELF_ACTIVITY, MemorySourceKind.PRIVATE_CHAT -> "private"
                     MemorySourceKind.MOMENT, MemorySourceKind.MOMENT_COMMENT, MemorySourceKind.GROUP_CHAT -> "public"
                     else -> requestedPrivacy ?: policy.privacy
                 }
@@ -274,7 +274,7 @@ internal class MemoryParseRules(
     internal fun normalizeForDedup(type: String, content: String): String = memoryNormalizeForDedup(type, content)
 
     internal fun defaultPrivacy(sourceKind: MemorySourceKind): String = when (sourceKind) {
-        MemorySourceKind.PRIVATE_CHAT -> "private"
+        MemorySourceKind.SELF_ACTIVITY, MemorySourceKind.PRIVATE_CHAT -> "private"
         MemorySourceKind.GROUP_CHAT, MemorySourceKind.MOMENT, MemorySourceKind.MOMENT_COMMENT -> "public"
         else -> "shared"
     }

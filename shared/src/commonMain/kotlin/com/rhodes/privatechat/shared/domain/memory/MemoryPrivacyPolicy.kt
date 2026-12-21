@@ -47,7 +47,7 @@ object MemoryPrivacyPolicy {
                 ownerId = ownerId,
                 writeGlobalPublic = true,
             )
-            MemorySourceKind.DIARY -> MemoryVisibility(
+            MemorySourceKind.SELF_ACTIVITY, MemorySourceKind.DIARY -> MemoryVisibility(
                 privacy = "private",
                 ownerType = ownerType,
                 ownerId = ownerId,

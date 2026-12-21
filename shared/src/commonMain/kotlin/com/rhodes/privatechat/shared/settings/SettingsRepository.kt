@@ -414,7 +414,9 @@ class SettingsRepository(private val settings: ObservableSettings) {
 
     /** Per-surface source injection switches. */
     fun isMemoryInjectionAllowed(surface: String, source: String): Boolean =
-        getBoolean("memory_inject_${surface}_${source.lowercase()}", legacyMemoryInjection(surface, source) ?: defaultMemoryInjection(surface, source))
+        if (source == "SELF_ACTIVITY") surface in setOf("private_chat","diary") &&
+            promptEngineV2Enabled && memoryV2Enabled && isMemoryInjectionAllowed(surface,"DIARY")
+        else getBoolean("memory_inject_${surface}_${source.lowercase()}", legacyMemoryInjection(surface, source) ?: defaultMemoryInjection(surface, source))
 
     fun setMemoryInjectionAllowed(surface: String, source: String, enabled: Boolean) =
         putBoolean("memory_inject_${surface}_${source.lowercase()}", enabled)

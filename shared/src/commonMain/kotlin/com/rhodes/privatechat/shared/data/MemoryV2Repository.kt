@@ -74,6 +74,12 @@ class MemoryV2Repository(private val wrapper: DatabaseWrapper) {
         }
     }
 
+    internal fun recordSoloMemory(database: com.rhodes.privatechat.shared.db.RhodesDatabase, item: MemoryItem) {
+        require(db === database && item.sourceKind == MemorySourceKind.SELF_ACTIVITY &&
+            item.ownerType == "operator" && item.sessionId.isEmpty() && item.privacy == "private")
+        insertMemoryItemInternal(item)
+    }
+
     private fun insertMemoryItemInternal(item: MemoryItem): Long {
         db.memoryItemsQueries.insertMemoryItem(
             item.ownerType,

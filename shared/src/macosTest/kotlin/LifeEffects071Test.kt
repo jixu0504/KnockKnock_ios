@@ -1,0 +1,92 @@
+package com.rhodes.privatechat.shared.iosbridge
+
+import app.cash.sqldelight.driver.native.NativeSqliteDriver
+import com.rhodes.privatechat.shared.data.MemoryV2Repository
+import com.rhodes.privatechat.shared.db.DatabaseWrapper
+import com.rhodes.privatechat.shared.db.RhodesDatabase
+import com.rhodes.privatechat.shared.domain.automation.*
+import com.rhodes.privatechat.shared.domain.persona.state.*
+import com.rhodes.privatechat.shared.model.*
+import kotlinx.coroutines.*
+import kotlin.test.*
+
+class LifeEffects071Test {
+    @Test fun twoSlotsAndReplay() = runBlocking {
+        val driver = NativeSqliteDriver(RhodesDatabase.Schema,"life-effects",onConfiguration={it.copy(inMemory=true)})
+        try {
+            val db = RhodesDatabase(driver)
+            val memory = MemoryV2Repository(DatabaseWrapper().also { it.injectForTest(db) })
+            val life = LifeCoordinator(db,memory)
+            val state = CharacterStateRepository(db)
+            val day = 1728000000000L - 8*3600000
+            val op = (0..100).map { Operator("role$it","合成",activityLevel=1f) }.first {
+                val seed = DailyContentPlanner.stableHash("life1|${it.id}|$day")
+                seed%660 < 180 && (seed/660)%3 == 0L
+            }
+            assertNull(life.advance(op,day,true))
+            val a = assertNotNull(IndependentLife(db).read(op.id,day,day))
+            val b = assertNotNull(IndependentLife(db,true).read(op.id,day,day))
+            assertTrue(b.start >= a.end + 7200000)
+            assertNotEquals(a.activity,b.activity)
+            assertNull(life.advance(op,a.start,true))
+            driver.execute(null,"CREATE TRIGGER reject_solo BEFORE INSERT ON memory_items BEGIN SELECT RAISE(ABORT, 'test'); END",0)
+            assertFails { life.advance(op,a.end,true) }
+            assertNull(state.getStateRow(op.id))
+            assertEquals(2L,state.countEvents(op.id,"life"))
+            driver.execute(null,"DROP TRIGGER reject_solo",0)
+            val messages = (1..4).map { async(Dispatchers.Default) { life.advance(op,a.end,true) } }.awaitAll()
+            val topic = assertNotNull(messages.first())
+            assertEquals(1,messages.distinct().size)
+            val global = assertNotNull(state.getStateRow(op.id))
+            assertTrue(global.emotion.isNotEmpty())
+            assertEquals(2L,global.revision)
+            assertFalse(state.verifyGlobalConsistency(op.id,a.end) is ReplayOutcome.Failed)
+            val item = memory.getActiveMemoryItemsByLevel("operator",op.id,MemoryLevel.L3,a.end).single()
+            assertEquals(MemorySourceKind.SELF_ACTIVITY,item.sourceKind)
+            assertEquals("private",item.privacy)
+            assertTrue(memory.getActiveMemoryItemsByLevel("operator","other",MemoryLevel.L3,a.end).isEmpty())
+            val input = ProactiveMessageComposer.Input(operator=op,soloActivity=topic)
+            assertTrue(topic in ProactiveMessageComposer.compose(input).user)
+            assertFalse(topic in ProactiveMessageComposer.compose(input.copy(kind="follow_up")).user)
+            life.advance(op,b.end,false)
+            assertEquals(3L,state.getStateRow(op.id)?.revision)
+            assertEquals(1,memory.getActiveMemoryItemsByLevel("operator",op.id,MemoryLevel.L3,b.end).size)
+            assertFalse(state.verifyGlobalConsistency(op.id,b.end) is ReplayOutcome.Failed)
+        } finally { driver.close() }
+    }
+}
+
+class LifeEffects071ScopeTest {
+    @Test fun privateRecall() = runBlocking {
+        val driver = NativeSqliteDriver(RhodesDatabase.Schema,"solo-scope",onConfiguration={it.copy(inMemory=true)})
+        val suite = "qa.solo." + platform.Foundation.NSUUID().UUIDString
+        val defaults = platform.Foundation.NSUserDefaults(suiteName=suite)
+        try {
+            val db = RhodesDatabase(driver)
+            val wrapper = DatabaseWrapper().also { it.injectForTest(db) }
+            val settings = com.rhodes.privatechat.shared.settings.SettingsRepository(com.russhwolf.settings.NSUserDefaultsSettings(defaults)).apply {
+                vectorProviderMode="local"
+                promptEngineV2Enabled=true
+                memoryV2Enabled=true
+            }
+            val repo = com.rhodes.privatechat.shared.data.ChatRepository(wrapper,settings)
+            val pipeline = PrivatePromptWiring(repo,wrapper,settings).memoryV2
+            val a = repo.getOrCreateSession("a","甲")
+            val b = repo.getOrCreateSession("b","乙")
+            val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
+            val question = "蓝港素描练习心得"
+            repo.memoryV2.insertMemoryItem(MemoryItem(ownerType="operator",ownerId="a",memoryLevel=MemoryLevel.L3,
+                sourceKind=MemorySourceKind.SELF_ACTIVITY,sourceRefId="solo-qa",memoryType="event",privacy="private",
+                content="$question QA_SOLO",createdAt=now,updatedAt=now,importance=85))
+            pipeline.repairMemoryIndex()
+            suspend fun has(owner:String,session:String) =
+                "QA_SOLO" in pipeline.buildPrivateChatMemoryContext(owner,question,sessionId=session)
+            assertTrue(has("a",a.id))
+            assertFalse(has("a",b.id))
+            assertFalse(has("b",b.id))
+            assertFalse(settings.isMemoryInjectionAllowed("group_chat","SELF_ACTIVITY"))
+            settings.setMemoryInjectionAllowed("private_chat","DIARY",false)
+            assertFalse(has("a",a.id))
+        } finally { driver.close(); defaults.removePersistentDomainForName(suite) }
+    }
+}

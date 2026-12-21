@@ -180,6 +180,7 @@ class IosAppGraph internal constructor() {
             workScope,
             mainScope,
             plf = plfRuntime,
+            activityDb = dbWrapper.database,
             momentPublisher = com.rhodes.privatechat.shared.domain.automation.ProactiveMomentPublisher { operatorId, _ ->
                 // 复用「指定角色发动态」链路：moment 模板 + PLF 注入 + 长度档位 + 反 AI 味评估 + 落库。
                 moments().publishAsOperatorSync(operatorId, "", "")

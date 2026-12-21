@@ -93,6 +93,8 @@ class DiaryAutoGlue internal constructor(
             for (id in ids) {
                 life.read(id,today,now,cancel=true)
                 life.read(id,today-DAY_MILLIS,now,cancel=true)
+                IndependentLife(db,true).read(id,today,now,cancel=true)
+                IndependentLife(db,true).read(id,today-DAY_MILLIS,now,cancel=true)
             }
         }
     }
@@ -547,8 +549,11 @@ class DiaryAutoGlue internal constructor(
                         if (!isOperatorAuto(operator.id) || !settingsRepo.getBoolean(DiaryAutoKeys.MASTER,false) || !allowed("DIARY"))
                             return@transactionWithResult null
                         val reflection = life.yesterdayReflection(operator.id,todayStart,now)
+                        val later = if (settingsRepo.promptEngineV2Enabled && settingsRepo.autoAiEnabled &&
+                            settingsRepo.idleProactiveChatEnabled && settingsRepo.getOperatorMsgPermission(operator.id))
+                            IndependentLife(db,true).yesterdayReflection(operator.id,todayStart,now) else null
                         life.plan(operator,todayStart,now,persona.runtimeGlobal?.energy ?: 0.8,trait("curiosity"),trait("reserve"))
-                        reflection
+                        listOfNotNull(reflection,later).joinToString("\n")
                     }?.let { personal += it }
                 }
             } catch (cancelled: CancellationException) {

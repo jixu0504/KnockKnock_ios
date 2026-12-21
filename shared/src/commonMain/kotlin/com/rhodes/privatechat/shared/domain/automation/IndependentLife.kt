@@ -4,8 +4,8 @@ import com.rhodes.privatechat.shared.db.RhodesDatabase
 import com.rhodes.privatechat.shared.domain.persona.state.CharacterStateRepository
 import com.rhodes.privatechat.shared.model.Operator
 
-/** One simulated solo interval per local day. No access to messages or relationship state. */
-internal class IndependentLife(private val db: RhodesDatabase) {
+/** One of two simulated solo intervals per local day. No access to messages or relationship state. */
+internal class IndependentLife(private val db: RhodesDatabase, private val second: Boolean = false) {
     enum class Activity(val outcome: String, val reflection: String) {
         REST("给自己留了一段安静休息的时间", "放慢节奏以后，心里最先浮现的是什么？"),
         NOTICE("花了一会儿观察身边容易忽略的细节", "有什么平常没留意的小变化？"),
@@ -37,7 +37,7 @@ internal class IndependentLife(private val db: RhodesDatabase) {
     private val states = CharacterStateRepository(db)
     private val events = db.characterStateEventsQueries
 
-    private fun key(id: String, day: Long, stage: String) = "life1:$day:$stage:$id"
+    private fun key(id: String, day: Long, stage: String) = (if (second) "life2:" else "life1:") + "$day:$stage:$id"
     private fun event(id: String, day: Long, stage: String) =
         states.findEventByDedupeKey(key(id,day,stage))?.takeIf { it.characterId == id && it.scope == "life" }
 
@@ -46,12 +46,15 @@ internal class IndependentLife(private val db: RhodesDatabase) {
             day.toString(),"system",kind,"rule",at.toString(),activity.name,"{}","{}",0L,0L,null,now)
     }
 
-    fun plan(op: Operator, day: Long, now: Long, energy: Double, curiosity: Double, reserve: Double): Slot? =
+    fun plan(op: Operator, day: Long, now: Long, energy: Double, curiosity: Double, reserve: Double, after: Slot? = null): Slot? =
         db.transactionWithResult {
             require(op.id.isNotBlank() && day > 0 && now in day until day+DAY)
             if (event(op.id,day,"plan") == null) {
                 val seed = DailyContentPlanner.stableHash("life1|${op.id}|$day")
-                val start = maxOf(now+10*MIN, day+(9*60 + seed%660)*MIN)
+                val start = if (second) {
+                    if (after == null || after.phase == Phase.CANCELLED) return@transactionWithResult null
+                    maxOf(now+10*MIN, after.end+120*MIN, day+(17*60 + seed%180)*MIN)
+                } else maxOf(now+10*MIN, day+(9*60 + seed%360)*MIN)
                 if (start+30*MIN > day+22*60*MIN) return@transactionWithResult null
                 val choices = when {
                     energy < 0.35 -> listOf(Activity.REST,Activity.STRETCH)
@@ -63,7 +66,8 @@ internal class IndependentLife(private val db: RhodesDatabase) {
                 val previous = event(op.id,day-DAY,"end")?.takeIf {
                     it.kind == "life_done" && it.createdAt <= now
                 }?.cause
-                val pool = choices.filterNot { it.name == previous }
+                val different = choices.filterNot { it == after?.activity }
+                val pool = different.filterNot { it.name == previous }.ifEmpty { different }
                 val activity = pool[((seed/660)%pool.size).toInt()]
                 record(op.id,day,"plan","life_plan",activity,start,now)
             }

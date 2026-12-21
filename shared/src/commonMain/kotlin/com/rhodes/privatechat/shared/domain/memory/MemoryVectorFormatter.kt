@@ -15,6 +15,7 @@ object MemoryVectorFormatter {
             MemorySourceKind.MOMENT -> "动态"
             MemorySourceKind.MOMENT_COMMENT -> "评论"
             MemorySourceKind.DIARY -> "日记"
+            MemorySourceKind.SELF_ACTIVITY -> "角色独处经历"
             MemorySourceKind.MANUAL_MEMORY -> "手动记忆"
         }
         return "[$time·$source] ${item.content}"

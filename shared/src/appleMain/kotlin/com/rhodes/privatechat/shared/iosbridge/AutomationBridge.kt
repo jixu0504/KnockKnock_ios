@@ -71,18 +71,34 @@ class AutomationBridge internal constructor(
     private val plf: PlfRuntime? = null,
     /** 每日固定动态发布端口（生成并写入「动态广场」）；null = 未接线。 */
     private val momentPublisher: ProactiveMomentPublisher? = null,
+    private val activityDb: com.rhodes.privatechat.shared.db.RhodesDatabase? = null,
 ) {
     private val store: ProactiveDeliveryStore = ChatRepositoryProactiveStore(chatRepo)
     /** 采样/诊断用：生产生成器（未注入时按 provider 配置现建一个）。 */
     private val effectiveGenerator: ProactiveReplyGenerator by lazy {
         generator ?: IosProactiveReplyGenerator(ProviderConfigResolver(settings), plf = plf)
     }
+    private val life = activityDb?.let {
+        com.rhodes.privatechat.shared.domain.automation.LifeCoordinator(it,chatRepo.memoryV2)
+    }
+    private fun advanceLife(op: Operator, now: Long, dispatched: Boolean = false): String? {
+        if (life == null || !settings.promptEngineV2Enabled || !settings.autoAiEnabled ||
+            !settings.idleProactiveChatEnabled || !settings.getOperatorMsgPermission(op.id) ||
+            (settings.autoContentTargetMode == "selected" && op.id !in settings.autoContentTargetOperators)) return null
+        return try {
+            life.advance(op,now,settings.memoryV2Enabled && settings.diaryMemoryGenerationEnabled,dispatched)
+                ?.takeIf { settings.isMemoryInjectionAllowed("private_chat","SELF_ACTIVITY") }
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { null }
+    }
+
     private val deliveryService = ProactiveDeliveryService(
         store = store,
         settings = settings,
         generator = generator ?: IosProactiveReplyGenerator(ProviderConfigResolver(settings), plf = plf),
         timeZone = timeZone,
         momentPublisher = momentPublisher,
+        recentSoloActivity = { op, now -> advanceLife(op,now) },
     )
 
     // ------------------------------------------------------------------
@@ -171,6 +187,13 @@ class AutomationBridge internal constructor(
         if (!settings.autoAiEnabled) return@runBlocking ""
         val operators = chatRepo.getAllOperatorsSync()
         val planSettings = buildPlanSettings()
+        if (life != null && planSettings.idleProactiveChatEnabled && settings.promptEngineV2Enabled) {
+            val active = planSettings.contextOperatorIds.orEmpty()
+            operators.filter { it.id in active && planSettings.operatorMsgPermission(it.id) &&
+                (planSettings.targetMode != "selected" || it.id in planSettings.targetOperatorIds) }
+                .sortedBy { DailyContentPlanner.stableHash("${(nowMs + 8 * 3600000L) / 86400000L}|${it.id}") }
+                .take(8).forEach { advanceLife(it,nowMs,it.id in planSettings.dispatchedOperatorIds) }
+        }
         val plan = DailyContentPlanner.planIfNeeded(nowMs, operators, settings, planSettings, timeZone)
             ?: return@runBlocking ""
         AutomationDiagnostics.summaryJson(plan)
@@ -426,6 +449,7 @@ internal class IosProactiveReplyGenerator(
                 nowLabel = input.nowLabel,
                 kind = input.kind,
                 previousProactiveText = input.previousProactiveText,
+                soloActivity = input.soloActivity,
                 styleKey = input.styleKey,
             ),
             plfSuffix = plfSuffix,

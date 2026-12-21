@@ -580,6 +580,7 @@ class MemoryV2Pipeline(
             MemorySourceKind.MOMENT,
             MemorySourceKind.MOMENT_COMMENT,
             MemorySourceKind.DIARY,
+            MemorySourceKind.SELF_ACTIVITY,
             MemorySourceKind.MANUAL_MEMORY,
         ).filter { settings.isMemoryInjectionAllowed("private_chat", it.name) }
             .mapTo(mutableSetOf()) { it.name }
@@ -744,9 +745,17 @@ class MemoryV2Pipeline(
     ): String {
         val filter: (suspend (List<Long>) -> Set<Long>)? = sessionId?.let { scopedSession ->
             { ids ->
-                repository.memoryV2.getActiveMemoryItemsByIds(ids, nowMillis())
-                    .filter { it.ownerType == "operator" && it.ownerId == operatorId && it.sessionId == scopedSession &&
-                        it.sourceKind.name in allowedSources }
+                val items = repository.memoryV2.getActiveMemoryItemsByIds(ids, nowMillis())
+                val ownPrivate = items.any { it.sourceKind == MemorySourceKind.SELF_ACTIVITY } &&
+                    repository.getSession(scopedSession)?.let {
+                        it.operatorId == operatorId && it.members.isBlank() && !it.id.startsWith("group") && !it.id.startsWith("tmpgroup")
+                    } == true
+                items.filter { item ->
+                    item.ownerType == "operator" && item.ownerId == operatorId && item.sourceKind.name in allowedSources &&
+                        if (item.sourceKind == MemorySourceKind.SELF_ACTIVITY) ownPrivate && item.sessionId.isBlank() &&
+                            item.privacy == "private" && settings.isMemoryInjectionAllowed("private_chat","SELF_ACTIVITY")
+                        else item.sessionId == scopedSession
+                }
                     .mapTo(mutableSetOf()) { it.id }
             }
         }

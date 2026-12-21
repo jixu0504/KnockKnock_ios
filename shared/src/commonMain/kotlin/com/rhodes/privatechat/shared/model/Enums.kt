@@ -12,7 +12,7 @@ enum class AnchorType { PLAN, PREFERENCE, TABOO, EVENT, EMOTION, RELATION }
 enum class MemoryLevel { L1, L2, L3 }
 
 @Serializable
-enum class MemorySourceKind { PRIVATE_CHAT, GROUP_CHAT, MOMENT, MOMENT_COMMENT, DIARY, MANUAL_MEMORY }
+enum class MemorySourceKind { PRIVATE_CHAT, GROUP_CHAT, MOMENT, MOMENT_COMMENT, DIARY, MANUAL_MEMORY, SELF_ACTIVITY }
 
 @Serializable
 enum class RelationshipType {

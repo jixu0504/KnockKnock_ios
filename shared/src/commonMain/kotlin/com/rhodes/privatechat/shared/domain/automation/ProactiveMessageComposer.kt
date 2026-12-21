@@ -40,6 +40,7 @@ object ProactiveMessageComposer {
         val previousProactiveText: String = "",
         /** 文风键：A/B/C（见 AutoContentStyles.Proactive*）。 */
         val styleKey: String = "A",
+        val soloActivity: String? = null,
     )
 
     data class Prompt(val system: String, val user: String) {
@@ -111,6 +112,9 @@ object ProactiveMessageComposer {
             appendLine()
             appendLine("【你还记得的事】")
             appendLine(memoryBlock)
+            if (input.kind == KIND_PRIVATE && !input.soloActivity.isNullOrBlank()) {
+                appendLine("【自己刚完成的独处活动】${input.soloActivity}。可以从这个细节自然聊起；对方没有参与，不要写成共同回忆。")
+            }
             appendLine()
             appendLine("【此刻】")
             if (input.nowLabel.isNotBlank()) appendLine("时间：${input.nowLabel}")

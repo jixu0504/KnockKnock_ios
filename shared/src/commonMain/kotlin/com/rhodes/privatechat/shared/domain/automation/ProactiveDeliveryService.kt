@@ -32,6 +32,7 @@ data class ProactiveGenerationInput(
     val previousProactiveText: String = "",
     /** 文风键 A/B/C（0.6.0）。 */
     val styleKey: String = "A",
+        val soloActivity: String? = null,
 )
 
 /** 生成结果：成功（落库所需 JSON + 预览）或可重试 / 致命失败。 */
@@ -127,6 +128,7 @@ class ProactiveDeliveryService(
     private val timeZone: String = "Asia/Shanghai",
     /** 每日固定动态发布端口；null = 未接线（动态条目会记为失败，便于诊断页暴露）。 */
     private val momentPublisher: ProactiveMomentPublisher? = null,
+    private val recentSoloActivity: ((Operator, Long) -> String?)? = null,
 ) {
 
     suspend fun deliver(entry: DailyContentPlanner.DailyPlanEntry, cycle: String, nowMs: Long): DeliveryOutcome {
@@ -219,6 +221,8 @@ class ProactiveDeliveryService(
             nowLabel = PromptClock.beijingPromptTime(timestamp = Instant.fromEpochMilliseconds(nowMs)),
             kind = if (isFollowUp) ProactiveMessageComposer.KIND_FOLLOW_UP else ProactiveMessageComposer.KIND_PRIVATE,
             previousProactiveText = previousProactiveText,
+            soloActivity = if (!isFollowUp && DailyContentPlanner.perOperatorSentToday(settings,cycle,op.id) == 0)
+                recentSoloActivity?.invoke(op,nowMs) else null,
             styleKey = com.rhodes.privatechat.shared.prompt.AutoContentStyles.proactiveStyleKey(settings),
         )
 
