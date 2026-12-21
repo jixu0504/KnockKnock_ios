@@ -53,11 +53,7 @@ internal class IndependentLife(private val db: RhodesDatabase, private val secon
         val active = CharacterDefinitionRepository(db).getActive(op.id) as? ActiveDefinitionLookup.Valid
         val identity = active?.profile?.identity ?: return ""
         val anchors = identity.affiliation + identity.role
-        val candidates = places.filter { area -> anchors.any { it == area || it.contains(area + "居民") } }.toSet()
-        if (candidates.size == 1) return candidates.single()
-        if (candidates.isNotEmpty()) return ""
-        if (anchors.any { it.contains("Random Play",ignoreCase=true) } && activity != Activity.PRACTICE) return "六分街"
-        return ""
+        return NewEridu.home(anchors, activity == Activity.PRACTICE)
     }
 
     fun plan(op: Operator, day: Long, now: Long, energy: Double, curiosity: Double, reserve: Double, after: Slot? = null): Slot? =
@@ -65,10 +61,13 @@ internal class IndependentLife(private val db: RhodesDatabase, private val secon
             require(op.id.isNotBlank() && day > 0 && now in day until day+DAY)
             if (event(op.id,day,"plan") == null) {
                 val seed = DailyContentPlanner.stableHash("life1|${op.id}|$day")
-                val start = if (second) {
-                    if (after == null || after.phase == Phase.CANCELLED) return@transactionWithResult null
+                val base = if (second) {
+                    if (after == null) return@transactionWithResult null
                     maxOf(now+10*MIN, after.end+120*MIN, day+(17*60 + seed%180)*MIN)
                 } else maxOf(now+10*MIN, day+(9*60 + seed%360)*MIN)
+                val booking = events.latestOuting(op.id,day.toString()).executeAsOneOrNull()?.decision_id?.toLongOrNull()
+                val start = if (booking != null && base < booking+135*MIN && base+45*MIN > booking)
+                    booking+135*MIN else base
                 if (start+30*MIN > day+22*60*MIN) return@transactionWithResult null
                 val choices = when {
                     energy < 0.35 -> listOf(Activity.REST,Activity.STRETCH)
@@ -88,19 +87,36 @@ internal class IndependentLife(private val db: RhodesDatabase, private val secon
             advance(op.id,day,now,false)
         }
 
+    /** One replacement window per interrupted slot. No backfill or reward for the interrupted portion. */
+    fun reschedule(id:String, day:Long, now:Long, slot:Slot?, other:Slot?): Slot? {
+        if (slot?.phase != Phase.CANCELLED || event(id,day,"retry") != null ||
+            event(id,day,"end")?.kind != "life_cancel" || now < slot.start ||
+            !busy(id,day,slot.start,minOf(slot.end,now+1))) return slot
+        var start = maxOf(now+35*MIN,slot.end+15*MIN)
+        val booking = events.latestOuting(id,day.toString()).executeAsOneOrNull()?.decision_id?.toLongOrNull()
+        if (booking != null && start < booking+135*MIN && start+45*MIN > booking) start = booking+135*MIN
+        if (other != null && other.phase != Phase.CANCELLED && start < other.end+120*MIN && start+150*MIN > other.start)
+            start = other.end+120*MIN
+        if (start+30*MIN > day+1320*MIN || busy(id,day,start,start+30*MIN)) return slot
+        record(id,day,"retry","life_retry",slot.activity,start,now,slot.place)
+        return read(id,day,now)
+    }
+
     fun read(id: String, day: Long, now: Long, cancel: Boolean = false): Slot? =
         db.transactionWithResult { advance(id,day,now,cancel) }
 
     private fun advance(id: String, day: Long, now: Long, cancel: Boolean, persist: Boolean = true): Slot? {
-        val planned = event(id,day,"plan") ?: return null
+        val planned = event(id,day,"retry") ?: event(id,day,"plan") ?: return null
         val start = planned.decisionId.toLongOrNull() ?: return null
         if (planned.createdAt > now || start !in day until day+DAY || start <= planned.createdAt) return null
         val activity = Activity.entries.firstOrNull { it.name == planned.cause } ?: return null
         val end = start+30*MIN
-        val terminal = event(id,day,"end")
+        val retried = planned.kind == "life_retry"
+        val stage = if (retried) "retryEnd" else "end"
+        val terminal = event(id,day,stage)
         val phase = when {
             terminal != null && terminal.createdAt > now -> return null
-            terminal?.kind == "life_cancel" -> Phase.CANCELLED
+            terminal?.kind in listOf("life_cancel","life_disabled") -> Phase.CANCELLED
             terminal != null -> if (terminal.kind == "life_done" && now >= end) Phase.DONE else return null
             cancel || now-day >= 2*DAY -> Phase.CANCELLED
             busy(id, day, start, minOf(now + 1, end)) -> Phase.CANCELLED
@@ -109,7 +125,7 @@ internal class IndependentLife(private val db: RhodesDatabase, private val secon
             else -> Phase.PLANNED
         }
         if (persist && terminal == null && (phase == Phase.DONE || phase == Phase.CANCELLED))
-            record(id,day,"end",if (phase == Phase.DONE) "life_done" else "life_cancel",activity,start,now)
+            record(id,day,stage,if (phase == Phase.DONE) "life_done" else if (cancel) "life_disabled" else "life_cancel",activity,start,now)
         val place = places.firstOrNull { planned.afterJson == """{"place":"$it"}""" }.orEmpty()
         return Slot(activity,start,end,phase,place)
     }
@@ -141,6 +157,8 @@ internal class IndependentLife(private val db: RhodesDatabase, private val secon
         val lines = mutableListOf<String>()
         if (at != null && at+120*MIN > now)
             lines.add("约定留空 " + time(at) + "–" + time(at+120*MIN) + " · " + booking.cause)
+        val next = events.latestOuting(op.id,(day+DAY).toString()).executeAsOneOrNull()
+        next?.decision_id?.toLongOrNull()?.let { lines.add("明天约定 " + time(it-DAY) + " · " + next.cause) }
         val slots = listOfNotNull(peek(op.id,day,now),IndependentLife(db,true).peek(op.id,day,now))
         for (slot in slots) {
             val reserved = slot.phase == Phase.PLANNED && at != null && at < slot.end && at + 120*MIN > slot.start
@@ -166,7 +184,7 @@ internal class IndependentLife(private val db: RhodesDatabase, private val secon
     }
 
     private companion object {
-        val places = setOf("六分街","光映广场","芭莱大厦前","斯科特哨站","野火镇","澄辉坪")
+        val places = NewEridu.areas.keys
         const val MIN = 60000L
         const val DAY = 1440*MIN
     }

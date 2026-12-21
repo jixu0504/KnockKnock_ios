@@ -68,7 +68,12 @@ internal class LifeCoordinator(private val db: RhodesDatabase, private val memor
             }
             settle(morning)
             val energy = states.readGlobal(id,now).decayed.energy
-            settle(second.plan(op,day,now,energy,trait("curiosity"),trait("reserve"),morning))
+            val evening = second.plan(op,day,now,energy,trait("curiosity"),trait("reserve"),morning)
+            settle(evening)
+            val revised = first.reschedule(id,day,now,morning,evening)
+            second.reschedule(id,day,now,evening,revised)
+            val booking = db.characterStateEventsQueries.latestOuting(id,day.toString()).executeAsOneOrNull()?.decision_id?.toLongOrNull()
+            if (booking != null && now in booking until booking+2*HOUR) return@transactionWithResult null
             val view = states.readGlobal(id,now).decayed
             latest?.takeIf { now-it.end <= 4*HOUR && view.energy >= 0.35 && view.socialBattery >= 0.3 &&
                 it.activity != IndependentLife.Activity.REST }?.activity?.outcome

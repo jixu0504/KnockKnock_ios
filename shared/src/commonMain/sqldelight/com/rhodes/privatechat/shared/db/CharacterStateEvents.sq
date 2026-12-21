@@ -51,6 +51,6 @@ countEventsForScope:
 SELECT COUNT(*) FROM character_state_events WHERE character_id = ? AND scope = ? AND session_id = ?;
 
 latestOuting:
-SELECT decision_id, cause FROM character_state_events
+SELECT decision_id, cause, session_id, created_at FROM character_state_events
 WHERE character_id = ? AND scope = 'life' AND kind = 'outing' AND turn_id = ?
 ORDER BY id DESC LIMIT 1;

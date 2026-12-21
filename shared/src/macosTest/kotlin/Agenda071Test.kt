@@ -1,0 +1,63 @@
+package com.rhodes.privatechat.shared.iosbridge
+
+import app.cash.sqldelight.driver.native.NativeSqliteDriver
+import com.rhodes.privatechat.shared.db.RhodesDatabase
+import com.rhodes.privatechat.shared.domain.automation.*
+import com.rhodes.privatechat.shared.model.Operator
+import kotlin.test.*
+
+class Agenda071Test {
+    @Test fun confirmedChangesAndIsolation() {
+        val driver = NativeSqliteDriver(RhodesDatabase.Schema,"agenda",onConfiguration={it.copy(inMemory=true)})
+        try {
+            val db = RhodesDatabase(driver)
+            val planner = NewEriduAgenda(db)
+            val day = planner.day(1728000000000L)
+            var now = day + 9*3600000
+            var n = 1L
+            for (id in listOf("a","b")) driver.execute(null,"INSERT INTO chat_sessions(id,operatorId,operatorName) VALUES ('$id','op','test')",0)
+            fun turn(user:String,ai:String="好呀！",sid:String="a"): Boolean {
+                n += 2
+                now += 1000
+                fun message(i:Long,body:String,me:Long) = db.chatMessagesQueries.insertMessage(i,sid,"","test",body,if (body.startsWith("{")) "ai_json" else "text","online","","","","","",0,now,me)
+                message(n,user,1)
+                message(n+1,ai,0)
+                return planner.afterReply(sid,setOf(n),n+1,now)
+            }
+            fun hint() = planner.privateHint("op","a",now)
+            assertFalse(turn("如果明天下午三点一起去六分街呢"))
+            assertFalse(turn("今天下午三点一起去六分街吧","好，不过没空"))
+            assertFalse(turn("今天下午三点一起去六分街吧","""{"segments":[{"type":"narration","content":"好呀！"}]}"""))
+            assertTrue(turn("今天下午三点一起去六分街吧","""{"segments":[{"type":"narration","content":"摇头"},{"type":"dialogue","content":"好呀！"}]}"""))
+            assertFalse(planner.afterReply("a",setOf(n),n+1,now))
+            assertTrue("15:00" in hint())
+            assertEquals("",planner.privateHint("op","b",now))
+            assertFalse(turn("改到下午四点吧",sid="b"))
+            assertTrue(turn("改到下午四点半，在光映广场见"))
+            assertTrue("16:30 光映广场" in hint())
+            assertTrue(turn("取消今天的约定吧"))
+            assertEquals("",hint())
+            assertTrue(turn("明天晚上七点在录像店见吧"))
+            assertTrue("明天19:00 六分街" in hint())
+        } finally { driver.close() }
+    }
+
+    @Test fun interruptedSlotReplannedOnce() {
+        val driver = NativeSqliteDriver(RhodesDatabase.Schema,"retry",onConfiguration={it.copy(inMemory=true)})
+        try {
+            val db = RhodesDatabase(driver)
+            val life = IndependentLife(db)
+            val day = NewEriduAgenda(db).day(1728000000000L)
+            val op = Operator("test","测试")
+            val slot = life.plan(op,day,day,0.8,0.4,0.4)!!
+            life.reserve(op.id,day,slot.start,"六分街",slot.start)
+            val cancelled = life.read(op.id,day,slot.end)!!
+            val moved = life.reschedule(op.id,day,slot.end,cancelled,null)!!
+            assertTrue(moved.start >= slot.start+135*60000L)
+            assertNull(moved.diaryHint())
+            assertEquals(moved,life.read(op.id,day,slot.end))
+            assertEquals(slot.activity,moved.activity)
+            assertEquals("澄辉坪",NewEridu.home(listOf("云岿山弟子"),true))
+        } finally { driver.close() }
+    }
+}

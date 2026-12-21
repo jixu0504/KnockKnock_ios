@@ -197,10 +197,23 @@ internal class PrivatePromptWiring(
     )
 
     /** M2-E：Memory V2 复用（仅聚合为 PersonaContext 的记忆块/来源追溯；Prompt 仍走既有通道，不重复注入）。 */
+    fun updateAgenda(sessionId:String, users:Set<Long>, reply:Long) {
+        if (!settings.promptEngineV2Enabled || !settings.autoAiEnabled) return
+        com.rhodes.privatechat.shared.domain.automation.NewEriduAgenda(dbWrapper.database)
+            .afterReply(sessionId,users,reply,Clock.System.now().toEpochMilliseconds())
+    }
+
     private suspend fun loadPersonaMemory(request: PersonaContextSourceRequest): PersonaOptionalBlock? {
         val parts = ArrayList<String>()
         val operatorId = request.characterId
         val query = request.queryText
+        if (settings.promptEngineV2Enabled && settings.autoAiEnabled && memoryAllowed("PRIVATE_CHAT")) {
+            runCatching {
+                com.rhodes.privatechat.shared.domain.automation.NewEriduAgenda(dbWrapper.database)
+                    .privateHint(operatorId,request.sessionId,Clock.System.now().toEpochMilliseconds())
+                    .takeIf { it.isNotBlank() }?.let { parts += it }
+            }
+        }
         runCatching {
             if (memoryAllowed("PRIVATE_CHAT")) memoryV2.buildPrivateStableImpression(operatorId, sessionId = request.sessionId).takeIf { it.isNotBlank() }?.let { parts += it }
         }

@@ -248,7 +248,22 @@ class MomentsBridge internal constructor(
         val hook = operatorMomentHook
         if (hook != null) {
             val generated = runCatching {
-                hook(operator.id, guide)?.let { com.rhodes.privatechat.shared.prompt.AutoContentStyles.sanitizeMoment(it) }
+                val direction = if (guide.isEmpty() && settingsRepo.promptEngineV2Enabled && settingsRepo.autoAiEnabled &&
+                    settingsRepo.getOperatorMsgPermission(operator.id)) {
+                    // Only a generic style cue can leave this boundary. Never pass appointments or private memory.
+                    val now = Clock.System.now().toEpochMilliseconds()
+                    val day = com.rhodes.privatechat.shared.domain.automation.NewEriduAgenda(db).day(now)
+                    val completed = listOf(false,true).mapNotNull {
+                        com.rhodes.privatechat.shared.domain.automation.IndependentLife(db,it).peek(operator.id,day,now)
+                    }.filter { it.phase.name == "DONE" && now-it.end in 0..14400000L }.maxByOrNull { it.end }
+                    when (completed?.activity?.name) {
+                        "REST","STRETCH" -> "语气放松，随手记录一个小感受。不要提及私聊或约定。"
+                        "PRACTICE","SORT" -> "语气专注，聊一点做事的心得。不要提及私聊或约定。"
+                        "NOTICE","NOTE" -> "留意日常细节。不要提及私聊或约定。"
+                        else -> ""
+                    }
+                } else guide
+                hook(operator.id, direction)?.let { com.rhodes.privatechat.shared.prompt.AutoContentStyles.sanitizeMoment(it) }
             }
                 .onFailure {
                     NSLog(("[RhodesLink][Moments] operator moment generate failed: " + (it.message ?: "")).replace("%", "%%"))
