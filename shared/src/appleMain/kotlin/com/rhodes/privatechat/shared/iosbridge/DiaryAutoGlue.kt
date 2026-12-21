@@ -10,6 +10,7 @@ import com.rhodes.privatechat.shared.model.MemoryItem
 import kotlinx.coroutines.flow.first
 import com.rhodes.privatechat.shared.domain.automation.PlainCommentContentNormalizer
 import com.rhodes.privatechat.shared.domain.automation.DiaryGrounding
+import com.rhodes.privatechat.shared.domain.automation.IndependentLife
 import com.rhodes.privatechat.shared.files.FileIo
 import com.rhodes.privatechat.shared.files.MediaDirectory
 import com.rhodes.privatechat.shared.model.AiMessage
@@ -83,6 +84,18 @@ class DiaryAutoGlue internal constructor(
 ) {
     // 串行化所有生成入口：避免用户连点「立即生成」/tick 与手动生成并发写同一天日记。
     private val generationMutex = Mutex()
+    private val life = IndependentLife(db)
+
+    private fun cancelPlans(ids: List<String>) {
+        val now = nowMillis()
+        val today = startOfDayMillis(now)
+        db.transaction {
+            for (id in ids) {
+                life.read(id,today,now,cancel=true)
+                life.read(id,today-DAY_MILLIS,now,cancel=true)
+            }
+        }
+    }
 
     private val tz = TimeZone.of("Asia/Shanghai")
     private val providerResolver = ProviderConfigResolver(settingsRepo)
@@ -114,6 +127,7 @@ class DiaryAutoGlue internal constructor(
         workScope.launch {
             try {
                 settingsRepo.putBoolean(DiaryAutoKeys.MASTER, enabled)
+                if (!enabled) cancelPlans(chatRepo.getAllOperatorsSync().map { it.id })
                 val count = if (enabled) {
                     chatRepo.getAllOperatorsSync().count { isOperatorAuto(it.id) }
                 } else 0
@@ -131,6 +145,7 @@ class DiaryAutoGlue internal constructor(
         workScope.launch {
             try {
                 settingsRepo.putBoolean(DiaryAutoKeys.perOperator(operatorId), enabled)
+                if (!enabled) cancelPlans(listOf(operatorId))
                 val effective = settingsRepo.getBoolean(DiaryAutoKeys.MASTER, false) && enabled
                 mainScope.launch { onDone(effective, null) }
             } catch (cancelled: CancellationException) {
@@ -147,6 +162,7 @@ class DiaryAutoGlue internal constructor(
             try {
                 settingsRepo.putBoolean(DiaryAutoKeys.MASTER, enabled)
                 val operators = chatRepo.getAllOperatorsSync()
+                if (!enabled) cancelPlans(operators.map { it.id })
                 operators.forEach { settingsRepo.putBoolean(DiaryAutoKeys.perOperator(it.id), enabled) }
                 mainScope.launch { onDone(if (enabled) operators.size else 0, null) }
             } catch (cancelled: CancellationException) {
@@ -518,6 +534,28 @@ class DiaryAutoGlue internal constructor(
             personal += renderDefinitionCanon(persona).take(500)
             personal += renderRuntimeState(persona).take(420)
             if (includeRelationship) personal += renderRelationship(persona).take(200)
+        }
+        if (!forceMockProvider && allowed("DIARY") && isOperatorAuto(operator.id) &&
+            settingsRepo.getBoolean(DiaryAutoKeys.MASTER,false)) {
+            try {
+                val profile = persona.definition?.profile
+                fun trait(id: String) = profile?.coreTraits?.firstOrNull { it.id == id }?.level
+                    ?: profile?.socialTraits?.firstOrNull { it.id == id }?.level ?: 0.5
+                if (persona.runtimeGlobal?.protected != true) {
+                    db.transactionWithResult {
+                        // Check opt-in again inside the write transaction so disabling can cancel any prior plan.
+                        if (!isOperatorAuto(operator.id) || !settingsRepo.getBoolean(DiaryAutoKeys.MASTER,false) || !allowed("DIARY"))
+                            return@transactionWithResult null
+                        val reflection = life.yesterdayReflection(operator.id,todayStart,now)
+                        life.plan(operator,todayStart,now,persona.runtimeGlobal?.energy ?: 0.8,trait("curiosity"),trait("reserve"))
+                        reflection
+                    }?.let { personal += it }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // An unavailable optional activity must not prevent writing a diary.
+            }
         }
         personal += groupRolling
         if (allowed("DIARY")) {
