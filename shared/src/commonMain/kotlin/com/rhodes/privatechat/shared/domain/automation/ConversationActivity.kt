@@ -155,14 +155,22 @@ internal class ActivityReader(private val db:com.rhodes.privatechat.shared.db.Rh
             ConversationActivity.current(window(session,at-8*3600000L,at+1),session,at)!=null
         }
 
+    // The header is a read-only status line. A missing or broken source must degrade to 「状态未知」
+    // instead of nullifying the whole row, otherwise the title bar silently loses its activity line.
+    private inline fun <T> degrade(block: () -> T): T? =
+        try { block() } catch (e: kotlin.coroutines.cancellation.CancellationException) { throw e }
+        catch (_: Exception) { null }
+
     fun header(session:String,now:Long,restart:Long):Pair<String,Long>? {
-        val chat=db.chatSessionsQueries.getSession(session).executeAsOneOrNull() ?: return null
+        val chat=degrade { db.chatSessionsQueries.getSession(session).executeAsOneOrNull() } ?: return null
         if(chat.members.isNotBlank() || session.startsWith("group") || session.startsWith("tmpgroup")) return null
         val id=chat.operatorId
-        val day=NewEriduAgenda(db).day(now)
-        val scene=current(session,id,now,restart)
+        val scene=degrade { current(session,id,now,restart) }
         if(scene!=null) return scene.label to scene.until
-        val slots=listOfNotNull(IndependentLife(db).peek(id,day,now),IndependentLife(db,true).peek(id,day,now))
+        val slots=degrade {
+            val day=NewEriduAgenda(db).day(now)
+            listOfNotNull(IndependentLife(db).peek(id,day,now),IndependentLife(db,true).peek(id,day,now))
+        } ?: emptyList()
         val running=slots.firstOrNull { it.phase==IndependentLife.Phase.RUNNING }
         if(running!=null) {
             val action=when(running.activity) {

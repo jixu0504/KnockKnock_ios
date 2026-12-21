@@ -80,4 +80,38 @@ class ConversationActivity071Test {
             assertNull(solo.yesterdayReflection("op",day+86400000,day+86400001))
         } finally { driver.close() }
     }
+
+    // 0.7.1(32) 实机回归：私聊标题栏整行消失。标题栏是只读状态，任何数据缺口都必须降级为
+    // 「状态未知」，绝不能返回 null；只有群聊与不存在的会话才允许 null。
+    @Test fun headerNeverDisappearsForPrivateChat() {
+        val driver=NativeSqliteDriver(RhodesDatabase.Schema,"header-fallback",onConfiguration={it.copy(inMemory=true)})
+        try {
+            val db=RhodesDatabase(driver)
+            driver.execute(null,"INSERT INTO chat_sessions(id,operatorId,operatorName) VALUES ('s','op','test')",0)
+            val reader=ActivityReader(db)
+            val quiet=assertNotNull(reader.header("s",now,0),"私聊会话必须始终有标题状态行")
+            assertEquals("状态未知",quiet.first)
+            assertTrue(quiet.first.isNotBlank())
+            // 角色没有任何日程/独立活动数据时同样不能为空。
+            assertNotNull(reader.header("s",now+3600000L,0))
+            // 群聊与不存在的会话保持 null，调用方据此不渲染。
+            assertNull(reader.header("nope",now,0))
+            driver.execute(null,"INSERT INTO chat_sessions(id,operatorId,operatorName) VALUES ('group1','op','test')",0)
+            assertNull(reader.header("group1",now,0))
+        } finally { driver.close() }
+    }
+
+    // header 只读：反复调用不得写入任何日程或角色状态（移除 V2 开关后尤其要保证无副作用）。
+    @Test fun headerIsReadOnly() {
+        val driver=NativeSqliteDriver(RhodesDatabase.Schema,"header-readonly",onConfiguration={it.copy(inMemory=true)})
+        try {
+            val db=RhodesDatabase(driver)
+            driver.execute(null,"INSERT INTO chat_sessions(id,operatorId,operatorName) VALUES ('s','op','test')",0)
+            val day=NewEriduAgenda(db).day(now)
+            val before=db.characterStateEventsQueries.latestOuting("op",day.toString()).executeAsOneOrNull()
+            repeat(3) { ActivityReader(db).header("s",now+it*1000L,0) }
+            val after=db.characterStateEventsQueries.latestOuting("op",day.toString()).executeAsOneOrNull()
+            assertEquals(before?.decision_id,after?.decision_id)
+        } finally { driver.close() }
+    }
 }

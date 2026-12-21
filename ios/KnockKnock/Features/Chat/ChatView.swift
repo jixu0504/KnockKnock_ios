@@ -1372,7 +1372,24 @@ struct FullScreenImageView: View {
     }
 }
 
+/// 只允许续延一次：桥接回调与超时可能同时到达，重复 resume 会直接崩溃。
+private final class StatusOnce: @unchecked Sendable {
+    private let lock = NSLock()
+    private var fired = false
+    private let continuation: CheckedContinuation<(String, Int64)?, Never>
+    init(_ continuation: CheckedContinuation<(String, Int64)?, Never>) { self.continuation = continuation }
+    func fire(_ value: (String, Int64)?) {
+        lock.lock()
+        let first = !fired
+        fired = true
+        lock.unlock()
+        if first { continuation.resume(returning: value) }
+    }
+}
+
 /// A single scheduled refresh at expiry. No per-second timer or network request.
+/// 桥接回调若永不返回（workScope 已取消等），原实现会让 .task 永久挂起、标题栏永远空白，
+/// 因此这里加了超时兜底；超时只做有限次重试，不引入常驻轮询。
 private struct ConversationTitle: View {
     let name: String
     let sessionID: String
@@ -1396,6 +1413,20 @@ private struct ConversationTitle: View {
         .font(.system(size: 12, weight: .semibold, design: .rounded))
         .foregroundStyle(KnockTokens.textSecondary)
     }
+
+    /// 桥接调用带超时：Kotlin 侧回调若永不返回，续延会永久挂起并让标题栏一直空白。
+    /// 超时返回 nil，由调用方有限次重试；迟到回调被 StatusOnce 丢弃，不会二次 resume。
+    private func fetchStatus(timeout: Double) async -> (String, Int64)? {
+        await withCheckedContinuation { continuation in
+            let once = StatusOnce(continuation)
+            Task { once.fire(await AppGraphClient.shared.chatActivity(sessionID: sessionID)) }
+            Task {
+                try? await Task.sleep(for: .seconds(timeout))
+                once.fire(nil)
+            }
+        }
+    }
+
     var body: some View {
         Group {
             if owner == sessionID && !label.isEmpty && phase == .active && mode != "director" {
@@ -1408,8 +1439,15 @@ private struct ConversationTitle: View {
         .accessibilityElement(children: .combine)
         .task(id: "\(sessionID)|\(latest)|\(count)|\(mode)|\(streaming)|\(phase)") {
             guard phase == .active, !streaming, mode != "director" else { return }
+            var retries = 0
             while !Task.isCancelled {
-                let (text, until) = await AppGraphClient.shared.chatActivity(sessionID: sessionID)
+                guard let (text, until) = await fetchStatus(timeout: 4) else {
+                    // 桥接超时：最多重试两次后放弃，避免标题栏永久空白，也避免常驻轮询耗电。
+                    guard retries < 2, !Task.isCancelled else { return }
+                    retries += 1
+                    do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+                    continue
+                }
                 guard !Task.isCancelled else { return }
                 label = text
                 owner = sessionID

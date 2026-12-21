@@ -26,8 +26,8 @@ APP_NAME="KnockKnockBeta.app"
 # 身份常量：Beta 必须是正式 ID 的独立子域，绝不相等。
 PROD_BUNDLE_ID="com.xsbcjx.knockknock"
 BETA_BUNDLE_ID="com.xsbcjx.knockknock.beta"
-EXPECTED_VERSION="0.7.0"
-EXPECTED_BUILD="23"
+EXPECTED_VERSION="0.7.1"
+EXPECTED_BUILD="33"
 
 INFO_BETA="$ROOT/ios/Config/Info-Beta.plist"
 ENTITLEMENTS_BETA="$ROOT/ios/Config/KnockKnockBeta.entitlements"

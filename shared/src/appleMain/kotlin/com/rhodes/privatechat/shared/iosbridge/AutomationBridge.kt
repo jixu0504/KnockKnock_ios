@@ -83,10 +83,18 @@ class AutomationBridge internal constructor(
     private val life = activityDb?.let {
         com.rhodes.privatechat.shared.domain.automation.LifeCoordinator(it,chatRepo.memoryV2)
     }
+    /**
+     * 私聊标题栏的「地点 · 活动」状态行。
+     *
+     * 纯只读查询（[ActivityReader.header] 不落库、不生成提示词、不调用模型），因此**不再受
+     * prompt_engine_v2_enabled 开关约束**：0.7.1 验收口径是「无活动依据时显示状态未知」，
+     * 若仍按 V2 开关短路，旧库/关闭 V2 的用户会整行消失（0.7.1(32) 实机即此现象）。
+     * 群聊与非会话仍返回 null，由调用方不渲染。
+     */
     fun chatActivity(sessionId: String, onDone: (String?, Long) -> Unit) {
         workScope.launch {
             val status = try {
-                if (!settings.promptEngineV2Enabled) null else activityDb?.let {
+                activityDb?.let {
                     com.rhodes.privatechat.shared.domain.automation.ActivityReader(it)
                         .header(sessionId,clock(),settings.getSessionRestartAt(sessionId))
                 }
