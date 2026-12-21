@@ -54,3 +54,17 @@ latestOuting:
 SELECT decision_id, cause, session_id, created_at FROM character_state_events
 WHERE character_id = ? AND scope = 'life' AND kind = 'outing' AND turn_id = ?
 ORDER BY id DESC LIMIT 1;
+
+-- Only the latest decision can schedule a reminder, including a cancellation tombstone.
+outingReminders:
+SELECT e.id, e.character_id, e.decision_id, e.turn_id
+FROM character_state_events e JOIN operators o ON o.id = e.character_id
+WHERE e.id IN (
+    SELECT MAX(id) FROM character_state_events
+    WHERE scope='life' AND kind='outing' AND turn_id IN (:today, :tomorrow)
+    GROUP BY character_id, turn_id
+) AND e.decision_id != ''
+AND (e.session_id = '' OR EXISTS (
+    SELECT 1 FROM chat_sessions s WHERE s.id=e.session_id AND s.operatorId=e.character_id AND s.members=''
+))
+ORDER BY e.decision_id ASC, e.id ASC;

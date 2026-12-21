@@ -199,8 +199,8 @@ internal class PrivatePromptWiring(
     /** M2-E：Memory V2 复用（仅聚合为 PersonaContext 的记忆块/来源追溯；Prompt 仍走既有通道，不重复注入）。 */
     fun updateAgenda(sessionId:String, users:Set<Long>, reply:Long) {
         if (!settings.promptEngineV2Enabled || !settings.autoAiEnabled) return
-        com.rhodes.privatechat.shared.domain.automation.NewEriduAgenda(dbWrapper.database)
-            .afterReply(sessionId,users,reply,Clock.System.now().toEpochMilliseconds())
+        if (com.rhodes.privatechat.shared.domain.automation.NewEriduAgenda(dbWrapper.database)
+            .afterReply(sessionId,users,reply,Clock.System.now().toEpochMilliseconds())) postScheduleChange()
     }
 
     private suspend fun loadPersonaMemory(request: PersonaContextSourceRequest): PersonaOptionalBlock? {

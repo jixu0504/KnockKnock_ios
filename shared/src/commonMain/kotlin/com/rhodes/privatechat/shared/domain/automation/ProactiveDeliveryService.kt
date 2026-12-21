@@ -32,7 +32,7 @@ data class ProactiveGenerationInput(
     val previousProactiveText: String = "",
     /** 文风键 A/B/C（0.6.0）。 */
     val styleKey: String = "A",
-        val soloActivity: String? = null,
+    val soloActivity: String? = null,
 )
 
 /** 生成结果：成功（落库所需 JSON + 预览）或可重试 / 致命失败。 */
@@ -128,12 +128,33 @@ class ProactiveDeliveryService(
     private val timeZone: String = "Asia/Shanghai",
     /** 每日固定动态发布端口；null = 未接线（动态条目会记为失败，便于诊断页暴露）。 */
     private val momentPublisher: ProactiveMomentPublisher? = null,
+    private val deliveryClock: (() -> Long)? = null,
+    private val agendaVersion: ((String, Long) -> String?)? = null,
     private val recentSoloActivity: ((Operator, Long) -> String?)? = null,
 ) {
 
-    suspend fun deliver(entry: DailyContentPlanner.DailyPlanEntry, cycle: String, nowMs: Long): DeliveryOutcome {
+    // Single volatile draft, serialized by AutomationBridge. No generated content in settings or notification payloads.
+    private data class Draft(val entry: DailyContentPlanner.DailyPlanEntry, val input: ProactiveGenerationInput,
+        val session: String, val agenda: String?, val result: ProactiveGenerationResult.Success)
+    private var draft: Draft? = null
+    private var attempted: Pair<String,Long>? = null
+
+    internal suspend fun prepare(entry: DailyContentPlanner.DailyPlanEntry, cycle: String, nowMs: Long) {
+        if (!settings.getBoolean("proactive_prepare_early",false)) { draft = null; return }
+        if (entry.kind != DailyContentPlanner.KIND_PRIVATE || entry.at-nowMs !in 30000L..300000L ||
+            DailyContentPlanner.cycleId(entry.at,timeZone) != cycle ||
+            DailyContentPlanner.isQuietHour(entry.at,quietSettings(),timeZone) ||
+            attempted == (entry.id to entry.at)) return
+        process(entry,cycle,nowMs,true)
+    }
+
+    suspend fun deliver(entry: DailyContentPlanner.DailyPlanEntry, cycle: String, nowMs: Long): DeliveryOutcome =
+        process(entry,cycle,nowMs,false)
+
+    private suspend fun process(entry: DailyContentPlanner.DailyPlanEntry, cycle: String, nowMs: Long, preparing:Boolean): DeliveryOutcome {
         // 1) 总开关
         if (!settings.autoAiEnabled) return DeliveryOutcome.Skipped("disabled", "自动内容总开关关闭")
+        if (!preparing && AutomationTiming.stale(entry, nowMs)) return DeliveryOutcome.Skipped("expired", "已超出发送窗口")
         // 1b) 每日固定动态走独立分支（不依赖私聊会话/主动私聊开关/额度/免打扰）
         if (entry.kind == DailyContentPlanner.KIND_MOMENT) {
             return deliverMoment(entry, cycle, nowMs)
@@ -155,6 +176,8 @@ class ProactiveDeliveryService(
         }
         val session = store.getSession(op.id)
             ?: return DeliveryOutcome.Skipped("no_session", "没有会话")
+        val agenda = agendaVersion?.invoke(op.id,nowMs)
+        if (agenda == "busy") return DeliveryOutcome.Skipped("busy","约定期间不打扰")
         val messages = store.getMessages(session.id).filter { it.type != "system" }
         val last = messages.lastOrNull()
 
@@ -203,62 +226,111 @@ class ProactiveDeliveryService(
             return DeliveryOutcome.Skipped("daily_quota", "已达当日上限")
         }
 
+        if (isFollowUp && DailyContentPlanner.isQuietHour(nowMs,quietSettings(),timeZone))
+            return DeliveryOutcome.Skipped("quiet_hours","补句遵守免打扰")
+        if (settings.autoContentTargetMode == "selected" && op.id !in settings.autoContentTargetOperators)
+            return DeliveryOutcome.Skipped("target","不在主动联系范围")
         // 10) 跨进程去重（daily_deliveries）
         val deliveryId = "$cycle:${entry.id}"
-        if (!store.claimDelivery(deliveryId, nowMs)) {
+        if (!preparing && !store.claimDelivery(deliveryId, nowMs)) {
             return DeliveryOutcome.Skipped("duplicate", "该条已投递过")
         }
 
-        // 11) 生成
-        val previousProactiveText = if (isFollowUp) ProactiveMessageComposer.visibleText(last?.content.orEmpty()).trim() else ""
-        val input = ProactiveGenerationInput(
-            operator = op,
-            recentMessages = messages.takeLast(ProactiveMessageComposer.MAX_RECENT_MESSAGES),
-            shortTermSummary = store.getShortTermSummary(session.id),
-            longTermImpression = store.getLongTermImpression(op.id),
-            relationshipLabel = relationshipLabel(op),
-            userName = settings.userName,
-            nowLabel = PromptClock.beijingPromptTime(timestamp = Instant.fromEpochMilliseconds(nowMs)),
-            kind = if (isFollowUp) ProactiveMessageComposer.KIND_FOLLOW_UP else ProactiveMessageComposer.KIND_PRIVATE,
-            previousProactiveText = previousProactiveText,
-            soloActivity = if (!isFollowUp && DailyContentPlanner.perOperatorSentToday(settings,cycle,op.id) == 0)
-                recentSoloActivity?.invoke(op,nowMs) else null,
-            styleKey = com.rhodes.privatechat.shared.prompt.AutoContentStyles.proactiveStyleKey(settings),
-        )
+        var startedWrite = false
+        try {
+            // 11) 生成
+            val previousProactiveText = if (isFollowUp) ProactiveMessageComposer.visibleText(last?.content.orEmpty()).trim() else ""
+            val input = ProactiveGenerationInput(
+                operator = op,
+                recentMessages = messages.takeLast(ProactiveMessageComposer.MAX_RECENT_MESSAGES),
+                shortTermSummary = store.getShortTermSummary(session.id),
+                longTermImpression = store.getLongTermImpression(op.id),
+                relationshipLabel = relationshipLabel(op),
+                userName = settings.userName,
+                nowLabel = PromptClock.beijingPromptTime(timestamp = Instant.fromEpochMilliseconds(if (preparing) entry.at else nowMs)),
+                kind = if (isFollowUp) ProactiveMessageComposer.KIND_FOLLOW_UP else ProactiveMessageComposer.KIND_PRIVATE,
+                previousProactiveText = previousProactiveText,
+                soloActivity = if (!isFollowUp && DailyContentPlanner.perOperatorSentToday(settings,cycle,op.id) == 0)
+                    recentSoloActivity?.invoke(op,nowMs) else null,
+                styleKey = com.rhodes.privatechat.shared.prompt.AutoContentStyles.proactiveStyleKey(settings),
+            )
 
-        val generated = try {
-            generator.generate(input)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            ProactiveGenerationResult.Retryable(e.message?.take(160) ?: (e::class.simpleName ?: "生成异常"))
-        }
+            if (preparing) {
+                if (agendaVersion?.invoke(op.id,entry.at) == "busy" || !settings.getBoolean("proactive_prepare_early",false))
+                    return DeliveryOutcome.Skipped("busy","不提前准备")
+                attempted = entry.id to entry.at
+                draft = null
+                val output = generator.generate(input)
+                if (output is ProactiveGenerationResult.Success && output.json.length <= 32768 &&
+                    settings.autoAiEnabled && settings.getBoolean("proactive_prepare_early",false)) {
+                    draft = Draft(entry,input,session.id,agenda,output)
+                }
+                return DeliveryOutcome.Skipped("draft","仅准备，不投递")
+            }
 
-        return when (generated) {
-            is ProactiveGenerationResult.Success -> {
-                val messageId = store.sendAiJsonMessage(
-                    sessionId = session.id,
-                    senderName = op.name,
-                    mode = "online",
-                    json = generated.json,
-                    emotion = generated.emotion,
-                    state = generated.state,
-                    location = generated.location,
-                    timestamp = nowMs,
-                )
-                store.incrementUnread(session.id)
-                store.completeDelivery(deliveryId, nowMs)
-                DailyContentPlanner.recordSent(settings, cycle, op.id)
-                DeliveryOutcome.Delivered(messageId, ProactiveMessageComposer.visibleText(generated.json).take(120))
+            val cached = draft?.takeIf { it.entry == entry }
+            if (cached != null || (draft?.entry?.at ?: Long.MAX_VALUE) < nowMs-300000L) draft = null
+            val reuse = cached?.takeIf {
+                nowMs-entry.at in 0..300000L && it.session == session.id && it.agenda == agenda &&
+                    settings.getBoolean("proactive_prepare_early",false) && it.input.copy(nowLabel=input.nowLabel) == input
             }
-            is ProactiveGenerationResult.Retryable -> {
-                store.releaseDelivery(deliveryId, nowMs)
-                DeliveryOutcome.Retryable(generated.reason)
+            val generated = try {
+                reuse?.result ?: generator.generate(input)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                ProactiveGenerationResult.Retryable(e.message?.take(160) ?: (e::class.simpleName ?: "生成异常"))
             }
-            is ProactiveGenerationResult.Fatal -> {
-                store.completeDelivery(deliveryId, nowMs)
-                DeliveryOutcome.Fatal(generated.reason)
+
+            return when (generated) {
+                is ProactiveGenerationResult.Success -> {
+                    val finished = deliveryClock?.invoke() ?: nowMs
+                    if (finished < nowMs || AutomationTiming.stale(entry,finished) ||
+                        DailyContentPlanner.cycleId(finished,timeZone) != cycle ||
+                        !settings.autoAiEnabled || !settings.idleProactiveChatEnabled ||
+                        !settings.getOperatorMsgPermission(op.id) ||
+                        (settings.autoContentTargetMode == "selected" && op.id !in settings.autoContentTargetOperators) ||
+                        DailyContentPlanner.isQuietHour(finished,quietSettings(),timeZone) ||
+                        DailyContentPlanner.sentToday(settings,cycle) >= settings.dailyProactiveMax ||
+                        (!isFollowUp && DailyContentPlanner.perOperatorSentToday(settings,cycle,op.id) >= settings.proactivePerOperatorDailyMax) ||
+                        (isFollowUp && last != null && finished-last.timestamp >= DailyContentPlanner.FOLLOW_UP_WINDOW_MS) ||
+                        store.getSession(op.id)?.id != session.id || store.getOperator(op.id) != op ||
+                        op.id in store.getActiveDispatchOperatorIds() ||
+                        store.getMessages(session.id).lastOrNull { it.type != "system" } != last ||
+                        agendaVersion?.invoke(op.id,finished) != agenda) {
+                        store.completeDelivery(deliveryId,finished)
+                        return DeliveryOutcome.Skipped("changed","会话、日程或发送条件已变化")
+                    }
+                    startedWrite = true
+                    val messageId = store.sendAiJsonMessage(
+                        sessionId = session.id,
+                        senderName = op.name,
+                        mode = "online",
+                        json = generated.json,
+                        emotion = generated.emotion,
+                        state = generated.state,
+                        location = generated.location,
+                        timestamp = finished,
+                    )
+                    store.incrementUnread(session.id)
+                    store.completeDelivery(deliveryId, finished)
+                    DailyContentPlanner.recordSent(settings, cycle, op.id)
+                    DeliveryOutcome.Delivered(messageId, ProactiveMessageComposer.visibleText(generated.json).take(120))
+                }
+                is ProactiveGenerationResult.Retryable -> {
+                    store.releaseDelivery(deliveryId, nowMs)
+                    DeliveryOutcome.Retryable(generated.reason)
+                }
+                is ProactiveGenerationResult.Fatal -> {
+                    store.completeDelivery(deliveryId, nowMs)
+                    DeliveryOutcome.Fatal(generated.reason)
+                }
             }
+        } catch (failure: Throwable) {
+            if (!preparing && !startedWrite) kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                store.releaseDelivery(deliveryId,nowMs)
+            }
+            throw failure
         }
     }
 

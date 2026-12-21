@@ -94,10 +94,20 @@ internal class IndependentLife(private val db: RhodesDatabase, private val secon
             !busy(id,day,slot.start,minOf(slot.end,now+1))) return slot
         var start = maxOf(now+35*MIN,slot.end+15*MIN)
         val booking = events.latestOuting(id,day.toString()).executeAsOneOrNull()?.decision_id?.toLongOrNull()
-        if (booking != null && start < booking+135*MIN && start+45*MIN > booking) start = booking+135*MIN
-        if (other != null && other.phase != Phase.CANCELLED && start < other.end+120*MIN && start+150*MIN > other.start)
-            start = other.end+120*MIN
-        if (start+30*MIN > day+1320*MIN || busy(id,day,start,start+30*MIN)) return slot
+        // An offline interaction can block the initial retry for two hours. Try a bounded set
+        // of later gaps now, without polling or assigning activity credit before completion.
+        for (attempt in 0..4) {
+            repeat(2) {
+                if (other != null && other.phase != Phase.CANCELLED && start < other.end+120*MIN && start+150*MIN > other.start)
+                    start = other.end+120*MIN
+                if (booking != null && start < booking+135*MIN && start+45*MIN > booking)
+                    start = booking+135*MIN
+            }
+            if (start+30*MIN > day+1320*MIN) return slot
+            if (!busy(id,day,start,start+30*MIN)) break
+            if (attempt == 4) return slot
+            start += 30*MIN
+        }
         record(id,day,"retry","life_retry",slot.activity,start,now,slot.place)
         return read(id,day,now)
     }

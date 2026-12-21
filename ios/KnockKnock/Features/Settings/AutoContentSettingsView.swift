@@ -32,6 +32,7 @@ struct AutoContentSettingsView: View {
     @State private var dailyMomentTarget = 1
     // 主动私聊
     @State private var proactiveEnabled = false
+    @State private var earlyDrafts = false
     @State private var proactiveChance = 100
     @State private var dailyProactiveMax = 8
     @State private var perOperatorMax = 2
@@ -66,6 +67,7 @@ struct AutoContentSettingsView: View {
         static let auto = "auto_ai_enabled"
         static let dailyMomentEnabled = "daily_auto_moment_enabled"
         static let dailyMomentTarget = "daily_moment_target"
+        static let earlyDrafts = "proactive_prepare_early"
         static let proactiveEnabled = "idle_proactive_chat_enabled"
         static let proactiveChance = "daily_proactive_chance"
         static let dailyProactiveMax = "daily_proactive_max"
@@ -164,6 +166,7 @@ struct AutoContentSettingsView: View {
         autoEnabled = environment.bridge.getBoolSetting(key: Keys.auto, default: true)
         dailyMomentEnabled = environment.bridge.getBoolSetting(key: Keys.dailyMomentEnabled, default: true)
         dailyMomentTarget = environment.bridge.getIntSetting(key: Keys.dailyMomentTarget, default: 1)
+        earlyDrafts = environment.bridge.getBoolSetting(key: Keys.earlyDrafts, default: false)
         proactiveEnabled = environment.bridge.getBoolSetting(key: Keys.proactiveEnabled, default: false)
         proactiveChance = environment.bridge.getIntSetting(key: Keys.proactiveChance, default: 100)
         dailyProactiveMax = environment.bridge.getIntSetting(key: Keys.dailyProactiveMax, default: 8)
@@ -203,6 +206,7 @@ struct AutoContentSettingsView: View {
         environment.bridge.putBoolSetting(key: Keys.auto, value: autoEnabled)
         environment.bridge.putBoolSetting(key: Keys.dailyMomentEnabled, value: dailyMomentEnabled)
         environment.bridge.putIntSetting(key: Keys.dailyMomentTarget, value: dailyMomentTarget)
+        environment.bridge.putBoolSetting(key: Keys.earlyDrafts, value: earlyDrafts)
         environment.bridge.putBoolSetting(key: Keys.proactiveEnabled, value: proactiveEnabled)
         environment.bridge.putIntSetting(key: Keys.proactiveChance, value: proactiveChance)
         environment.bridge.putIntSetting(key: Keys.dailyProactiveMax, value: dailyProactiveMax)
@@ -245,6 +249,7 @@ struct AutoContentSettingsView: View {
             set: { newValue in
                 value.wrappedValue = newValue
                 environment.bridge.putBoolSetting(key: key, value: newValue)
+                AutomationBackgroundTasks.refreshSchedule()
                 SelfTestLog.add("automation setting \(key)=\(newValue)")
             }
         )
@@ -258,6 +263,7 @@ struct AutoContentSettingsView: View {
                 guard v != value.wrappedValue else { return }
                 value.wrappedValue = v
                 environment.bridge.putIntSetting(key: key, value: v)
+                if key == Keys.quietStart || key == Keys.quietEnd { AutomationBackgroundTasks.refreshSchedule() }
                 SelfTestLog.add("automation setting \(key)=\(v)")
             }
         )
@@ -390,6 +396,14 @@ struct AutoContentSettingsView: View {
                             title: "主动私聊",
                             detail: "开启后，有主动消息权限且有聊天上下文的代理人会在不打扰你的时候主动联系你。",
                             isOn: boolBinding(Keys.proactiveEnabled, $proactiveEnabled)
+                        )
+                    }
+
+                    gated(autoEnabled && proactiveEnabled) {
+                        SettingsKnockToggleRow(
+                            title: "提前准备主动消息",
+                            detail: "有运行机会时，最多提前 5 分钟起草一条。聊天或行程改变后会重新判断，可能增加模型费用。低电量模式下暂停起草。",
+                            isOn: boolBinding(Keys.earlyDrafts, $earlyDrafts)
                         )
                     }
 

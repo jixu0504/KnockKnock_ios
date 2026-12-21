@@ -86,7 +86,19 @@ internal class NewEriduAgenda(private val db: RhodesDatabase) {
             Regex("但是|不过|恐怕|抱歉|可惜|等一下|不方便|不可以|算了|再商量|不一定|未必|没法|改天|有事").containsMatchIn(a)) return false
         if (!agree.containsMatchIn(a) && !(drop && "取消" in a)) return false
         if (drop && edit || ("明天" in u && ("今天" in u || "今晚" in u))) return false
-        val tomorrow = "明天" in u
+        val today = day(now)
+        // Follow a single outstanding booking in this conversation only. Do not guess between two dates.
+        val tomorrow = if ((drop || edit) && listOf("今天","今晚","明天").none { it in u }) {
+            fun active(d:Long): Boolean {
+                val row = events.latestOuting(id,d.toString()).executeAsOneOrNull() ?: return false
+                val at = row.decision_id.toLongOrNull() ?: return false
+                return row.session_id == session && at+120*MIN > now
+            }
+            val current = active(today)
+            val next = active(today+DAY)
+            if (current == next) return false
+            next
+        } else "明天" in u
         if ((tomorrow && ("今天" in a || "今晚" in a)) || (!tomorrow && "明天" in a)) return false
         val date = day(now) + if (tomorrow) DAY else 0L
         val key = "outing-chat:$id:$session:$reply"

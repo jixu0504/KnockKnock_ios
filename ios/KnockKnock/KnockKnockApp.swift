@@ -116,6 +116,7 @@ private struct RootShell: View {
                     A7BackgroundRefresh.schedule()
                     // H4-B1：进入后台时排下一次 plan 刷新；实际投递由 plan→deliver 链或前台补投完成。
                     AutomationBackgroundTasks.schedulePlan()
+                    AutomationBackgroundTasks.refreshSchedule()
                 default:
                     break
                 }
@@ -131,6 +132,7 @@ private struct RootShell: View {
             }
             .task {
                 await environment.start()
+                AutomationBackgroundTasks.refreshSchedule()
                 // H5（0.6.0）启动恢复：进程被杀 / 上次生成中断留下的 turn，桥起来后立刻补答一次
                 // （最多 2 条；`scenePhase` 的 `.active` 也会触发，二者靠 reply_turns 租约互斥，不会重复作答）。
                 ReplyRecoveryTasks.runInBackground()

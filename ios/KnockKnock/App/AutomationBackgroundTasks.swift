@@ -114,6 +114,8 @@ enum AutomationBackgroundTasks {
 
     /// App 启动时调用（必须在 `application(_:didFinishLaunchingWithOptions:)` 早期注册）。
     static func register() {
+        _ = NotificationCenter.default.addObserver(forName: Notification.Name("knockknock.schedule.changed"),
+            object: nil, queue: nil) { _ in refreshSchedule() }
         #if os(iOS)
         let planOK = BGTaskScheduler.shared.register(
             forTaskWithIdentifier: planIdentifier,
@@ -168,16 +170,89 @@ enum AutomationBackgroundTasks {
 
     // MARK: 前台兜底（回 active）
 
+    /// Reconcile on changes and lifecycle transitions only, without a polling loop.
+    static func refreshSchedule() {
+        Task.detached(priority: .utility) { await ReminderQueue.shared.refresh() }
+    }
+
+    private actor ReminderQueue {
+        static let shared = ReminderQueue()
+        private var pending = false
+        private var running = false
+
+        func refresh() async {
+            pending = true
+            guard !running else { return }
+            running = true
+            defer { running = false }
+            while pending {
+                pending = false
+                let bridge = await AppGraphClient.shared.automationBridge
+                let now = nowMs()
+                let next = bridge.nextDueAt(nowMs: now)
+                if next > 0 {
+                    scheduleDeliver(at: Date(timeIntervalSince1970: Double(next) / 1000))
+                } else {
+                    #if os(iOS)
+                    BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: deliverIdentifier)
+                    #endif
+                }
+                let center = UNUserNotificationCenter.current()
+                let existing = await center.pendingNotificationRequests().map(\.identifier)
+                let auth = await PlatformNotifier.authorizationStatus()
+                let enabled = UserDefaults.standard.object(forKey: "kk.outingAlerts") as? Bool ?? true
+                let allowed = enabled && [.authorized, .provisional, .ephemeral].contains(auth)
+                let times = allowed ? bridge.reminderTimes(nowMs: nowMs()) : ""
+                let diff = OutingAlertDiff(times: times, existing: existing, now: nowMs())
+                if !diff.remove.isEmpty { center.removePendingNotificationRequests(withIdentifiers: diff.remove) }
+                for fire in diff.add {
+                    if pending { break }
+                    let delta = fire - nowMs()
+                    guard delta > 1000 else { continue }
+                    let result = await PlatformNotifier.deliver(
+                        identifier: OutingAlertDiff.prefix + String(fire),
+                        title: "敲敲 · 约定提醒", body: "约定将在 10 分钟后开始，打开今日行程查看。",
+                        delay: Double(delta) / 1000)
+                    if result != nil { NSLog("[KnockKnock][Auto] reminder enqueue failed") }
+                }
+            }
+        }
+    }
+
+    private actor DeliveryGate {
+        private var active = false
+        func begin() -> Bool {
+            guard !active else { return false }
+            active = true
+            return true
+        }
+        func end() { active = false }
+    }
+    private static let deliveryGate = DeliveryGate()
+
+    private static func prepareIfAvailable(_ bridge: AutomationBridge) async {
+        guard bridge.earlyPreparationEnabled(), !Task.isCancelled,
+              !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
+        let delay = bridge.nextDueAt(nowMs: nowMs()) - nowMs()
+        guard (30_000...300_000).contains(delay) else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            bridge.prepareUpcoming { continuation.resume() }
+        }
+    }
+
     /// 前台 tick：App 一直停留前台时，BGTask 不会触发；每 60s 检查并投递至多 1 条到期项。
     static func foregroundTick() {
         Task.detached(priority: .utility) {
-            guard !foregroundTickRunning else { return }
-            foregroundTickRunning = true
-            defer { foregroundTickRunning = false }
+            let bridge = await AppGraphClient.shared.automationBridge
+            guard bridge.isEnabled() else { return }
+            guard bridge.dueCount(nowMs: nowMs()) > 0 else {
+                await prepareIfAvailable(bridge)
+                return
+            }
             await run(planFirst: false, limit: 1, timeBudget: 20, recoverFirst: false, isExpired: { false })
         }
     }
-    private nonisolated(unsafe) static var foregroundTickRunning = false
+
 
     /// 回前台后台补算 + 最多补投 2 条；`Task.detached` 保证不阻塞 UI。
     ///
@@ -193,6 +268,9 @@ enum AutomationBackgroundTasks {
                 isExpired: { false }
             )
             schedulePlan()
+            await ReminderQueue.shared.refresh()
+            let bridge = await AppGraphClient.shared.automationBridge
+            await prepareIfAvailable(bridge)
         }
     }
 
@@ -213,9 +291,14 @@ enum AutomationBackgroundTasks {
             let now = nowMs()
             let summary = bridge.planIfNeeded(nowMs: now)
             NSLog("[KnockKnock][Auto][BG] plan done summaryLen=%d", summary.count)
-            let next = bridge.nextDueAt(nowMs: nowMs())
-            if next > 0 {
-                scheduleDeliver(at: Date(timeIntervalSince1970: Double(next) / 1000))
+            if !flag.expired {
+                await ReminderQueue.shared.refresh()
+                if !flag.expired && bridge.dueCount(nowMs: nowMs()) > 0 {
+                    await run(planFirst: false, limit: 1, timeBudget: 12, recoverFirst: false,
+                              isExpired: { flag.expired })
+                } else if !flag.expired {
+                    await prepareIfAvailable(bridge)
+                }
             }
             refresh.setTaskCompleted(success: !flag.expired)
         }
@@ -286,9 +369,17 @@ enum AutomationBackgroundTasks {
             NSLog("[KnockKnock][Auto] planIfNeeded summaryLen=%d", summary.count)
         }
 
+        guard bridge.isEnabled(), await deliveryGate.begin() else { return }
+        await drain(bridge: bridge, limit: limit, timeBudget: timeBudget, isExpired: isExpired)
+        await deliveryGate.end()
+    }
+
+    private static func drain(bridge: AutomationBridge, limit: Int, timeBudget: TimeInterval, isExpired: () -> Bool) async {
         let deadline = Date(timeIntervalSinceNow: timeBudget)
         var delivered = 0
-        while delivered < limit && Date() < deadline && !isExpired() {
+        var examined = 0
+        while delivered < limit && examined < 12 && Date() < deadline && !isExpired() && !Task.isCancelled {
+            examined += 1
             let now = nowMs()
             guard let before = AutomationDiagnosticsLoader.load(bridge: bridge) else {
                 NSLog("[KnockKnock][Auto] diagnostics parse failed, stop")
@@ -308,8 +399,8 @@ enum AutomationBackgroundTasks {
             let succeededBefore = Set(before.entries.filter { $0.status == "succeeded" }.map(\.id))
 
             let error = await deliverOne(bridge: bridge, nowMs: now)
-            if let error {
-                NSLog("[KnockKnock][Auto] deliverNext error=%@（保留 pending 待重试）", error)
+            if error != nil {
+                NSLog("[KnockKnock][Auto] delivery unavailable")
                 break
             }
 
@@ -324,16 +415,13 @@ enum AutomationBackgroundTasks {
             }) {
                 await notifyDelivered(deliveredEntry)
                 delivered += 1
-                NSLog(
-                    "[KnockKnock][Auto] delivered id=%@ op=%@ (%d/%d)",
-                    deliveredEntry.id, deliveredEntry.operatorId, delivered, limit
-                )
+                NSLog("[KnockKnock][Auto] delivered %d/%d", delivered, limit)
                 continue
             }
 
             // 没有新增成功条目：可能是按策略跳过（计入不投递，继续处理下一条）。
-            if let skippedEntry = after.entries.first(where: { $0.id == candidate?.id && $0.status == "skipped" }) {
-                NSLog("[KnockKnock][Auto] skipped id=%@ reason=%@", skippedEntry.id, skippedEntry.reason)
+            if after.entries.contains(where: { $0.id == candidate?.id && $0.status == "skipped" }) {
+                NSLog("[KnockKnock][Auto] skipped")
                 continue
             }
 
@@ -356,9 +444,11 @@ enum AutomationBackgroundTasks {
     private static func notifyDelivered(_ entry: AutomationDiagnosticsSnapshot.Entry) async {
         // 每日固定动态是公开动态，不是私聊消息：不发私聊通知（避免「通知内容与聊天对不上」）。
         if entry.kind == "moment" {
-            NSLog("[KnockKnock][Auto] moment published id=%@ op=%@ reason=%@", entry.id, entry.operatorId, entry.reason)
+            NSLog("[KnockKnock][Auto] moment published")
             return
         }
+        let bridge = await AppGraphClient.shared.automationBridge
+        guard bridge.privateNotificationAllowed() else { return }
         let status = await PlatformNotifier.authorizationStatus()
         switch status {
         case .authorized, .provisional, .ephemeral:
@@ -377,11 +467,7 @@ enum AutomationBackgroundTasks {
             body: preview,
             userInfo: ["sessionId": "session_\(entry.operatorId)"]
         )
-        if let result {
-            NSLog("[KnockKnock][Auto] notify failed id=%@ err=%@", entry.id, result)
-        } else {
-            NSLog("[KnockKnock][Auto] notify ok id=%@ op=%@", entry.id, entry.operatorId)
-        }
+        if result != nil { NSLog("[KnockKnock][Auto] notification failed") }
     }
 
     private static func nowMs() -> Int64 {
@@ -499,5 +585,23 @@ enum ReplyRecoveryTasks {
                 )
             }
         }
+    }
+}
+
+/// The input is a list of fire times only. Never remove another notification category.
+struct OutingAlertDiff {
+    static let prefix = "kk.outing.v1."
+    let remove: [String]
+    let add: [Int64]
+
+    init(times: String, existing: [String], now: Int64) {
+        let owned = Set(existing.filter { $0.hasPrefix(Self.prefix) })
+        let wanted = Set(times.split(separator: ",").compactMap { Int64($0) }.filter {
+            $0 > now && $0 <= now + 172800000
+        }).sorted().prefix(12)
+        let identifiers = Set(wanted.map { Self.prefix + String($0) })
+        remove = owned.subtracting(identifiers).sorted()
+        let capacity = max(0, 60 - (existing.count - remove.count))
+        add = Array(wanted.filter { !owned.contains(Self.prefix + String($0)) }.prefix(capacity))
     }
 }

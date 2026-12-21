@@ -32,6 +32,8 @@ import com.rhodes.privatechat.shared.settings.SettingsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
+import com.rhodes.privatechat.shared.domain.automation.AutomationTiming
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.Clock
 import kotlinx.serialization.encodeToString
@@ -98,6 +100,7 @@ class AutomationBridge internal constructor(
                 }
             } catch (e: CancellationException) { throw e }
               catch (_: Exception) { null }
+            if (hour != -1 && text != null) postScheduleChange()
             mainScope.launch { onDone(text) }
         }
     }
@@ -113,12 +116,53 @@ class AutomationBridge internal constructor(
         catch (_: Exception) { null }
     }
 
+    private val deliveryMutex = kotlinx.coroutines.sync.Mutex()
+
+    fun reminderTimes(nowMs: Long): String = try {
+        activityDb?.let { AutomationTiming.reminders(it,settings,nowMs).joinToString(",") }.orEmpty()
+    } catch (_: Exception) { "" }
+
+    fun earlyPreparationEnabled(): Boolean = settings.autoAiEnabled && settings.idleProactiveChatEnabled &&
+        settings.getBoolean("proactive_prepare_early",false)
+
+    fun prepareUpcoming(onDone: () -> Unit) {
+        workScope.launch {
+            try {
+                if (earlyPreparationEnabled() && deliveryMutex.tryLock()) {
+                    try {
+                        val now = clock()
+                        val cycle = DailyContentPlanner.cycleId(now,timeZone)
+                        val plan = DailyContentPlanner.loadPlan(settings,cycle) ?: return@launch
+                        if (DailyContentPlanner.dueEntries(plan,now).isNotEmpty()) return@launch
+                        val next = DailyContentPlanner.upcoming(plan,now,300000L).firstOrNull() ?: return@launch
+                        kotlinx.coroutines.withTimeoutOrNull(12000L) { deliveryService.prepare(next,cycle,now) }
+                    } finally { deliveryMutex.unlock() }
+                }
+            } catch (e: CancellationException) { throw e }
+              catch (_: Exception) { /* due-time generation remains available */ }
+            finally { mainScope.launch { onDone() } }
+        }
+    }
+
+    fun privateNotificationAllowed(): Boolean = settings.autoAiEnabled && settings.getBoolean("notify_private_reply",true)
+
     private val deliveryService = ProactiveDeliveryService(
         store = store,
         settings = settings,
         generator = generator ?: IosProactiveReplyGenerator(ProviderConfigResolver(settings), plf = plf),
         timeZone = timeZone,
         momentPublisher = momentPublisher,
+        deliveryClock = clock,
+        agendaVersion = { id, now ->
+            val db = activityDb
+            if (db == null || !settings.promptEngineV2Enabled) null else {
+                val day = com.rhodes.privatechat.shared.domain.automation.NewEriduAgenda(db).day(now)
+                val row = db.characterStateEventsQueries.latestOuting(id,day.toString()).executeAsOneOrNull()
+                val at = row?.decision_id?.toLongOrNull()
+                if (at != null && now in (at-10*AutomationTiming.MIN) until (at+120*AutomationTiming.MIN)) "busy"
+                else row?.let { it.created_at.toString() + "|" + it.decision_id + "|" + it.cause }
+            }
+        },
         recentSoloActivity = { op, now -> advanceLife(op,now) },
     )
 
@@ -230,6 +274,7 @@ class AutomationBridge internal constructor(
 
     /** 下一个到期时刻（毫秒）；没有 pending 条目返回 0。供 Swift 计算 BGTask 触发时机。 */
     fun nextDueAt(nowMs: Long): Long {
+        if (!settings.autoAiEnabled) return 0L
         val cycle = DailyContentPlanner.cycleId(nowMs, timeZone)
         val plan = DailyContentPlanner.loadPlan(settings, cycle) ?: return 0L
         return plan.entries.filter { it.status == DailyContentPlanner.STATUS_PENDING }.minOfOrNull { it.at } ?: 0L
@@ -243,7 +288,7 @@ class AutomationBridge internal constructor(
     fun deliverNext(nowMs: Long, onDone: (String?) -> Unit) {
         workScope.launch {
             val error = try {
-                deliverNextInternal(nowMs)
+                deliveryMutex.withLock { deliverNextInternal(maxOf(nowMs,clock())) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -307,10 +352,14 @@ class AutomationBridge internal constructor(
     /** 用户保存自动内容设置后重建当天计划（异步；不阻塞 UI）。 */    fun rebuildPlan(nowMs: Long) {
         workScope.launch {
             runCatching {
-                if (!settings.autoAiEnabled) return@launch
+                if (!settings.autoAiEnabled) {
+                    postScheduleChange()
+                    return@launch
+                }
                 val operators = chatRepo.getAllOperatorsSync()
                 val planSettings = buildPlanSettings()
                 DailyContentPlanner.rebuildTodayPlan(nowMs, operators, settings, planSettings, timeZone)
+                postScheduleChange()
             }
         }
     }
@@ -326,10 +375,12 @@ class AutomationBridge internal constructor(
 
     fun enable() {
         settings.autoAiEnabled = true
+        postScheduleChange()
     }
 
     fun disable() {
         settings.autoAiEnabled = false
+        postScheduleChange()
     }
 
     // ------------------------------------------------------------------
@@ -364,7 +415,7 @@ internal class ChatRepositoryProactiveStore(
 
     override suspend fun getSession(operatorId: String): ChatSession? = repo.getSessionByOperator(operatorId)
 
-    override suspend fun getMessages(sessionId: String): List<ChatMessage> = repo.getMessagesSync(sessionId)
+    override suspend fun getMessages(sessionId: String): List<ChatMessage> = repo.getRecentMessagesSync(sessionId,64L).asReversed()
 
     override suspend fun getLastUserMessageAt(sessionId: String): Long? = repo.getLastUserMessageTime(sessionId)
 
@@ -546,4 +597,10 @@ internal class IosProactiveReplyGenerator(
             location = response.location,
         )
     }
+}
+
+
+internal fun postScheduleChange() {
+    platform.Foundation.NSNotificationCenter.defaultCenter.postNotificationName(
+        aName = "knockknock.schedule.changed", `object` = null, userInfo = null)
 }

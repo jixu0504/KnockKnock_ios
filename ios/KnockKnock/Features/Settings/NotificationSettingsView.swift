@@ -62,6 +62,7 @@ struct NotificationSettingsView: View {
         ),
     ]
 
+    @AppStorage("kk.outingAlerts") private var outingAlerts = true
     @State private var permission: NotificationPermissionItem?
     @State private var isLoadingPermission = false
     @State private var prefs: NotificationPrefsItem?
@@ -132,6 +133,7 @@ struct NotificationSettingsView: View {
 
     private func setPref(_ toggle: PrefToggle, enabled: Bool) {
         let result = client.saveNotificationPref(scope: toggle.scope, enabled: enabled)
+        AutomationBackgroundTasks.refreshSchedule()
         let readBack = client.notificationPrefs()
         values = [
             "private_reply": readBack.privateReply,
@@ -268,6 +270,17 @@ struct NotificationSettingsView: View {
                             )
                         )
                     }
+
+                    KnockDivider()
+                    SettingsKnockToggleRow(
+                        title: "约定提醒",
+                        detail: "提前 10 分钟提醒，不显示角色或地点。遵守私聊提醒和免打扰设置。",
+                        footnote: "需要开启自动内容和系统通知",
+                        isOn: Binding(get: { outingAlerts }, set: {
+                            outingAlerts = $0
+                            AutomationBackgroundTasks.refreshSchedule()
+                        })
+                    )
 
                     if !statusMessage.isEmpty {
                         SettingsKnockStatusBanner(

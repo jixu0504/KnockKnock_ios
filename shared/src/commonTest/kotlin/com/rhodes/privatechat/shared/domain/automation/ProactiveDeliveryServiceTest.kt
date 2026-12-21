@@ -153,6 +153,73 @@ class ProactiveDeliveryServiceTest {
         assertTrue(store.completed.contains("$cycle:private:op1:0"))
     }
 
+    @Test fun expiredOrFutureDoesNotGenerate() {
+        val store = FakeStore()
+        val gen = FakeGenerator(ProactiveGenerationResult.Success("{}", "test"))
+        val service = ProactiveDeliveryService(store,newSettings(),gen)
+        for (at in listOf(now+1,now-hour,now-5*hour)) {
+            assertTrue(runDeliver(service,privateEntry().copy(at=at)) is DeliveryOutcome.Skipped)
+        }
+        assertEquals(0,gen.calls)
+        assertTrue(store.claimed.isEmpty())
+    }
+
+    @Test fun changedWhileGeneratingCannotPublish() {
+        for (reason in listOf("reply","appointment","disabled","late","dispatch","permission")) {
+            val store = FakeStore()
+            val prefs = newSettings()
+            var agenda = "original"
+            var finished = now
+            val service = ProactiveDeliveryService(store,prefs,ProactiveReplyGenerator {
+                when (reason) {
+                    "reply" -> store.messages.add(aiMessage(8,"test",now).copy(isMe=true))
+                    "appointment" -> agenda = "moved"
+                    "disabled" -> prefs.autoAiEnabled = false
+                    "late" -> finished += hour
+                    "dispatch" -> store.dispatched = setOf("op1")
+                    "permission" -> prefs.idleProactiveChatEnabled = false
+                }
+                ProactiveGenerationResult.Success("{}","test")
+            },deliveryClock={finished},agendaVersion={_,_->agenda})
+            val outcome = runDeliver(service,privateEntry())
+            assertTrue(outcome is DeliveryOutcome.Skipped && outcome.code == "changed",reason)
+            assertTrue(store.sent.isEmpty() && store.unread == 0)
+            assertEquals(0,DailyContentPlanner.sentToday(prefs,cycle))
+        }
+    }
+
+    @Test fun appointmentPreventsGeneration() {
+        val store = FakeStore()
+        val gen = FakeGenerator(ProactiveGenerationResult.Success("{}", "test"))
+        val service = ProactiveDeliveryService(store,newSettings(),gen,agendaVersion={_,_->"busy"})
+        assertTrue(runDeliver(service,privateEntry()) is DeliveryOutcome.Skipped)
+        assertEquals(0,gen.calls)
+    }
+
+    @Test fun optionalPreparationRevalidatesAtDelivery() = kotlinx.coroutines.runBlocking {
+        for (mode in listOf("same","changed","off","late","busy")) {
+            val prefs = newSettings()
+            prefs.putBoolean("proactive_prepare_early",mode!="off")
+            val store = FakeStore()
+            var version = "original"
+            var count = 0
+            val service = ProactiveDeliveryService(store,prefs,ProactiveReplyGenerator {
+                count++
+                ProactiveGenerationResult.Success("draft$count","test")
+            },agendaVersion={_,_->version})
+            val entry = privateEntry().copy(at=now)
+            repeat(2) { service.prepare(entry,cycle,now-2*minute) }
+            assertTrue(store.sent.isEmpty() && store.claimed.isEmpty() && store.unread==0)
+            assertEquals(if(mode=="off") 0 else 1,count)
+            assertEquals(0,DailyContentPlanner.sentToday(prefs,cycle))
+            if (mode=="changed") version="replanned"
+            if (mode=="busy") version="busy"
+            service.deliver(entry,cycle,if(mode=="late") now+6*minute else now)
+            if (mode=="busy") assertTrue(store.sent.isEmpty())
+            else assertEquals(if(mode=="same" || mode=="off") "draft1" else "draft2",store.sent.single().json)
+        }
+    }
+
     // ---- helpers ----
 
     private fun runDeliver(

@@ -7,6 +7,40 @@ import com.rhodes.privatechat.shared.model.Operator
 import kotlin.test.*
 
 class Agenda071Test {
+    @Test fun timedRemindersFollowCurrentDecisionOnly() {
+        val driver = NativeSqliteDriver(RhodesDatabase.Schema,"alerts",onConfiguration={it.copy(inMemory=true)})
+        try {
+            val db = RhodesDatabase(driver)
+            val prefs = com.rhodes.privatechat.shared.settings.SettingsRepository(
+                com.rhodes.privatechat.shared.prompt.PromptTestSettings()).apply {
+                autoAiEnabled = true
+                promptEngineV2Enabled = true
+                quietHoursEnabled = false
+            }
+            val day = NewEriduAgenda(db).day(1728000000000L)
+            val minute = 60000L
+            val now = day+540*minute
+            val life = IndependentLife(db)
+            fun times(at:Long=now) = AutomationTiming.reminders(db,prefs,at)
+            db.operatorsQueries.insertPublicOperator("a","test","","")
+            life.reserve("a",day,now+60*minute,"六分街",now)
+            assertEquals(listOf(now+50*minute),times())
+            life.reserve("a",day,now+120*minute,"光映广场",now)
+            assertEquals(listOf(now+110*minute),times())
+            assertTrue(times(now+110*minute).isEmpty())
+            prefs.quietHoursEnabled=true
+            prefs.quietHoursStart=9
+            prefs.quietHoursEnd=12
+            assertTrue(times().isEmpty())
+            prefs.quietHoursEnabled=false
+            prefs.autoAiEnabled=false
+            assertTrue(times().isEmpty())
+            prefs.autoAiEnabled=true
+            life.reserve("a",day,now,"",now)
+            assertTrue(times().isEmpty())
+        } finally { driver.close() }
+    }
+
     @Test fun confirmedChangesAndIsolation() {
         val driver = NativeSqliteDriver(RhodesDatabase.Schema,"agenda",onConfiguration={it.copy(inMemory=true)})
         try {
@@ -39,6 +73,28 @@ class Agenda071Test {
             assertEquals("",hint())
             assertTrue(turn("明天晚上七点在录像店见吧"))
             assertTrue("明天19:00 六分街" in hint())
+            assertTrue(turn("改到晚上八点吧"))
+            assertTrue("明天20:00 六分街" in hint())
+            assertTrue(turn("取消吧"))
+            assertEquals("",hint())
+        } finally { driver.close() }
+    }
+
+    @Test fun retryWaitsForOfflineMeeting() {
+        val driver = NativeSqliteDriver(RhodesDatabase.Schema,"offline-delay",onConfiguration={it.copy(inMemory=true)})
+        try {
+            val db = RhodesDatabase(driver)
+            val life = IndependentLife(db)
+            val day = NewEriduAgenda(db).day(1728000000000L)
+            val op = Operator("test","测试")
+            val slot = life.plan(op,day,day,0.8,0.4,0.4)!!
+            driver.execute(null,"INSERT INTO chat_sessions(id,operatorId,operatorName) VALUES ('s','test','test')",0)
+            db.chatMessagesQueries.insertMessage(1,"s","","test","test","text","offline","","","","","",0,slot.start,1)
+            val interrupted = life.read(op.id,day,slot.end)
+            val retry = life.reschedule(op.id,day,slot.end,interrupted,null)!!
+            assertEquals(IndependentLife.Phase.PLANNED,retry.phase)
+            assertTrue(retry.start > slot.start + 120*60000L)
+            assertNull(retry.diaryHint())
         } finally { driver.close() }
     }
 
