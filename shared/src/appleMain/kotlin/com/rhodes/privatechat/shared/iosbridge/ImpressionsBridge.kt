@@ -9,6 +9,7 @@ import com.rhodes.privatechat.shared.files.MediaDirectory
 import com.rhodes.privatechat.shared.model.Memory
 import com.rhodes.privatechat.shared.domain.memory.ImpressionFilter
 import com.rhodes.privatechat.shared.domain.memory.ImpressionNarrative
+import com.rhodes.privatechat.shared.domain.memory.ImpressionEvolution
 import com.rhodes.privatechat.shared.model.MemoryItem
 import com.rhodes.privatechat.shared.model.MemoryLevel
 import com.rhodes.privatechat.shared.model.MemorySourceKind
@@ -183,11 +184,12 @@ class ImpressionsBridge internal constructor(
         val allRows = impressionRepo.countAll(OWNER_TYPE_OPERATOR)
         if (pageData.total <= 0L && allRows <= 0L) return null
 
-        val ids = pageData.items.filter { ImpressionNarrative.aggregate(it.factKey, it.value) }.map { it.id }
-        val texts = impressionRepo.visibleEvidence(ids, now)
-        val edited = impressionRepo.editedIds(pageData.items.map { it.id })
+        val ids = pageData.items.map { it.id }
+        val texts = impressionRepo.visibleEvidence(ids, now).mapValues { (_, refs) -> refs.filter { it.observedAt <= now } }
+        val edited = impressionRepo.editedIds(ids)
+        val readings = impressionRepo.readings(pageData.items, texts, edited, now)
         val entries = pageData.items
-            .map { row -> toEntry(row, byId[row.ownerId], texts[row.id].orEmpty().map { it.content }, row.id in edited) }
+            .map { row -> toEntry(row, byId[row.ownerId], texts[row.id].orEmpty().map { it.content }, row.id in edited, readings[row.id]) }
             .sortedWith(impressionComparator())
         val layerCounts = impressionRepo.countVisibleByLayer(OWNER_TYPE_OPERATOR)
         return ImpressionsSnapshotDto(
@@ -215,10 +217,12 @@ class ImpressionsBridge internal constructor(
             .sortedWith(impressionComparator())
     }
 
-    private fun toEntry(row: Impression, operator: Operator?, texts: List<String> = emptyList(), edited: Boolean = false): ImpressionEntryDto {
+    private fun toEntry(row: Impression, operator: Operator?, texts: List<String> = emptyList(), edited: Boolean = false, reading: ImpressionEvolution.Reading? = null): ImpressionEntryDto {
         val level = levelOfLayer(row.layer)
         val aggregate = ImpressionNarrative.aggregate(row.factKey, row.value)
-        val content = if (aggregate) ImpressionNarrative.resolve(row.value, edited, row.status == "frozen", texts) else impressionContent(row, edited)
+        val missing = ((row.factKey.startsWith("fact:") || row.factKey.startsWith("legacy:")) && row.evidenceCount > 0) && texts.isEmpty() && !edited && row.status == "active"
+        val original = if (aggregate) ImpressionNarrative.resolve(row.value, edited, row.status == "frozen", texts) else impressionContent(row, edited)
+        val content = if (missing) ImpressionNarrative.unavailable else reading?.text ?: original
         return ImpressionEntryDto(
             id = row.id,
             impressionId = row.id,
@@ -230,20 +234,22 @@ class ImpressionsBridge internal constructor(
             memoryType = row.predicate.ifBlank { row.layer },
             memoryTypeLabel = predicateLabel(row.predicate),
             content = content,
-            rawValue = if (aggregate) content.takeUnless { it == ImpressionNarrative.unavailable }.orEmpty() else row.value,
+            rawValue = if (aggregate) original.takeUnless { it == ImpressionNarrative.unavailable }.orEmpty() else row.value,
             eventTime = "",
             createdAt = row.firstSeenAt,
             updatedAt = if (row.lastConfirmedAt > 0) row.lastConfirmedAt else row.updatedAt,
             sourceLabel = when {
                 edited -> "你修订过的印象"
                 row.status == "frozen" -> "已确认保留"
+                missing -> "暂无有效依据"
+                reading != null -> reading.label
                 aggregate -> "根据相关记忆整理"
                 row.confidence < 0.75 -> "初步印象，仍需确认"
                 else -> "来自相处记录"
             },
             importance = 0,
             isLegacy = false,
-            confidence = row.confidence,
+            confidence = reading?.confidence ?: row.confidence,
             evidenceCount = row.evidenceCount,
             status = row.status,
             firstSeenAt = row.firstSeenAt,

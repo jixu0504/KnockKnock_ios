@@ -169,7 +169,7 @@ class MemoryV2Repository(private val wrapper: DatabaseWrapper) {
                 val impressionId = impressionRepository.upsert(draft, now)
                 if (impressionId <= 0) return@runCatching
                 val evidenceItems = if (draft.legacyKey) {
-                    items.filter { it.ownerType == draft.ownerType && it.ownerId == draft.ownerId && it.id > 0 }
+                    items.filter { it.ownerType == draft.ownerType && it.ownerId == draft.ownerId && it.id > 0 && ImpressionBuilder.factKeyOf(it) == draft.factKey }
                 } else {
                     val refs = getActiveMemoryTopicRefs(draft.ownerType, draft.ownerId, listOf(draft.factKey), now, 40)
                     getActiveMemoryItemsByIds(refs.map { it.first }, now)
@@ -179,7 +179,7 @@ class MemoryV2Repository(private val wrapper: DatabaseWrapper) {
             }.onFailure { e ->
                 MemoryDiagnostics.log(
                     "Memory/ImpressionError",
-                    "印象写入失败：key=${draft.factKey.take(40)}，原因=${e.message?.take(120) ?: "未知"}",
+                    "印象写入失败：${e::class.simpleName}",
                 )
             }
         }

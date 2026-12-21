@@ -141,7 +141,8 @@ editedImpressionIds:
 SELECT DISTINCT impressionId FROM impression_history WHERE action = 'edit' AND impressionId IN ?;
 
 visibleImpressionTexts:
-SELECT i.id AS impressionId, m.content AS body, m.id AS memoryId, m.sessionId AS sessionId
+SELECT i.id AS impressionId, m.content AS body, m.id AS memoryId, m.sessionId AS sessionId,
+       m.createdAt AS observedAt, m.sourceRefId AS sourceRef, m.sourceKind AS sourceKind, m.topicKey AS topic
 FROM impressions i
 JOIN memory_impression_evidence e ON e.impressionId = i.id
 JOIN memory_items m ON m.id = e.memoryId
@@ -159,3 +160,6 @@ SELECT id, impressionId, action, beforeValue, afterValue, beforeStatus, afterSta
 FROM impression_history
 WHERE impressionId = ?
 ORDER BY createdAt, id;
+
+linkedImpressionIds:
+SELECT DISTINCT impressionId FROM memory_impression_evidence WHERE impressionId IN ?;

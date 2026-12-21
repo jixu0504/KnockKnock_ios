@@ -3,6 +3,9 @@ package com.rhodes.privatechat.shared.data
 import com.rhodes.privatechat.shared.db.Impressions as ImpressionRow
 import com.rhodes.privatechat.shared.db.RhodesDatabase
 import com.rhodes.privatechat.shared.domain.memory.ImpressionDraft
+import com.rhodes.privatechat.shared.domain.memory.ImpressionEvolution
+import com.rhodes.privatechat.shared.domain.persona.definition.ActiveDefinitionLookup
+import com.rhodes.privatechat.shared.domain.persona.definition.CharacterDefinitionRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -52,6 +55,10 @@ data class ImpressionMemoryRef(
     val memoryId: Long,
     val content: String,
     val sessionId: String,
+    val observedAt: Long = 0,
+    val sourceRef: String = "",
+    val sourceKind: String = "",
+    val topic: String = "",
 )
 
 /**
@@ -260,9 +267,51 @@ class ImpressionRepository(private val db: RhodesDatabase) {
 
     internal suspend fun visibleEvidence(ids: List<Long>, now: Long): Map<Long, List<ImpressionMemoryRef>> =
         withContext(Dispatchers.Default) {
-            if (ids.isEmpty()) emptyMap() else queries.visibleImpressionTexts(ids, now)
-                .executeAsList().groupBy({ it.impressionId }, { ImpressionMemoryRef(it.memoryId, it.body, it.sessionId) })
+            if (ids.isEmpty()) return@withContext emptyMap()
+            // Keep the key when every linked memory is expired or has been withdrawn.
+            val linked = queries.linkedImpressionIds(ids).executeAsList()
+            val visible = queries.visibleImpressionTexts(ids, now)
+                .executeAsList().groupBy({ it.impressionId }, { ImpressionMemoryRef(it.memoryId, it.body, it.sessionId,
+                    it.observedAt, it.sourceRef, it.sourceKind, it.topic) })
+            linked.associateWith { visible[it].orEmpty() }
         }
+
+    internal suspend fun readings(
+        rows: List<Impression>, evidence: Map<Long, List<ImpressionMemoryRef>>,
+        edited: Set<Long>, now: Long, session: String? = null,
+    ): Map<Long, ImpressionEvolution.Reading> = withContext(Dispatchers.Default) {
+        val definitions = CharacterDefinitionRepository(db)
+        val result = mutableMapOf<Long, ImpressionEvolution.Reading>()
+        for ((owner, group) in rows.groupBy { it.ownerId }) {
+            val profile by lazy { (definitions.getActive(owner) as? ActiveDefinitionLookup.Valid)?.profile }
+            val scoped = group.associate { row -> row.id to evidence[row.id].orEmpty().filter {
+                it.sessionId.isNotBlank() && (session == null || it.sessionId == session) &&
+                    it.sourceKind == "PRIVATE_CHAT" && it.topic == row.factKey && it.observedAt in 1..now
+            } }
+            for (row in group) {
+                if (row.status != ACTIVE || row.id in edited || row.ownerType != "operator" ||
+                    row.characterId.isNotBlank() && row.characterId != owner) continue
+                val refs = scoped.getValue(row.id)
+                if (refs.isEmpty() || refs.map { it.sessionId }.distinct().size != 1) continue
+                val conflict = group.any { other ->
+                    other.id != row.id && other.value == row.value && other.subject == row.subject &&
+                        other.status != STATUS_REJECTED && scoped.getValue(other.id).any {
+                            it.sessionId == refs.first().sessionId && now - it.observedAt < 90 * ImpressionEvolution.DAY
+                        } && (setOf(other.predicate, row.predicate) == setOf("prefer", "dislike") ||
+                        other.predicate == row.predicate && other.polarity != row.polarity)
+                }
+                val inputs = refs.map { ImpressionEvolution.Observation(it.sourceRef, it.observedAt, it.topic) }
+                val summary = if (row.factKey.endsWith("|汇总"))
+                    com.rhodes.privatechat.shared.domain.memory.ImpressionNarrative.fromEvidence(
+                        refs.filter { it.sourceRef.isNotBlank() && now - it.observedAt < 90 * ImpressionEvolution.DAY }
+                            .sortedBy { it.observedAt }.distinctBy { it.sourceRef }.asReversed().map { it.content }
+                            .ifEmpty { refs.map { it.content } }
+                    ) else null
+                ImpressionEvolution.read(row.factKey, inputs, now, profile, conflict, summary)?.let { result[row.id] = it }
+            }
+        }
+        result
+    }
 
     internal suspend fun editedIds(ids: List<Long>): Set<Long> = withContext(Dispatchers.Default) {
         if (ids.isEmpty()) emptySet() else queries.editedImpressionIds(ids).executeAsList().toSet()

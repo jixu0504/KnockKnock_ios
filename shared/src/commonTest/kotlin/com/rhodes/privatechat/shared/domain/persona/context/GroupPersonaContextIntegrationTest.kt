@@ -546,8 +546,12 @@ class GroupPersonaContextIntegrationTest {
             Triple("group_six", sixOps.map { it.id }, ""),
             Triple("tmpgroup_1", listOf("amiya", "blaze"), ""),
         )
+        // Keep both entry points in the same minute even when the test crosses a clock boundary.
+        val comparisonClock = object : kotlinx.datetime.Clock {
+            override fun now() = kotlinx.datetime.Instant.fromEpochMilliseconds(1700000000000L)
+        }
         for ((gid, ids, muted) in cases) {
-            val h = GroupEngineHarness()
+            val h = GroupEngineHarness(promptClock = comparisonClock)
             val ops = if (gid == "group_six") sixOps else GroupEngineHarness.defaultOperators()
             h.seedGroup(groupId = gid, members = ops, memberIds = ids, mutedMembers = muted)
             val assembler = DefaultGroupPromptAssembler(

@@ -76,29 +76,39 @@ internal fun operaImpressionsSource(db: RhodesDatabase): PersonaImpressionSource
     val frozen = repo.listForCharacter(ownerType = "operator", ownerId = request.characterId, characterId = request.characterId, status = "frozen", limit = 20)
     val rows = active + frozen
     val aggregates = rows.filter { ImpressionNarrative.aggregate(it.factKey, it.value) }.map { it.id }.toSet()
-    val edited = repo.editedIds(aggregates.toList())
-    val refs = repo.visibleEvidence(aggregates.toList(), kotlin.time.Clock.System.now().toEpochMilliseconds())
+    val ids = rows.map { it.id }
+    val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
+    val edited = repo.editedIds(ids)
+    val refs = repo.visibleEvidence(ids, now)
+    val readings = if (request.surface == PersonaContextSurface.PRIVATE && request.sessionId.isNotBlank())
+        repo.readings(rows, refs, edited, now, request.sessionId) else emptyMap()
     rows.mapNotNull { row ->
         val aggregate = row.id in aggregates
+        val reading = readings[row.id]
+        if (reading?.stage == "旧印象") return@mapNotNull null
+        if (((row.factKey.startsWith("fact:") || row.factKey.startsWith("legacy:")) && row.evidenceCount > 0) || row.id in refs) {
+            if (request.surface != PersonaContextSurface.PRIVATE || request.sessionId.isBlank() ||
+                refs[row.id].orEmpty().none { it.sessionId == request.sessionId && it.sourceKind == "PRIVATE_CHAT" && it.observedAt <= now }) return@mapNotNull null
+        }
+        if ((row.id in edited || row.status == "frozen") &&
+            refs[row.id].orEmpty().any { it.sessionId != request.sessionId || it.sourceKind != "PRIVATE_CHAT" || it.observedAt > now })
+            return@mapNotNull null
         // Never pass a private aggregate to a group, or borrow a different session's evidence.
-        val value = if (aggregate) {
+        val value = reading?.text ?: if (aggregate) {
             if (request.surface != PersonaContextSurface.PRIVATE || request.sessionId.isBlank()) return@mapNotNull null
-            val texts = refs[row.id].orEmpty().filter { it.sessionId == request.sessionId }.map { it.content }
+            val texts = refs[row.id].orEmpty().filter { it.sessionId == request.sessionId && it.sourceKind == "PRIVATE_CHAT" && it.observedAt <= now }.map { it.content }
             if (texts.isEmpty()) return@mapNotNull null
-            // A saved summary may include evidence from more than one session.
-            if ((row.id in edited || row.status == "frozen") &&
-                refs[row.id].orEmpty().any { it.sessionId != request.sessionId }) return@mapNotNull null
             ImpressionNarrative.resolve(row.value, row.id in edited, row.status == "frozen", texts)
                 .takeUnless { it == ImpressionNarrative.unavailable } ?: return@mapNotNull null
         } else row.value
         PersonaImpressionItem(
             id = row.id,
             characterId = row.characterId,
-            subject = if (aggregate) "相关记忆" else row.subject,
-            predicate = if (aggregate) "记录" else row.predicate,
+            subject = if (reading != null) "主观印象" else if (aggregate) "相关记忆" else row.subject,
+            predicate = reading?.stage ?: if (aggregate) "记录" else row.predicate,
             value = value,
             layer = row.layer,
-            confidence = row.confidence,
+            confidence = reading?.confidence ?: row.confidence,
             status = row.status,
             updatedAt = row.updatedAt,
         )

@@ -62,4 +62,29 @@ class ImpressionProtectionTest {
         evidence.unlink(id)
         assertTrue(source.load(request).isEmpty())
     }
+
+    @Test fun privateImpressionChangesWithEvidence() = testDb { db, repo ->
+        val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
+        val memory = MemoryV2Repository(DatabaseWrapper().also { it.injectForTest(db) })
+        val evidence = ImpressionEvidenceRepository(db)
+        val topic = "fact:positive:user|prefer|柠檬茶"
+        val id = repo.upsert(draft.copy(subject = "user", value = "柠檬茶", factKey = topic, evidenceCount = 3), now)
+        val source = operaImpressionsSource(db)
+        val req = PersonaContextSourceRequest("a", "one", "t", "pre", "private", "online", "")
+        for (age in listOf(100, 9, 4, 0)) {
+            val time = now - age * 86400000L
+            evidence.link(id, memory.insertMemoryItem(MemoryItem(ownerType = "operator", ownerId = "a",
+                memoryLevel = MemoryLevel.L2, memoryType = "event", sourceKind = MemorySourceKind.PRIVATE_CHAT,
+                sourceRefId = "s$age", sessionId = "one", topicKey = topic, content = "测试$age",
+                createdAt = time, updatedAt = time, expiresAt = Long.MAX_VALUE)))
+            if (age == 100) assertTrue(source.load(req).isEmpty())
+        }
+        assertEquals("长期观察", source.load(req).single().predicate)
+        assertTrue(source.load(req.copy(sessionId = "two")).isEmpty())
+        assertTrue(source.load(req.copy(surface = "group", groupMemberIds = setOf("a"))).isEmpty())
+        assertTrue(repo.edit(id, "更正", now + 1))
+        assertEquals("更正", source.load(req).single().value)
+        evidence.unlink(id)
+        assertTrue(source.load(req).isEmpty())
+    }
 }
