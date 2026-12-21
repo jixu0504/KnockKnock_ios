@@ -7,6 +7,68 @@ import com.rhodes.privatechat.shared.domain.persona.definition.*
 import kotlin.test.*
 
 class PublicCard071Test {
+    @Test fun offlineEditorFixture() {
+        val driver = NativeSqliteDriver(RhodesDatabase.Schema,"web-card",onConfiguration={it.copy(inMemory=true)})
+        try {
+            val cards = PublicPersonaCard(RhodesDatabase(driver))
+            val preview = cards.preview("""{
+    "format": "knockknock.persona",
+    "version": 1,
+    "name": "弦音",
+    "title": "旧物医生",
+    "profile": {
+        "schema_version": 1,
+        "identity": {
+            "role": "六分街的修理师",
+            "background": [
+                "打烊后喜欢收集城市里的声音"
+            ],
+            "affiliation": [
+                "六分街"
+            ]
+        },
+        "core_traits": [
+            {
+                "id": "warmth",
+                "level": 0.75,
+                "note": "温暖"
+            },
+            {
+                "id": "curiosity",
+                "level": 0.75,
+                "note": "好奇"
+            }
+        ],
+        "values": [
+            {
+                "value": "承诺",
+                "priority": 1,
+                "note": ""
+            },
+            {
+                "value": "独立判断",
+                "priority": 2,
+                "note": ""
+            }
+        ],
+        "social_traits": [],
+        "behavioral_patterns": [
+            {
+                "situation": "分歧",
+                "tendency": "先听完再解释"
+            }
+        ],
+        "canon_constraints": [
+            "没有读心能力"
+        ],
+        "extra_dimensions": []
+    }
+}""")
+            val id = cards.importNew(preview,10)
+            assertEquals(preview,cards.exportPreview(id))
+        } finally { driver.close() }
+    }
+
     @Test fun publicExchange() {
         val driver = NativeSqliteDriver(RhodesDatabase.Schema,"card-test",onConfiguration={it.copy(inMemory=true)})
         try {

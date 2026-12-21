@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>敲敲 · 人设卡工坊</title>
+<style>
+*{box-sizing:border-box}body{background:#101113;color:#f4f4ef;margin:0;font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;--y:#ebff34;--gray:#acb0b6}main{max-width:1160px;margin:auto;padding:0 26px 65px}nav,.flex,header{display:flex;gap:10px;align-items:center;flex-wrap:wrap}nav{padding:21px 0;border-bottom:1px solid #36373a}b.logo{font:bold italic 22px Arial;letter-spacing:-1px;margin-right:auto}i{color:var(--y)}header{justify-content:space-between;padding:28px 0}h1,h2,h3,p{margin:0}h1{font-size:clamp(30px,5vw,47px);letter-spacing:-2px;line-height:1.3}h2{font-size:20px}h3{font-size:16px;margin-top:16px}small,.hint{color:var(--gray);font-size:13px}.grid{display:grid;grid-template-columns:1.45fr 1fr;gap:22px;align-items:start}section,aside{background:#1c1d20;border:1px solid #37383c;border-radius:23px;padding:23px}section+section{margin-top:16px}aside{position:sticky;top:12px}label{display:block;font-size:14px;font-weight:600;margin-top:12px;flex:1;min-width:0}input,textarea,select,button{font:inherit;color:inherit;border:1px solid #414348;border-radius:12px;background:#121316;padding:11px;width:100%;min-width:0}input,textarea,select{margin-top:5px;font-weight:400}textarea{resize:vertical;display:block;line-height:1.65}button{background:#303136;cursor:pointer;width:auto;border-radius:32px;font-weight:bold;padding:9px 16px}button:hover{border-color:var(--y)}button:disabled{opacity:.45;cursor:not-allowed}.y{background:var(--y);color:#111;border-color:transparent}button:focus-visible,input:focus,textarea:focus,select:focus{outline:2px solid #92c6ff}.tag{font:bold 11px monospace;letter-spacing:1px}.poster{position:relative;isolation:isolate;background:var(--y);border-radius:16px;color:#111;padding:20px;overflow:hidden;overflow-wrap:anywhere}.poster:after{content:"KK";position:absolute;right:-14px;bottom:-62px;transform:rotate(-18deg);font:bold italic 159px Arial;letter-spacing:-16px;color:#1111;z-index:-1}.poster h2{font-size:36px;letter-spacing:-1px;margin:20px 0 0}.poster p{font-weight:bold}.bar{height:6px;border-radius:5px;background:#3b3d43;overflow:hidden}.bar div{height:100%;background:#91c7ff}.end{margin-left:auto}.full{width:100%;margin-top:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#101113;border-radius:10px;padding:12px;font:13px/1.6 monospace;max-height:290px;overflow:auto}summary{cursor:pointer;padding:12px 0;font-weight:bold}.row{border-top:1px solid #3c3d41;margin-top:14px;padding-bottom:5px}.row button{font-size:13px;padding:6px 11px}.row .flex{align-items:end}.row label:first-child{flex:2}.row label:last-of-type{flex:1}.row input[type=number]{min-width:65px}#feedback,#err{color:#ffbc91;margin-top:8px;overflow-wrap:anywhere}#visual{max-height:225px;overflow:auto;overflow-wrap:anywhere}#visual p{margin:8px 0}.stamp{border:1px solid #55585e;border-radius:24px;padding:6px 12px}footer{margin-top:24px;color:var(--gray)}@media(max-width:760px){.grid{display:flex;flex-direction:column}.grid>*{width:100%}main{padding:0 13px 40px}section,aside{padding:16px}aside{position:static}nav{gap:6px}nav button{font-size:13px;padding:8px 11px}b.logo{font-size:19px}header{padding:22px 0}.stamp{display:none}}
+</style>
+<main>
+<nav><b class="logo"><i>◆</i> KnockKnock</b><button id="blank">新建</button><button id="sample">试用示例</button><button id="open">打开 JSON</button><input type="file" id="file" accept=".json,application/json" hidden></nav>
+<header><div><h1>人设卡工坊</h1><p class="hint">写一段人物介绍，或直接填表。所有内容仅在当前页面处理。</p></div><small class="stamp">● 本地离线　/　PERSONA v1</small></header>
+<div class="grid"><div>
+<section><h2><i>01</i>　快速起草</h2>
+<label for="story">用自己的话描述角色</label>
+<textarea id="story" rows="5" placeholder="她叫弦音，是六分街的修理师。她性格温暖、好奇。她重视承诺。遇到分歧时，她会先听完再解释。"></textarea>
+<div class="flex" style="margin-top:12px"><button class="y" id="parse">整理成档案 ↘</button><button id="fill">填入示例文案</button></div>
+<p class="hint" style="margin-top:10px">离线规则识别中文短句，也支持分行写「姓名、身份、性格、原则、原作事实」等标签。未识别的句子会放入背景，请逐项核对。</p>
+<p id="feedback" role="status"></p></section>
+<section><h2><i>02</i>　身份与背景</h2>
+<div class="flex"><label>名字 *<input id="name" maxlength="64" placeholder="弦音"></label><label>称号<input id="title" maxlength="128" placeholder="旧物医生"></label></div>
+<label>身份<input id="role" placeholder="修理师"></label>
+<label>所属组织或地区 · 每行一项<textarea rows="2" id="affiliation" placeholder="六分街"></textarea></label>
+<label>经历与背景 · 每行一项<textarea rows="4" id="background" placeholder="白天修理老式收音机，打烊后收集城市里的声音。"></textarea></label>
+</section>
+<section><h2><i>03</i>　性格与处事</h2>
+<p class="hint">倾向 0–1，越高越明显。数字只作参考，补充具体表现更有用。原则的优先级从 1 开始。</p>
+<div id="groups"></div>
+<label>原作事实与不可改变的设定 · 每行一项<textarea id="canon_constraints" rows="3" placeholder="不具备读心能力。"></textarea></label>
+</section></div>
+<aside><div class="poster"><span class="tag">KNOCKKNOCK　/　PERSONA 01</span><h2 id="who">未命名</h2><p id="what">等待填写身份</p></div>
+<div id="visual"></div>
+<details><summary>检查完整 JSON</summary><pre id="json"></pre></details>
+<small id="size"></small><p id="err" role="alert"></p>
+<button class="y full" id="save">下载通用人设卡 ↓</button>
+<button class="full" id="copy">复制 JSON</button>
+<p class="hint" style="margin-top:13px">保存后，在敲敲「设置 → 数据与备份 → 角色卡 → 导入人设卡」中打开。分享前请检查私人信息。</p><p id="result" role="status"></p></aside></div>
+<footer>关闭或刷新页面不会保留草稿，请先下载。这个工具只编辑公开静态人格，不包含聊天、关系、记忆、头像或密钥。</footer>
+</main>
+<script>
+'use strict'
+const $=id=>document.getElementById(id)
+const names={warmth:"温暖",reserve:"克制",curiosity:"好奇",initiative:"主动",sociability:"社交",expressiveness:"表达",assertiveness:"坚定"}
+const groups={core_traits:["性格倾向","id","level","note"],values:["价值观与原则","value","priority","note"],social_traits:["社交习惯","id","level","behavior"],behavioral_patterns:["情境反应","situation","tendency"],extra_dimensions:["专属特征","id","note"]}
+const labels={id:"特征",level:"倾向",note:"具体表现",value:"原则",priority:"优先级",behavior:"社交表现",situation:"遇到什么",tendency:"会怎么做"}
+const example="她叫弦音，是六分街的修理师。称号：旧物医生。所属：六分街。她性格温暖、好奇。她重视承诺、独立判断。遇到分歧时，她会先听完再解释。打烊后喜欢收集城市里的声音。原作事实：没有读心能力。"
+const template=()=>({format:"knockknock.persona",version:1,name:"",title:"",profile:{schema_version:1,identity:{role:"",background:[],affiliation:[]},core_traits:[],values:[],social_traits:[],behavioral_patterns:[],canon_constraints:[],extra_dimensions:[]}})
+function draft(text){
+ const c=template(),p=c.profile,i=p.identity
+ const add=(key,obj)=>p[key].push(obj)
+ for(let s of text.split(/[。\n；;！!]/).map(x=>x.trim()).filter(Boolean)){
+  let m=s.match(/^(?:姓名|名字|名称|她叫|他叫|我叫|角色名)[：:\s]*([^，,、]+)(?:[，,](?:她|他)?(?:是|身份[：:])?(.*))?$/)
+  if(m&&!c.name){c.name=m[1].trim();if(m[2])i.role=m[2].replace(/^一[名位个]/,"");continue}
+  m=s.match(/^([^，,：:]{1,12})是(?:一名|一个|一位)([^，,]+)(?:[，,](.+))?$/)
+  if(m&&!c.name&&!["她","他","我"].includes(m[1])){c.name=m[1];i.role=m[2];if(m[3])i.background.push(m[3]);continue}
+  const pair=s.match(/^([^：:]{1,8})[：:]\s*(.+)$/)
+  const k=pair?.[1]||"",v=pair?.[2]||s
+  if(["称号","头衔"].includes(k)){c.title=v;continue}
+  if(["职业","身份"].includes(k)||/^[他她]是/.test(s)){i.role=v.replace(/^[他她]是(一[名位个])?/,"");continue}
+  if(["所属","阵营","组织","地区"].includes(k)){i.affiliation.push(...v.split(/[,，、]/));continue}
+  if(["原作","原作事实","底线","设定"].includes(k)){p.canon_constraints.push(v);continue}
+  if(["原则","价值观"].includes(k)||/^[她他]?(非常|最)?(重视|看重|坚持)/.test(s)){
+   for(let value of v.replace(/^[她他]?(非常|最)?(重视|看重|坚持)/,"").split(/[、，,]/).filter(Boolean)) add("values",{value,priority:p.values.length+1,note:""})
+   continue
+  }
+  m=v.match(/^(?:当|遇到|面对)(.+?)(?:的时候|时|[，,])[,，\s]*[她他]?(?:通常)?会?(.+)$/)
+  if(m){add("behavioral_patterns",{situation:m[1],tendency:m[2]});continue}
+  if(["性格","特质"].includes(k)||/^[他她]?性格/.test(s)){
+   for(let word of v.replace(/^[他她]?性格/,"").split(/[、，,]/).map(x=>x.trim()).filter(Boolean)){
+    const id=Object.keys(names).find(x=>names[x]===word||x===word)||({温柔:"warmth",内敛:"reserve",外向:"sociability",健谈:"expressiveness",热情:"warmth",有主见:"assertiveness",好奇心强:"curiosity"})[word]
+    if(typeof id==="string"&&!p.core_traits.some(x=>x.id===id))add("core_traits",{id,level:0.75,note:word})
+    else add("extra_dimensions",{id:word,note:word})
+   }
+   continue
+  }
+  i.background.push(k==="背景"?v:s)
+ }
+ return c
+}
+
+const check=(ok,message)=>{if(!ok)throw Error(message)}
+function normalize(x){
+ const out=template(),p=out.profile
+ const keys=(o,allowed)=>check(o&&typeof o==="object"&&!Array.isArray(o)&&Object.keys(o).every(k=>allowed.includes(k)),"格式不符或含未知字段，请使用通用卡 v1。")
+ keys(x,Object.keys(out))
+ check(x.format===out.format&&x.version===1,"请选择 knockknock.persona v1 通用卡。")
+ for(let k of ["name","title"]){
+  check(typeof x[k]==="string"&&!/[\u0000-\u001f\u007f-\u009f]/.test(x[k])&&x[k].length<=(k==="name"?64:128),"请检查名字和称号。")
+  out[k]=x[k]
+ }
+ check(x.name.trim(),"请填写名字。")
+ const q=x.profile
+ keys(q,[...Object.keys(p),"speech_profile_ref","unstructured_notes"])
+ check((q.schema_version===undefined||q.schema_version===1)&&(q.speech_profile_ref===undefined||q.speech_profile_ref==="")&&(q.unstructured_notes===undefined||Array.isArray(q.unstructured_notes)&&!q.unstructured_notes.length),"人格版本不兼容或包含私人字段。")
+ const i=q.identity===undefined?{}:q.identity
+ keys(i,Object.keys(p.identity))
+ check(i.role===undefined||typeof i.role==="string","身份必须为文字。")
+ p.identity.role=i.role||""
+ for(let key of ["background","affiliation","canon_constraints"]){
+  const src=key==="canon_constraints"?q:i,target=key==="canon_constraints"?p:p.identity
+  if(src[key]===undefined)continue
+  check(Array.isArray(src[key])&&src[key].every(v=>typeof v==="string"&&v.trim()),"背景、组织和原作设定每项都要有内容。")
+  target[key]=src[key]
+ }
+ for(let [key,[title,...fields]] of Object.entries(groups)){
+  if(q[key]===undefined)continue
+  check(Array.isArray(q[key]),title+" 应为列表。")
+  let used=new Set()
+  for(let r of q[key]){
+   keys(r,fields)
+   const item={}
+   for(let f of fields){
+    let v=r[f]===undefined?({priority:1,level:0.5,note:"",behavior:""})[f]:r[f]
+    if(f==="level")check(typeof v==="number"&&v>=0&&v<=1,title+" 的倾向应在 0 到 1 之间。")
+    else if(f==="priority")check(Number.isInteger(v)&&v>0&&v<=2147483647,"优先级应为正整数。")
+    else check(typeof v==="string"&&(["note","behavior"].includes(f)||v.trim()),title+" 请填写"+labels[f]+"。")
+    if(["value","id"].includes(f)){
+     check(!used.has(v.trim()),title+" 有重复项，请合并。")
+     used.add(v.trim())
+    }
+    item[f]=v
+   }
+   p[key].push(item)
+  }
+ }
+ check(p.identity.role.trim()||p.identity.affiliation.length||p.identity.background.length||p.canon_constraints.length||Object.keys(groups).some(k=>p[k].length),"请至少填写身份、背景或一项性格设定。")
+ check(JSON.stringify({...p,speech_profile_ref:"",unstructured_notes:[]}).length<=65536,"人格内容超过 65536 字符，请精简。")
+ check(new Blob([JSON.stringify(out,null,4)]).size<=98304,"文件超过 96 KiB，请精简。")
+ return out
+}
+function el(tag,parent,text,cls){
+ const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;parent.append(e);return e
+}
+const list=el("datalist",document.body);list.id="traits"
+for(let [key,title] of Object.entries(names)){let opt=el("option",list,title);opt.value=key}
+for(let [key,[title]] of Object.entries(groups)){
+ let line=el("div",$("groups"),undefined,"flex")
+ el("h3",line,title)
+ let btn=el("button",line,"＋ 添加","end")
+ line.style.marginTop="14px"
+ let container=el("div",$("groups"));container.id=key
+ btn.onclick=()=>{row(key,{});refresh();container.lastChild.querySelector("input").focus()}
+}
+function row(key,item){
+ const wrap=el("div",$(key),undefined,"row"),line=el("div",wrap,undefined,"flex")
+ for(let f of groups[key].slice(1)){
+  const label=el("label",["note","behavior","tendency"].includes(f)?wrap:line,labels[f])
+  const input=el("input",label)
+  input.dataset.field=f
+  if(f==="id"&&key!=="extra_dimensions"){
+   input.setAttribute("list","traits");input.placeholder="选择或输入特征"
+   const picker=el("select",label);picker.setAttribute("aria-label","常用特征")
+   el("option",picker,"选用常用特征…").value=""
+   for(const [id,title] of Object.entries(names))el("option",picker,title).value=id
+   picker.onchange=()=>{if(picker.value){input.value=picker.value;picker.value="";refresh()}}
+  }
+  if(f==="priority"||f==="level"){input.type="number";input.step=f==="level"?"0.05":"1";input.min=f==="level"?0:1;if(f==="level")input.max=1}
+  input.value=item[f]??(f==="level"?0.75:f==="priority"?$(key).children.length:"")
+ }
+ const del=el("button",line,"移除")
+ del.onclick=()=>{wrap.remove();refresh()}
+}
+const split=id=>$(id).value.split("\n").map(x=>x.trim()).filter(Boolean)
+function read(){
+ let c=template(),p=c.profile
+ c.name=$("name").value.trim();c.title=$("title").value.trim()
+ p.identity={role:$("role").value.trim(),background:split("background"),affiliation:split("affiliation")}
+ p.canon_constraints=split("canon_constraints")
+ for(let key of Object.keys(groups)) for(let wrap of $(key).children){
+  let r={}
+  for(let inp of wrap.querySelectorAll("input")){
+   let v=inp.value.trim()
+   r[inp.dataset.field]=inp.type==="number"?(v===""?null:Number(v)):v
+  }
+  p[key].push(r)
+ }
+ return c
+}
+let current="",dirty=false
+function refresh(){
+ const c=read(),p=c.profile
+ $("result").textContent=""
+ $("who").textContent=c.name||"未命名"
+ $("what").textContent=[c.title,p.identity.role].filter(Boolean).join(" · ")||"等待填写身份"
+ $("visual").replaceChildren()
+ for(let r of [...p.core_traits,...p.social_traits]){
+  el("p",$("visual"),(Object.hasOwn(names,r.id)?names[r.id]:r.id)+"　"+Math.round(r.level*100)+"%")
+  const bar=el("div",$("visual"),undefined,"bar");el("div",bar).style.width=Math.min(100,Math.max(0,r.level*100))+"%"
+ }
+ for(let r of p.values)el("p",$("visual"),"◆ "+r.value)
+ $("json").textContent=JSON.stringify(c,null,4)
+ $("size").textContent=(new Blob([$("json").textContent]).size/1024).toFixed(1)+" / 96 KiB"
+ try{current=JSON.stringify(normalize(c),null,4);$("err").textContent=""}
+ catch(e){current="";$("err").textContent=e.message}
+ $("copy").disabled=$("save").disabled=!current
+ dirty=true
+}
+function load(c,clear=false){
+ if(dirty&&!confirm("替换当前表格？未下载的改动将丢失。"))return
+ const p=c.profile
+ for(let key of ["name","title"])$(key).value=c[key]
+ $("role").value=p.identity.role
+ for(let key of ["affiliation","background"])$(key).value=p.identity[key].join("\n")
+ $("canon_constraints").value=p.canon_constraints.join("\n")
+ for(let key of Object.keys(groups)){$(key).replaceChildren();for(let item of p[key])row(key,item)}
+ if(clear)$("story").value=""
+ refresh();dirty=JSON.stringify(c)!==JSON.stringify(template())
+ $("feedback").textContent=clear?"":"已整理到下方。自动识别的性格默认 0.75，可自行调整。"
+}
+$("parse").onclick=()=>{if(!$("story").value.trim()){$("feedback").textContent="请先写一段描述。";return}if($("story").value.length>16000){$("feedback").textContent="单次整理限 16000 字，请精简。";return}load(draft($("story").value))}
+$("fill").onclick=()=>{if(!$("story").value||confirm("替换输入框中的文案？"))$("story").value=example}
+$("sample").onclick=()=>load(draft(example),true)
+$("blank").onclick=()=>{if(!$("story").value||confirm("清空速写文案？"))load(template(),true)}
+$("open").onclick=()=>$("file").click()
+$("file").onchange=async()=>{
+ const f=$("file").files[0];if(!f)return
+ try{
+  check(f.size<=98304,"文件超过 96 KiB。")
+  const obj=normalize(JSON.parse(await f.text()))
+  const strings=[...obj.profile.identity.background,...obj.profile.identity.affiliation,...obj.profile.canon_constraints]
+  check(strings.every(s=>!/[\r\n]/.test(s)),"背景或设定条目包含换行，请先拆分为多条。")
+  for(const v of [obj.profile.identity.role,...Object.keys(groups).flatMap(k=>obj.profile[k].flatMap(Object.values))])
+   check(!/[\r\n]/.test(String(v)),"卡片含多行单项文本，请先用文本编辑器整理。")
+  load(obj,true)
+ }catch(e){$("feedback").textContent=e instanceof SyntaxError?"无法读取 JSON。":e.message}
+ $("file").value=""
+}
+$("save").onclick=()=>{
+ if(!current)return
+ const url=URL.createObjectURL(new Blob([current],{type:"application/json"}))
+ const a=el("a",document.body);a.href=url;a.download=$("name").value.replace(/[^\p{L}\p{N}_-]/gu,"_")+".persona.json"
+ a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)
+ $("result").textContent="已请求下载，请检查浏览器下载列表。"
+}
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText(current);$("result").textContent="已复制。"}catch{$("json").parentElement.open=true;const r=document.createRange();r.selectNodeContents($("json"));getSelection().removeAllRanges();getSelection().addRange(r);$("result").textContent="已选中，请手动复制。"}}
+document.querySelector(".grid>div").addEventListener("input",e=>{if(e.target.id!=="story")refresh()})
+load(template(),true)
+</script></html>
