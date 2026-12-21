@@ -385,7 +385,9 @@ struct ChatView: View {
                 .scaledToFit()
                 .frame(width: 34, height: 34)
                 .accessibilityHidden(true)
-            KnockText(model.title, role: .pageTitle, lineLimit: 1, minimumScaleFactor: 0.7)
+            ConversationTitle(name: model.title, sessionID: model.sessionIdForAutomation,
+                              latest: model.messages.last?.id ?? 0, count: model.messages.count,
+                              mode: model.mode, streaming: model.isStreaming)
             Spacer(minLength: 0)
             modeChip
                 .padding(.trailing, KnockTokens.spacingS)
@@ -1367,5 +1369,56 @@ struct FullScreenImageView: View {
             KnockText("图片无法显示", role: .caption, color: KnockTokens.textSecondary)
         }
         .foregroundStyle(KnockTokens.textTertiary)
+    }
+}
+
+/// A single scheduled refresh at expiry. No per-second timer or network request.
+private struct ConversationTitle: View {
+    let name: String
+    let sessionID: String
+    let latest: Int64
+    let count: Int
+    let mode: String
+    let streaming: Bool
+    @Environment(\.scenePhase) private var phase
+    @State private var label = ""
+    @State private var owner = ""
+
+    private var title: some View {
+        KnockText(name, role: .pageTitle, lineLimit: 1, minimumScaleFactor: 0.7)
+    }
+    private var status: some View {
+        HStack(spacing: 4) {
+            Image(systemName: label.contains("·") ? "mappin.circle.fill" : "clock")
+                .accessibilityHidden(true)
+            Text(verbatim: label).lineLimit(1).minimumScaleFactor(0.82)
+        }
+        .font(.system(size: 12, weight: .semibold, design: .rounded))
+        .foregroundStyle(KnockTokens.textSecondary)
+    }
+    var body: some View {
+        Group {
+            if owner == sessionID && !label.isEmpty && phase == .active && mode != "director" {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 7) { title; status }.fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 1) { title; status }
+                }
+            } else { title }
+        }
+        .accessibilityElement(children: .combine)
+        .task(id: "\(sessionID)|\(latest)|\(count)|\(mode)|\(streaming)|\(phase)") {
+            guard phase == .active, !streaming, mode != "director" else { return }
+            while !Task.isCancelled {
+                let (text, until) = await AppGraphClient.shared.chatActivity(sessionID: sessionID)
+                guard !Task.isCancelled else { return }
+                label = text
+                owner = sessionID
+                guard until > 0 else { return }
+                let delay = Double(until) / 1000 - Date().timeIntervalSince1970
+                guard delay > -1, delay < 86400 else { return }
+                do { try await Task.sleep(for: .seconds(max(1, delay + 0.2))) }
+                catch { return }
+            }
+        }
     }
 }

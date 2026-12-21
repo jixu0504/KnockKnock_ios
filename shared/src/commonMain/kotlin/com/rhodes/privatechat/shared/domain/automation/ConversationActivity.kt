@@ -1,0 +1,181 @@
+package com.rhodes.privatechat.shared.domain.automation
+
+import com.rhodes.privatechat.shared.model.ChatMessage
+import kotlinx.serialization.json.*
+
+/** Rebuild from visible turns so deleted messages do not leave a parallel location history. */
+internal object ConversationActivity {
+    private const val MIN = 60000L
+    enum class Kind(val label:String, val minutes:Int, val terms:List<String>) {
+        INTIMATE("亲密时光",30,listOf("亲密接触","亲热","亲吻","接吻","拥吻","做爱","性生活","亲密行为","亲密活动","缠绵","吻住","亲密相处")),
+        HUG("拥抱",10,listOf("抱着你","拥抱","抱住","相拥","依偎","搂着")),
+        SLEEP("睡觉",420,listOf("睡着","睡觉","睡眠","入睡","熟睡","午睡")),
+        MEAL("吃饭",45,listOf("吃饭","吃早餐","吃午饭","吃晚饭","用餐","吃面","吃拉面","吃火锅","吃东西","吃宵夜","吃早饭","吃午餐","吃晚餐","吃夜宵","吃着饭")),
+        COFFEE("喝咖啡",35,listOf("喝咖啡","喝茶","喝奶茶","喝饮料")),
+        TV("看电视",90,listOf("看电视","追剧","看剧","看综艺")),
+        MOVIE("看电影",120,listOf("看电影","看影片","看录像")),
+        GAME("玩游戏",60,listOf("玩游戏","打游戏","打电玩","玩街机")),
+        COOK("做饭",45,listOf("做饭","做菜","下厨","准备晚饭")),
+        WASH("洗漱",20,listOf("洗漱","洗澡","淋浴","泡澡")),
+        SHOP("逛街",60,listOf("购物","逛街","逛商店","买东西","逛超市")),
+        WALK("散步",40,listOf("散步","遛弯","闲逛")),
+        TRAVEL("路上",30,listOf("赶路","开车","坐车","乘车","前往","出发","在路上")),
+        TRAIN("训练",60,listOf("训练","锻炼","练习","跑步","健身")),
+        WORK("工作",90,listOf("工作","值班","巡逻","上班","执行委托","出勤","维修")),
+        READ("阅读",50,listOf("读书","看书","学习","写作业")),
+        REST("休息",40,listOf("休息","发呆","放松")),
+        TALK("聊天",15,listOf("聊天","谈心","闲聊")),
+        ARRIVED("停留",30,listOf("到了","抵达","来到","到达","走进","回到","回家了"));
+        val sensitive get() = this == INTIMATE || this == HUG
+    }
+    data class Scene(val kind:Kind,val place:String,val at:Long,val shared:Boolean) {
+        val until get()=at+kind.minutes*MIN
+        val label get()=listOf(place,kind.label).filter(String::isNotEmpty).joinToString(" · ")
+        fun evidence() = (if(shared) "双方在场" else "仅角色自身") + "（" + label + "）"
+    }
+
+    private val rooms=listOf("卧室","客厅","厨房","浴室","宿舍","家里","家中","公寓","办公室","训练场","健身房","图书馆","商场","餐厅","拉面店","咖啡店","咖啡馆","电影院","公园","便利店","车上","街上")
+    private val venues=NewEridu.areas.values.flatten().distinct().sortedByDescending { it.length }
+    private val uncertain=Regex("明天|昨天|上次|下次|待会|等会|一会儿|要不要|如果|打算|计划|约好|准备去|想去|想要|想和|想看|想吃|想睡|想亲|想抱|希望|想一起|要去|快到|还在路上去|假装|要是|说过|约在|不想|不打算|不吃|不看|不去|没去|没到|没睡|没吃|没看|还要|打算|计划|将要|可以|一起去|去不去|还没|没有|没在|别去|不在|不想|假如|曾经|回忆|[?？吗]|[「」“”]|\\d点")
+    private val happening=Regex("正在|现在|我在|我们在|在家|在客厅|在卧室|在餐厅|带你来|带你到|跟着你|正坐在|我正|正在|我俩在|咱们在|已经|到了|抵达|走进|回到|睡着|入睡|抱住|吻住|出发|正和|正跟|正陪|正忙着|正吃|正看|正坐")
+    private val otherSubject=Regex("^(你|他|她|他们|她们)(正|现在|已经)?在")
+    private val joint=Regex("我们|我俩|咱俩|咱们|一起|两人|和你|跟你|陪你|带你|跟着你|抱住你|亲吻你")
+    private val ended=Regex("吃完|看完|睡醒|醒来|结束了|离开了|不再|停下了|起床了|分开了|松开了")
+    private fun kind(s:String)=Kind.entries.firstOrNull { k-> k.terms.any { it in s } }
+    private fun place(s:String):String {
+        val area=NewEridu.matches(s).singleOrNull()
+        val venue=venues.firstOrNull { s.contains(it,true) && it != area }
+        val room=rooms.firstOrNull { it in s }
+        if (venue!=null && area!=null) return "$area·$venue"
+        return when {
+            area!=null && room!=null -> "$area·$room"
+            area!=null -> area
+            "回家了" in s -> "家里"
+            else -> room.orEmpty()
+        }
+    }
+    private fun compatible(k:Kind,p:String):Boolean = when {
+        k==Kind.TRAVEL -> false
+        p.endsWith("浴室") -> k==Kind.WASH || k==Kind.ARRIVED
+        p.endsWith("厨房") -> k in listOf(Kind.COOK,Kind.MEAL,Kind.ARRIVED)
+        k==Kind.SLEEP || k==Kind.INTIMATE -> listOf("卧室","家里","家中","宿舍","公寓","客厅").any { p.endsWith(it) }
+        k==Kind.WASH -> p in listOf("家里","家中","宿舍","公寓")
+        p.endsWith("电影院") -> k in listOf(Kind.MOVIE,Kind.ARRIVED,Kind.TALK)
+        p.endsWith("训练场") -> k in listOf(Kind.TRAIN,Kind.WORK,Kind.ARRIVED)
+        else -> true
+    }
+    private fun visible(m:ChatMessage):String {
+        if(m.type=="text") return m.content.take(600)
+        if(m.type!="ai_json" || m.content.length>32768) return ""
+        return runCatching {
+            val obj=Json.parseToJsonElement(m.content).jsonObject
+            obj["segments"]?.jsonArray?.mapNotNull {
+                val o=it.jsonObject
+                if(o["recalled"]?.jsonPrimitive?.contentOrNull != "true" &&
+                    o["type"]?.jsonPrimitive?.content in listOf("dialogue","narration"))
+                    o["content"]?.jsonPrimitive?.contentOrNull else null
+            }?.joinToString("。") ?: obj["dialogue"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        }.getOrDefault("").take(600)
+    }
+
+    fun timeline(messages:List<ChatMessage>,session:String,now:Long):List<Scene> {
+        if(session.isBlank() || session.startsWith("group") || session.startsWith("tmpgroup")) return emptyList()
+        val scenes=mutableListOf<Scene>()
+        var prior:Scene?=null
+        var user:ChatMessage?=null
+        for(m in messages) {
+            if(m.sessionId!=session || m.timestamp>now || m.mode=="director") continue
+            if(m.isMe){ user=m;continue }
+            val u=user ?: continue
+            user=null
+            if(m.timestamp-u.timestamp !in 0..30*MIN) continue
+            val reply=visible(m)
+            val b=visible(u)
+            val lastEnd=ended.findAll(reply).lastOrNull()
+            val a=if(lastEnd==null) reply else reply.substring(lastEnd.range.last+1)
+            val together=m.mode=="offline" && u.mode=="offline"
+            if(lastEnd!=null && !uncertain.containsMatchIn(reply)){
+                prior=null
+                scenes.add(Scene(Kind.TALK,"",m.timestamp,false))
+            }
+            if(a.isBlank() || uncertain.containsMatchIn(a)) continue
+            val direct=happening.containsMatchIn(a) && !otherSubject.containsMatchIn(a)
+            val userNow=together && !uncertain.containsMatchIn(b) && happening.containsMatchIn(b)
+            val metadata=kind(m.activity)
+            val fromUser=if(userNow) kind(b) else null
+            val fromReply=kind(a)
+            val action=when {
+                userNow && fromUser!=null && (fromUser==fromReply || fromUser==metadata) -> fromUser
+                direct && fromReply!=null -> fromReply
+                userNow && fromUser==Kind.ARRIVED && place(b).isNotBlank() && place(b)==place(m.location) -> Kind.ARRIVED
+                else -> continue
+            }
+            val shared=together && (userNow || joint.containsMatchIn(a)) &&
+                (joint.containsMatchIn(a) || joint.containsMatchIn(b) && !uncertain.containsMatchIn(b))
+            if(action.sensitive && !shared) continue
+            if(!together && joint.containsMatchIn(a) && action !in listOf(Kind.TV,Kind.GAME,Kind.TALK)) continue
+            val confirmed=place(a).ifEmpty { if(userNow && shared) place(b) else "" }
+            val prev=prior?.takeIf { m.timestamp < it.until && it.kind!=Kind.TRAVEL }
+            val location=confirmed.ifEmpty { if(metadata==action) place(m.location) else "" }
+                .ifEmpty { if(action==Kind.ARRIVED) "" else prev?.place.orEmpty() }
+            val scene=Scene(action,location.takeIf { compatible(action,it) }.orEmpty(),m.timestamp,shared)
+            prior=scene
+            scenes+=scene
+        }
+        return scenes
+    }
+    fun current(messages:List<ChatMessage>,session:String,now:Long):Scene? {
+        val scene=timeline(messages,session,now).lastOrNull() ?: return null
+        if(now>=scene.until || messages.any { it.sessionId==session && it.timestamp>scene.at &&
+            (scene.kind==Kind.SLEEP || (scene.kind.sensitive && it.mode!="offline")) }) return null
+        return scene
+    }
+    fun facts(messages:List<ChatMessage>,session:String,now:Long):String =
+        timeline(messages,session,now).filterNot { it.kind.sensitive || it.kind==Kind.TALK }
+            .map { it.evidence() }.distinct().takeLast(6).joinToString("；")
+}
+
+internal class ActivityReader(private val db:com.rhodes.privatechat.shared.db.RhodesDatabase) {
+    fun window(session:String,from:Long,until:Long,limit:Long=32L):List<ChatMessage> =
+        db.chatMessagesQueries.activityWindow(session,from,until,limit) {
+            id,sid,_,_,content,type,mode,_,activity,location,_,_,_,stamp,me ->
+            ChatMessage(id,sid,senderName="",content=content,type=type,mode=mode,
+                activity=activity,location=location,timestamp=stamp,isMe=me!=0L)
+        }.executeAsList().asReversed()
+
+    fun current(session:String,id:String,now:Long,restart:Long):ConversationActivity.Scene? {
+        val chat=db.chatSessionsQueries.getSession(session).executeAsOneOrNull() ?: return null
+        if(chat.members.isNotBlank() || chat.operatorId!=id) return null
+        return ConversationActivity.current(window(session,maxOf(restart,now-8*3600000L),now+1),session,now)
+    }
+
+    // Only a boolean leaves the original conversation. An overlapping solo plan cannot be credited.
+    fun occupied(id:String,at:Long):Boolean =
+        db.chatMessagesQueries.activitySessions(id).executeAsList().any { session ->
+            ConversationActivity.current(window(session,at-8*3600000L,at+1),session,at)!=null
+        }
+
+    fun header(session:String,now:Long,restart:Long):Pair<String,Long>? {
+        val chat=db.chatSessionsQueries.getSession(session).executeAsOneOrNull() ?: return null
+        if(chat.members.isNotBlank() || session.startsWith("group") || session.startsWith("tmpgroup")) return null
+        val id=chat.operatorId
+        val day=NewEriduAgenda(db).day(now)
+        val scene=current(session,id,now,restart)
+        if(scene!=null) return scene.label to scene.until
+        val slots=listOfNotNull(IndependentLife(db).peek(id,day,now),IndependentLife(db,true).peek(id,day,now))
+        val running=slots.firstOrNull { it.phase==IndependentLife.Phase.RUNNING }
+        if(running!=null) {
+            val action=when(running.activity) {
+                IndependentLife.Activity.REST -> "休息"
+                IndependentLife.Activity.NOTICE -> "观察周围"
+                IndependentLife.Activity.SORT -> "整理物品"
+                IndependentLife.Activity.PRACTICE -> "练习基本功"
+                IndependentLife.Activity.NOTE -> "写随笔"
+                IndependentLife.Activity.STRETCH -> "舒展身体"
+            }
+            return listOf(running.place,action).filter(String::isNotBlank).joinToString(" · ") to running.end
+        }
+        val next=slots.filter { it.phase==IndependentLife.Phase.PLANNED }.minOfOrNull { it.start }
+        return "状态未知" to (next ?: 0L)
+    }
+}

@@ -146,7 +146,8 @@ internal class IndependentLife(private val db: RhodesDatabase, private val secon
         val outing = events.latestOuting(id,day.toString()).executeAsOneOrNull()
         val at = outing?.decision_id?.toLongOrNull()
         if (at != null && at < until && at + 120*MIN > start) return true
-        return db.chatMessagesQueries.soloConflict(id,start-120*MIN,until,start-30*MIN).executeAsOne()
+        return db.chatMessagesQueries.soloConflict(id,start-120*MIN,until,start-30*MIN).executeAsOne() ||
+            ActivityReader(db).occupied(id,start)
     }
 
     // One editable reservation per Beijing day. A reservation is never evidence of a shared experience.

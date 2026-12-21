@@ -62,7 +62,7 @@ internal class NewEriduAgenda(private val db: RhodesDatabase) {
                     val root = Json.parseToJsonElement(ai.content).jsonObject
                     root["segments"]?.jsonArray?.mapNotNull { segment ->
                         val obj = segment.jsonObject
-                        if (obj["type"]?.jsonPrimitive?.content == "dialogue")
+                        if (obj["recalled"]?.jsonPrimitive?.contentOrNull != "true" && obj["type"]?.jsonPrimitive?.content == "dialogue")
                             obj["content"]?.jsonPrimitive?.contentOrNull else null
                     }?.joinToString(" ") ?: root["dialogue"]?.jsonPrimitive?.contentOrNull
                 }.getOrNull() ?: return@transactionWithResult false
@@ -70,6 +70,19 @@ internal class NewEriduAgenda(private val db: RhodesDatabase) {
             val rows = users.map { messages.getMessageById(it).executeAsOneOrNull() ?: return@transactionWithResult false }
             if (rows.any { it.sessionId != session || it.isMe != 1L || it.type != "text" || it.mode == "director" ||
                     ai.timestamp-it.timestamp !in 0..30*MIN || day(it.timestamp) != day(now) }) return@transactionWithResult false
+            val scene=ActivityReader(db).current(session,chat.operatorId,now,0)
+            if (scene!=null && scene.at==ai.timestamp && scene.shared) {
+                val date=day(now).toString()
+                val old=events.latestOuting(chat.operatorId,date).executeAsOneOrNull()
+                val at=old?.decision_id?.toLongOrNull()
+                if(at!=null && (old.session_id==session || old.session_id.isBlank()) &&
+                    now in (at-30*MIN) until (at+120*MIN) && old.created_at<=ai.timestamp) {
+                    // The actual scene now takes priority. Withdraw any remaining reminder.
+                    events.insertStateEvent(CharacterStateRepository.defaultEventId(),"arrived:$session:$reply",
+                        chat.operatorId,session,"life",date,"system","outing","rule","","","{}","{}",0,0,null,now)
+                    return@transactionWithResult true
+                }
+            }
             apply(chat.operatorId,session,reply,rows.sortedBy { it.timestamp }.joinToString("，") { it.content },spoken,ai.timestamp,now)
         }
     }

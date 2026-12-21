@@ -460,7 +460,7 @@ class DiaryAutoGlue internal constructor(
         val includeRelationship = settingsRepo.isMemoryInjectionAllowed("diary", "RELATIONSHIP")
 
         val allSessions = runCatching { chatRepo.getAllSessionsSync() }.getOrDefault(emptyList())
-        val privateSession = allSessions.firstOrNull { it.operatorId == operator.id && !it.id.startsWith("group_") }
+        val privateSession = allSessions.firstOrNull { it.operatorId == operator.id && it.members.isBlank() && !it.id.startsWith("group") && !it.id.startsWith("tmpgroup") }
         val groupSessions = allSessions.filter { session ->
             session.operatorId.startsWith("group_") && session.members.split(",")
                 .map { it.trim() }
@@ -469,8 +469,8 @@ class DiaryAutoGlue internal constructor(
 
         val privateMessages = if (includePrivate && privateSession != null) {
             runCatching {
-                chatRepo.getMessagesSync(privateSession.id)
-                    .filter { it.timestamp in yesterdayStart until yesterdayEnd && it.type != "system" }
+                com.rhodes.privatechat.shared.domain.automation.ActivityReader(db)
+                    .window(privateSession.id,maxOf(yesterdayStart,settingsRepo.getSessionRestartAt(privateSession.id)),yesterdayEnd,12)
                     .takeLast(12)
                     .joinToString("\n") { message ->
                         val speaker = if (message.isMe) userName else operator.name
@@ -479,7 +479,7 @@ class DiaryAutoGlue internal constructor(
             }.getOrDefault("")
         } else ""
         val privateSummary = if (privateMessages.isNotBlank()) {
-            "【昨天你与" + userName + "的私聊事实】\n" + privateMessages
+            "【昨天你与" + userName + "的私聊片段，仅作对话依据。提议、邀约和改约不能写成共同经历】\n" + privateMessages
         } else ""
         val privateDailySummary = if (includePrivate && privateSession != null) {
             runCatching {
@@ -562,6 +562,12 @@ class DiaryAutoGlue internal constructor(
                 // An unavailable optional activity must not prevent writing a diary.
             }
         }
+        if (settingsRepo.promptEngineV2Enabled && session.isNotEmpty() && !forceMockProvider) {
+            val rows = com.rhodes.privatechat.shared.domain.automation.ActivityReader(db)
+                .window(session,maxOf(yesterdayStart,settingsRepo.getSessionRestartAt(session)),todayStart,160)
+            val facts = com.rhodes.privatechat.shared.domain.automation.ConversationActivity.facts(rows,session,todayStart)
+            if (facts.isNotEmpty()) personal.add(0,"昨日对话确认的活动，优先于原计划，不推断未提及的同行者：" + facts)
+        }
         personal += groupRolling
         if (allowed("DIARY")) {
             chatRepo.getDiariesByOperator(operator.id).first().asSequence()
@@ -612,7 +618,7 @@ class DiaryAutoGlue internal constructor(
             longTermImpression = longTermImpression,
             relationEvents = relationEvents,
             selfStatusChanges = "【今天的当前状态，仅用于理解写作口吻，不是昨天事实】\n" +
-                operator.name + "目前在" + operator.location + "，正在" + operator.activity + "，情绪" + operator.emotion,
+                operator.name + "，情绪" + operator.emotion,
         )
     }
 

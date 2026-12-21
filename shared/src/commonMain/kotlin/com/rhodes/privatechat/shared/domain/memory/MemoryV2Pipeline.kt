@@ -151,7 +151,11 @@ class MemoryV2Pipeline(
         }
         val operationId = MemoryDiagnostics.beginOperation("私聊记忆提取", operatorName, sessionId)
         MemoryDiagnostics.conversationStep(operationId, "私聊记忆提取", "提取窗口", "进行中", "消息=${messages.size}，范围=${messages.first().id}-${messages.last().id}，阈值=${settings.privateMemoryExtractionThreshold}")
-        val sourceText = messages.joinToString("\n") { formatPrivateMessage(it) }
+        val facts = if (settings.promptEngineV2Enabled)
+            com.rhodes.privatechat.shared.domain.automation.ConversationActivity.facts(messages,sessionId,nowMillis()) else ""
+        val sourceText = messages.joinToString("\n") { formatPrivateMessage(it) } +
+            (if (!settings.promptEngineV2Enabled) "" else "\n【活动提取规则】计划与邀约不证明已发生，实际转场优先。"+
+                if (facts.isEmpty()) "" else "对话活动依据：$facts")
         val source = MemorySourceItem(
             sourceKind = MemorySourceKind.PRIVATE_CHAT,
             ownerType = "operator",

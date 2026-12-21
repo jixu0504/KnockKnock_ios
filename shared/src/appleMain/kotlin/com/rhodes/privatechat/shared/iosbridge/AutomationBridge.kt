@@ -83,25 +83,16 @@ class AutomationBridge internal constructor(
     private val life = activityDb?.let {
         com.rhodes.privatechat.shared.domain.automation.LifeCoordinator(it,chatRepo.memoryV2)
     }
-    fun dayPlan(operatorId: String, hour: Int, place: String, onDone: (String?) -> Unit) {
+    fun chatActivity(sessionId: String, onDone: (String?, Long) -> Unit) {
         workScope.launch {
-            val text: String? = try {
-                val db = requireNotNull(activityDb)
-                val op = requireNotNull(chatRepo.getOperator(operatorId))
-                val now = clock()
-                val day = now - (now + 28800000L) % 86400000L
-                val planner = com.rhodes.privatechat.shared.domain.automation.IndependentLife(db)
-                db.transactionWithResult {
-                    if (hour != -1) {
-                        val start = if (hour == -2) now else day + hour * 3600000L
-                        planner.reserve(operatorId,day,start,place,now)
-                    }
-                    planner.status(op,day,now)
+            val status = try {
+                if (!settings.promptEngineV2Enabled) null else activityDb?.let {
+                    com.rhodes.privatechat.shared.domain.automation.ActivityReader(it)
+                        .header(sessionId,clock(),settings.getSessionRestartAt(sessionId))
                 }
             } catch (e: CancellationException) { throw e }
               catch (_: Exception) { null }
-            if (hour != -1 && text != null) postScheduleChange()
-            mainScope.launch { onDone(text) }
+            mainScope.launch { onDone(status?.first,status?.second ?: 0L) }
         }
     }
 
@@ -159,7 +150,8 @@ class AutomationBridge internal constructor(
                 val day = com.rhodes.privatechat.shared.domain.automation.NewEriduAgenda(db).day(now)
                 val row = db.characterStateEventsQueries.latestOuting(id,day.toString()).executeAsOneOrNull()
                 val at = row?.decision_id?.toLongOrNull()
-                if (at != null && now in (at-10*AutomationTiming.MIN) until (at+120*AutomationTiming.MIN)) "busy"
+                if ((at != null && now in (at-10*AutomationTiming.MIN) until (at+120*AutomationTiming.MIN)) ||
+                    com.rhodes.privatechat.shared.domain.automation.ActivityReader(db).occupied(id,now)) "busy"
                 else row?.let { it.created_at.toString() + "|" + it.decision_id + "|" + it.cause }
             }
         },

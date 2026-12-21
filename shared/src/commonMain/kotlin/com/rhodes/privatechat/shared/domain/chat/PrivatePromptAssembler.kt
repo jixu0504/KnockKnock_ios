@@ -144,7 +144,6 @@ class PrivatePromptAssembler(
         val promptUserName = profile.nickname.trim().ifBlank { "来访者" }
         val archiveNote = settings.getString("archive_note_${session.id}", "").trim()
         val continuityState = settings.getPrivateTurnState(session.id)
-        val continuityBlock = buildContinuityBlock(continuityState)
         val transition = settings.getPendingPrivateModeTransition(session.id)
         val transitionNotice = transition.takeIf { it.isNotBlank() }
             ?.let { "【本轮互动变化】\n$it\n请从本轮开始按这项变化自然回应。" }.orEmpty()
@@ -162,6 +161,15 @@ class PrivatePromptAssembler(
                 if (cursor == null) store.getRecentMessagesSync(session.id, pageSize.toLong())
                 else store.getMessagesBefore(session.id, cursor.timestamp, cursor.id, pageSize.toLong())
             }.messages
+        }
+        // Use only this request's permitted history (including rewind and retry exclusions).
+        val scene = if (settings.promptEngineV2Enabled && session.members.isBlank() && session.mode != "director")
+            com.rhodes.privatechat.shared.domain.automation.ConversationActivity.current(
+                sessionMessages.takeLast(32),session.id,clock.nowMillis()) else null
+        val continuityBlock = if (scene == null) buildContinuityBlock(continuityState) else {
+            val aligned = continuityState?.copy(location=scene.place.ifBlank { "未确认" },activity=scene.kind.label)
+            buildContinuityBlock(aligned) + "\n上一轮对话情境：" + scene.evidence() +
+                "。本轮发生转场时以新行动为准，邀约不代表已经赴约。"
         }
         val recallQuery = sessionMessages
             .takeLast(3)

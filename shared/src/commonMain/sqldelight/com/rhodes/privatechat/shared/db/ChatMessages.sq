@@ -134,3 +134,12 @@ SELECT EXISTS(
  AND m.timestamp >= :earliest AND m.timestamp < :untilTime
  AND (m.timestamp >= :onlineSince OR lower(m.mode) = 'offline')
 );
+
+activityWindow:
+SELECT * FROM chat_messages WHERE sessionId = ? AND timestamp >= ? AND timestamp < ?
+AND type IN ('text','ai_json') AND mode <> 'director'
+ORDER BY timestamp DESC, id DESC LIMIT ?;
+
+activitySessions:
+SELECT id FROM chat_sessions WHERE operatorId = ? AND members = ''
+AND id NOT LIKE 'group%' AND id NOT LIKE 'tmpgroup%' ORDER BY lastTime DESC LIMIT 4;
