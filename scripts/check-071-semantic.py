@@ -28,3 +28,8 @@ for mode in ("false","true"):
     if len(row) != 1:
         raise SystemExit("Incomplete unseen-topic set")
     print(f"new071 hybrid={mode} top4={row[0][0]}/12 false_hits={row[0][1]}/8")
+for pattern in (r"blind071 hybrid=(?:false|true) top4=\d+/12 false_hits=\d+/8", r"private071 top3=\d+/12 false_hits=\d+/8"):
+    rows = re.findall(pattern, run.stdout)
+    if len(rows) != (2 if pattern.startswith("blind") else 1):
+        raise SystemExit("Incomplete blind or private benchmark")
+    print(*rows, sep="\n")

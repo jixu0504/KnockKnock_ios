@@ -4,8 +4,13 @@ internal expect fun expandChinese(query: String): Map<String, List<String>>
 
 /** Query-local only. Neighbours contribute relevance, never become prompt content. */
 internal class LocalGroupRanker(query: String) {
-    private val stop = setOf("怎么","如何","什么","这个","那个","哪里","可以","时候","怎样","有没有","为什么","一下","这里","那里","我们","你们","哪些","还是","现在","知道","请问","需要","能不能","最近","能否","多少","几个","哪个","之前","以后","今天","明天","已经","应该","里面","时间","地方")
+    private val stop = setOf("周末","平时","明年","今年","昨天","晚上","早上","上午","下午","中午","今晚","怎么","如何","什么","这个","那个","哪里","可以","时候","怎样","有没有","为什么","一下","这里","那里","我们","你们","哪些","还是","现在","知道","请问","需要","能不能","最近","能否","多少","几个","哪个","之前","以后","今天","明天","已经","应该","里面","时间","地方")
     private val terms = mutableMapOf<String, Pair<Int,Double>>()
+    // Match split compounds within a short window. Ignore question and function characters.
+    private val anchors = query.takeLast(128).filter {
+        it in '一'..'鿿' && it !in "我你他她它们的了在与和呢吗啊有没不想能可去来过着要需要会能找让请问谁哪怎什为么何时这那里几多大少好很是把到最比还以得一下上个前后从再都给人看帮知道做就用能向处于"
+    }.takeLast(24)
+    private val literal = query.takeLast(128)
     private val prefixes: Map<Char, List<Int>>
     private companion object {
         // Small, inspectable vocabulary for urban life. No book IDs, questions or answers.
@@ -52,6 +57,24 @@ internal class LocalGroupRanker(query: String) {
             if (weight > (best[id] ?: 0.0)) best[id] = weight
         }
         val weights = best.values.sortedDescending()
+        if ((weights.isEmpty() || weights.first() < 1.3) && anchors.length >= 2) {
+            // Two different anchors in the same order, close in both question and answer.
+            var strongest = 0.0
+            for (i in text.indices) {
+                val first = anchors.indexOf(text[i])
+                if (first < 0) continue
+                for (j in i+1..minOf(i+6,text.lastIndex)) {
+                    if (text[i] == text[j]) continue
+                    val second = anchors.indexOf(text[j],first+1)
+                    if (second <= first || second-first > 6) continue
+                    if (j == i + 1 && text.substring(i,j+1) !in literal) continue
+                    if (text.substring(i,j+1).any { !it.isLetterOrDigit() }) continue
+                    val distance = j-i + second-first
+                    if (distance <= 8) strongest = maxOf(strongest, 1.2 - distance * 0.05)
+                }
+            }
+            if (strongest > 0) return (strongest + (weights.firstOrNull() ?: 0.0) * 0.35) / (1 + text.length / 400.0)
+        }
         if (weights.isEmpty() || (weights.size == 1 && weights.first() < 1.3)) return 0.0
         return weights.take(5).sum() / (1.0 + text.length / 400.0)
     }

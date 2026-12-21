@@ -126,6 +126,49 @@ class SemanticRecallAuditTest {
                 val falseHits = unrelatedNew.count { search(it,hybrid).isNotEmpty() }
                 println("new071 hybrid=$hybrid top4=$found/12 false_hits=$falseHits/8")
             }
+            val validation = listOf(
+                "后院木工坊可以修补桌椅" to "椅子坏掉能去修吗",
+                "码头仓库存放救生衣" to "出海之前怎么拿到救命的背心",
+                "花店能为顾客包装花束" to "能帮忙把花包起来吗",
+                "图书馆三楼有自习室" to "能去哪儿安静地读书",
+                "巷口裁缝铺接受西服改尺寸" to "西装太大了能改小吗",
+                "百货商场一层设置母婴室" to "哪里方便给宝宝喂奶",
+                "老城区禁燃烟花爆竹" to "老城让放鞭炮吗",
+                "救助站收留流浪小狗" to "捡到没人养的狗送去哪",
+                "剧院谢幕后演员可以签名" to "看完戏能要演员签字吗",
+                "银行大堂能兑换外币" to "换外国钱去哪办",
+                "印刷社提供彩色打印" to "想把彩照印在纸上怎么办",
+                "露营地夜间不得生火" to "野营时天黑了能点篝火吗"
+            )
+            for ((i,id) in books.withIndex()) {
+                val key = id + "134"
+                val body = validation[i].first
+                store.upsert(VectorMemory(key,"knowledge_base",id,"chunk",key,body,
+                    embedding=vectors.embedForDiagnostics(body),embeddingSignature=signature))
+            }
+            val distract = listOf("如何给猫剪指甲","周末想去游泳","哪儿有电子元件","你今天吃了什么",
+                "为什么海水那么咸","我想请教数学题","有可以种花的地方吗","冰箱结霜怎么处理")
+            for (hybrid in listOf(false,true)) {
+                val hits = validation.count { (answer,q) -> answer in search(q,hybrid) }
+                val noiseCount = distract.count { search(it, hybrid).isNotEmpty() }
+                println("blind071 hybrid=$hybrid top4=$hits/12 false_hits=$noiseCount/8")
+            }
+            val owner = "private-test"
+            repo.replaceAssignments(owner, books.mapIndexed { i,id -> OperatorKnowledgeBaseAssignment(owner,id,sortOrder=i) })
+            suspend fun privateLookup(q: String, ids: Set<String> = books.toSet()): List<String> {
+                val result = builder.forOperatorRecall(owner,q,3,1200,ids,localPrivateTerms=true)
+                assertTrue(result.text.length <= 1200 && "禁止混入" !in result.text)
+                assertTrue(result.hits.all { it.book in ids })
+                assertNotEquals("timeout",result.reason)
+                return result.injectedHits.map { it.snippet }
+            }
+            val privateHits = validation.count { (answer,q) -> answer in privateLookup(q) }
+            val privateNoise = distract.count { privateLookup(it).isNotEmpty() }
+            println("private071 top3=$privateHits/12 false_hits=$privateNoise/8")
+            assertTrue(validation.first().first in privateLookup(validation.first().first))
+            assertTrue(validation.first().first !in privateLookup(validation.first().first, books.drop(1).toSet()))
+            repo.replaceAssignments(owner,emptyList())
+            assertTrue(privateLookup(validation.first().first).isEmpty())
             repo.replaceAssignments(principal, emptyList())
             assertTrue(search(unseen.first().second).isEmpty())
         } finally {

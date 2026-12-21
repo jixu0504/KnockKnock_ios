@@ -335,7 +335,10 @@ internal class PrivatePromptWiring(
                 query = query,
                 assignedBookIds = books,
                 candidateLimit = settings.knowledgeBasePrivateCandidateLimit,
-            ).text.ifBlank { "无" }
+            ).text.takeIf {
+                settings.isKnowledgeBaseEnabled("private_chat") &&
+                    books.all { id -> settings.isKnowledgeBaseEnabledForBook(id, "private_chat") }
+            }.orEmpty().ifBlank { "无" }
         }.getOrDefault("无")
     }
 

@@ -78,6 +78,7 @@ class KnowledgeBaseContextBuilder(
         perBookTimeoutMs: Long = KnowledgeBaseRecallPolicy.PRIVATE_PER_BOOK_TIMEOUT_MS,
         workBudgetMs: Long = KnowledgeBaseRecallPolicy.PRIVATE_WORK_BUDGET_MS,
         prioritizeGroupTerms: Boolean = false,
+        localPrivateTerms: Boolean = false,
     ): Recall {
         if (operatorId.isBlank() || query.isBlank()) return Recall("无", reason = "blank_query")
         val assignments = repository.getAssignments(operatorId).filter { it.enabled && (allowedBookIds == null || it.knowledgeBaseId in allowedBookIds) }
@@ -91,7 +92,9 @@ class KnowledgeBaseContextBuilder(
         // grants after suspension. No provider call is needed on a name hit.
         suspend fun grantsUnchanged(): Boolean = vectorService.currentEmbeddingSignature() == activeSignature &&
             repository.getAssignments(operatorId).filter { it.enabled && (allowedBookIds == null || it.knowledgeBaseId in allowedBookIds) } == assignments
-        if (prioritizeGroupTerms && allowedBookIds != null && operatorId.startsWith("group-knowledge:")) {
+        val group = operatorId.startsWith("group-knowledge:")
+        val privateSearch = localPrivateTerms && !group && vectorService.isLocalMode() && query.any { it in '一'..'鿿' }
+        if (allowedBookIds != null && ((prioritizeGroupTerms && group) || privateSearch)) {
             val order = assignments.map { it.knowledgeBaseId }.withIndex().associate { it.value to it.index }
             val ids = order.keys.filterTo(mutableSetOf()) { id ->
                 books[id]?.let { KnowledgeBaseRecallPolicy.isUsableIndex(it.indexStatus, it.indexedEmbeddingSignature, activeSignature) } == true

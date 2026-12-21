@@ -68,6 +68,7 @@ class KnowledgeBaseService(
         allowedBookIds = assignedBookIds,
         perBookResults = KnowledgeBaseRecallPolicy.PRIVATE_PER_BOOK_RESULTS,
         candidateLimit = candidateLimit,
+        localPrivateTerms = true,
     )
 
     suspend fun recallForGroupChat(
