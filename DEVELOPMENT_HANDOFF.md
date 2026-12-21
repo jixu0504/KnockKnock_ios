@@ -20,9 +20,22 @@
 2. **版本元数据对齐（防降级）**：仓库原为正式版 0.7.0(24) / β 0.7.0(23)，而手机上的正式版已是 0.7.1(32)，直接构建会造成**降级安装**（schema 只向前）。已将 iOS 正式版与 β 统一提升为 **0.7.1(33)**，`scripts/build-beta.sh` 断言同步更新；macOS 目标保持 0.7.0(24) 未动。
 3. **环境修复**：worktree `.git` 断链、remote refspec、JDK 路径确认。
 
+## 追加完成（0.7.1 待办推进）
+
+1. **活动识别补强**（`ConversationActivity`）
+   - 新增「有效语句」判定 `focus()`：先截到最后一个转折词之后，再逐句剔除被否定分句。解决「不是A，而是B」「本来打算…结果…」取到被否定/未发生一方的问题。
+   - `ended` 覆盖扩到洗完/逛完/喝完/玩完/忙完/收工/下课等，原先只有 8 种写法。
+   - 隐含转场：动作已结束、只交代新地点时记为**停留**（ARRIVED），不再丢弃场景。
+   - 主体歧义：他人主语（含句中出现，如「我听他说他正在训练」）不再误记为角色活动；共同在场主语（「我和你在客厅」）不会被误判。
+   - 性能：全部正则仍是对象级 `val`，仅编译一次；`focus()` 为单次分句过滤，窗口上限 32 条，无额外 IO。
+2. **主动消息一致性**：`AutomationBridge.agendaVersion` 中「已发生对话活动」判定不再受 V2 开关约束，避免角色正与用户共处时仍被安排主动消息。
+3. **一致性审计结论**
+   - 绳网公开动态：记忆注入按 `visibilities = public/shared` 过滤，且模板明令不得复述私聊隐私 —— 结构与提示词双重防护成立，无需改动。
+   - **缺口（未擅自改动）**：观察到的对话活动**不结算精力/情绪**，仅独立活动通过 `cause=solo_activity` 结算。是否补结算属产品口径，需确认后再做。
+
 ## 验证
 
-- 原生全量：`shared/build/bin/macosArm64/debugTest/test.kexe` → **1415 例，1408 通过，7 失败**。失败项与历史完全一致（GroupPromptSnapshotTest×2、TempGroupPromptTest×2、MemoryParsePromotionTest×3），**无新增回归**。
+- 原生全量：`shared/build/bin/macosArm64/debugTest/test.kexe` → **1419 例，1412 通过，7 失败**。失败项与历史完全一致（GroupPromptSnapshotTest×2、TempGroupPromptTest×2、MemoryParsePromotionTest×3），**无新增回归**。其中 6 项为本轮新增回归测试（标题栏 2 项 + 活动识别 4 项）。
 - iOS β 构建：`./scripts/build-beta.sh`（不带 `--install`，仅构建）→ BUILD SUCCEEDED，身份校验 `com.xsbcjx.knockknock.beta · 敲敲β · 0.7.1(33)`。**未安装到任何设备**。
 - Gradle 的 `:shared:macosArm64Test` 仍会在写 XML 报告阶段失败（既有缺陷，非本次引入），需直接跑 `test.kexe` 核对结果。
 

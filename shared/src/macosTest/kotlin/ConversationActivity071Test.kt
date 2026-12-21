@@ -114,4 +114,36 @@ class ConversationActivity071Test {
             assertEquals(before?.decision_id,after?.decision_id)
         } finally { driver.close() }
     }
+
+    // 复杂否定：被否定的一方不能当成正在发生的活动。
+    @Test fun negatedActivityIsNotRecorded() {
+        val rows=pair("我们在客厅呢","我不是在看电视，我在看书")
+        val scene=assertNotNull(ConversationActivity.current(rows,"s",now))
+        assertEquals(ConversationActivity.Kind.READ,scene.kind)
+        assertEquals("客厅 · 阅读",scene.label)
+        // 全部被否定时不产生场景。
+        assertNull(ConversationActivity.current(pair("我们在客厅呢","我不是在看电视，也不是在看书"),"s",now))
+    }
+
+    // 转折：计划被推翻后以实际发生的为准。
+    @Test fun contrastPicksTheActualActivity() {
+        val rows=pair("我们到餐厅了","本来打算去看电影，结果我们在吃饭")
+        val scene=assertNotNull(ConversationActivity.current(rows,"s",now))
+        assertEquals(ConversationActivity.Kind.MEAL,scene.kind)
+    }
+
+    // 隐含转场：动作已结束、只交代了新地点，记为停留而不是丢掉场景。
+    @Test fun implicitMoveAfterEndingIsRecorded() {
+        val rows=pair("我们逛完街了","逛完街，我们现在在咖啡店")
+        val scene=assertNotNull(ConversationActivity.current(rows,"s",now))
+        assertEquals(ConversationActivity.Kind.ARRIVED,scene.kind)
+        assertEquals("咖啡店",scene.place)
+    }
+
+    // 主体歧义：他人主语不得记为角色活动；共同在场的主语不得被误判。
+    @Test fun thirdPersonActivityIsNotAttributed() {
+        assertNull(ConversationActivity.current(pair("今天怎么样","我听他说他正在训练场训练","online"),"s",now))
+        val together=pair("我们到客厅了","我和你在客厅看电视")
+        assertEquals("客厅 · 看电视",ConversationActivity.current(together,"s",now)?.label)
+    }
 }

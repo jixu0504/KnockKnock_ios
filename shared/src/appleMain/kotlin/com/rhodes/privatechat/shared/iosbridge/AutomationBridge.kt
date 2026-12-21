@@ -154,13 +154,18 @@ class AutomationBridge internal constructor(
         deliveryClock = clock,
         agendaVersion = { id, now ->
             val db = activityDb
-            if (db == null || !settings.promptEngineV2Enabled) null else {
-                val day = com.rhodes.privatechat.shared.domain.automation.NewEriduAgenda(db).day(now)
-                val row = db.characterStateEventsQueries.latestOuting(id,day.toString()).executeAsOneOrNull()
-                val at = row?.decision_id?.toLongOrNull()
-                if ((at != null && now in (at-10*AutomationTiming.MIN) until (at+120*AutomationTiming.MIN)) ||
-                    com.rhodes.privatechat.shared.domain.automation.ActivityReader(db).occupied(id,now)) "busy"
-                else row?.let { it.created_at.toString() + "|" + it.decision_id + "|" + it.cause }
+            if (db == null) null else {
+                // 已发生的对话活动与 V2 开关无关：角色正与用户共处时，任何情况下都不该安排
+                // 主动消息去打断或自相矛盾（原先 V2 关闭时整段短路，observed 活动被忽略）。
+                if (com.rhodes.privatechat.shared.domain.automation.ActivityReader(db).occupied(id,now)) "busy"
+                else if (!settings.promptEngineV2Enabled) null
+                else {
+                    val day = com.rhodes.privatechat.shared.domain.automation.NewEriduAgenda(db).day(now)
+                    val row = db.characterStateEventsQueries.latestOuting(id,day.toString()).executeAsOneOrNull()
+                    val at = row?.decision_id?.toLongOrNull()
+                    if (at != null && now in (at-10*AutomationTiming.MIN) until (at+120*AutomationTiming.MIN)) "busy"
+                    else row?.let { it.created_at.toString() + "|" + it.decision_id + "|" + it.cause }
+                }
             }
         },
         recentSoloActivity = { op, now -> advanceLife(op,now) },

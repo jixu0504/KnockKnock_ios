@@ -38,10 +38,30 @@ internal object ConversationActivity {
     private val venues=NewEridu.areas.values.flatten().distinct().sortedByDescending { it.length }
     private val uncertain=Regex("明天|昨天|上次|下次|待会|等会|一会儿|要不要|如果|打算|计划|约好|准备去|想去|想要|想和|想看|想吃|想睡|想亲|想抱|希望|想一起|要去|快到|还在路上去|假装|要是|说过|约在|不想|不打算|不吃|不看|不去|没去|没到|没睡|没吃|没看|还要|打算|计划|将要|可以|一起去|去不去|还没|没有|没在|别去|不在|不想|假如|曾经|回忆|[?？吗]|[「」“”]|\\d点")
     private val happening=Regex("正在|现在|我在|我们在|在家|在客厅|在卧室|在餐厅|带你来|带你到|跟着你|正坐在|我正|正在|我俩在|咱们在|已经|到了|抵达|走进|回到|睡着|入睡|抱住|吻住|出发|正和|正跟|正陪|正忙着|正吃|正看|正坐")
-    private val otherSubject=Regex("^(你|他|她|他们|她们)(正|现在|已经)?在")
+    // 主语不是角色本人：第二/第三人称作主语时不得记为角色活动。
+    // 前缀排除「和/跟/陪/带/着/与/同/我」，避免把「我和你在客厅」误判成他人主语。
+    private val otherSubject=Regex("(^|[^和跟陪带着与同我])(你|他|她|他们|她们)[^，。,.]{0,6}(正|现在|已经)?在")
     private val joint=Regex("我们|我俩|咱俩|咱们|一起|两人|和你|跟你|陪你|带你|跟着你|抱住你|亲吻你")
-    private val ended=Regex("吃完|看完|睡醒|醒来|结束了|离开了|不再|停下了|起床了|分开了|松开了")
+    // 隐含转场：更多「做完了」的写法（原先只认 8 种，漏掉大量「洗完/逛完/忙完」）。
+    private val ended=Regex("吃完|看完|睡醒|醒来|结束了|离开了|不再|停下了|起床了|分开了|松开了|洗完|逛完|喝完|玩完|跑完|读完|做完|工作完|打完|聊完|买完|散完|锻炼完|训练完|学完|上完班|开完会|忙完|忙完了|完事了|搞定|收工|下课|散场")
+    // 复杂否定与转折：只取「有效」语句判断活动，避免「不是A，而是B」取到被否定的一方。
+    private val negated=Regex("不是|并非|并不是|并没有|算不上|称不上|谈不上|没有在|没在|不再|没再|哪在|谁在")
+    private val contrast=Regex("而是|改成|改成了|换成|换成了|结果|后来|最后|其实|实际上|不过|但是")
+    private val clauseSplit=Regex("[，。；！？,.;!?\\n]")
     private fun kind(s:String)=Kind.entries.firstOrNull { k-> k.terms.any { it in s } }
+    /**
+     * 取「有效语句」：先截到最后一个转折词之后，再逐句剔除被否定的分句。
+     * 例：「本来打算去看电影，结果我们在吃饭」→「我们在吃饭」；
+     *     「我不是在看电视，我在看书」→「我在看书」。
+     */
+    private fun focus(s:String):String {
+        if(s.isBlank()) return ""
+        val c=contrast.findAll(s).lastOrNull()
+        val t=if(c==null) s else s.substring(c.range.last+1)
+        if(t.isBlank()) return ""
+        val kept=t.split(clauseSplit).filter { it.isNotBlank() && !negated.containsMatchIn(it) }
+        return kept.joinToString("，")
+    }
     private fun place(s:String):String {
         val area=NewEridu.matches(s).singleOrNull()
         val venue=venues.firstOrNull { s.contains(it,true) && it != area }
@@ -93,28 +113,33 @@ internal object ConversationActivity {
             val b=visible(u)
             val lastEnd=ended.findAll(reply).lastOrNull()
             val a=if(lastEnd==null) reply else reply.substring(lastEnd.range.last+1)
+            // 有效语句：剔除被否定分句、只取最后一个转折之后的描述。
+            val fa=focus(a)
+            val fb=focus(b)
             val together=m.mode=="offline" && u.mode=="offline"
             if(lastEnd!=null && !uncertain.containsMatchIn(reply)){
                 prior=null
                 scenes.add(Scene(Kind.TALK,"",m.timestamp,false))
             }
-            if(a.isBlank() || uncertain.containsMatchIn(a)) continue
-            val direct=happening.containsMatchIn(a) && !otherSubject.containsMatchIn(a)
-            val userNow=together && !uncertain.containsMatchIn(b) && happening.containsMatchIn(b)
+            if(fa.isBlank() || uncertain.containsMatchIn(fa)) continue
+            val direct=happening.containsMatchIn(a) && !otherSubject.containsMatchIn(fa)
+            val userNow=together && !uncertain.containsMatchIn(fb) && happening.containsMatchIn(b)
             val metadata=kind(m.activity)
-            val fromUser=if(userNow) kind(b) else null
-            val fromReply=kind(a)
+            val fromUser=if(userNow) kind(fb) else null
+            val fromReply=kind(fa)
             val action=when {
                 userNow && fromUser!=null && (fromUser==fromReply || fromUser==metadata) -> fromUser
                 direct && fromReply!=null -> fromReply
-                userNow && fromUser==Kind.ARRIVED && place(b).isNotBlank() && place(b)==place(m.location) -> Kind.ARRIVED
+                userNow && fromUser==Kind.ARRIVED && place(fb).isNotBlank() && place(fb)==place(m.location) -> Kind.ARRIVED
+                // 隐含转场：动作已结束、当前只交代了新地点 → 记为停留，避免场景丢失。
+                direct && fromReply==null && place(fa).isNotBlank() -> Kind.ARRIVED
                 else -> continue
             }
             val shared=together && (userNow || joint.containsMatchIn(a)) &&
-                (joint.containsMatchIn(a) || joint.containsMatchIn(b) && !uncertain.containsMatchIn(b))
+                (joint.containsMatchIn(a) || joint.containsMatchIn(b) && !uncertain.containsMatchIn(fb))
             if(action.sensitive && !shared) continue
             if(!together && joint.containsMatchIn(a) && action !in listOf(Kind.TV,Kind.GAME,Kind.TALK)) continue
-            val confirmed=place(a).ifEmpty { if(userNow && shared) place(b) else "" }
+            val confirmed=place(fa).ifEmpty { if(userNow && shared) place(fb) else "" }
             val prev=prior?.takeIf { m.timestamp < it.until && it.kind!=Kind.TRAVEL }
             val location=confirmed.ifEmpty { if(metadata==action) place(m.location) else "" }
                 .ifEmpty { if(action==Kind.ARRIVED) "" else prev?.place.orEmpty() }
