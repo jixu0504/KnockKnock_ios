@@ -30,6 +30,27 @@ class DailyPlanPlannerTest {
         }
     }
 
+    @Test
+    fun databaseRestoreInvalidatesQueuedEntriesAndPreservesTerminalEntries() {
+        val settings = repo()
+        val planner = DailyContentPlanner
+        val entries = listOf(
+            planner.STATUS_PENDING, planner.STATUS_RUNNING, planner.STATUS_RECOVERABLE_RUNNING,
+            planner.STATUS_SUCCEEDED,
+        ).mapIndexed { index, status ->
+            DailyContentPlanner.DailyPlanEntry(
+                index.toString(), "role", kind = planner.KIND_PRIVATE, at = 1L,
+                status = status,
+            )
+        }
+        planner.savePlan(settings, DailyContentPlanner.DailyPlan("cycle", entries))
+        planner.invalidateAfterDatabaseRestore(settings, "cycle")
+        val plan = assertNotNull(planner.loadPlan(settings, "cycle"))
+        assertEquals(listOf(planner.STATUS_SKIPPED, planner.STATUS_SKIPPED, planner.STATUS_SKIPPED,
+            planner.STATUS_SUCCEEDED), plan.entries.map { it.status })
+        assertEquals(emptyList(), planner.dueEntries(plan, Long.MAX_VALUE))
+    }
+
     private val minute = 60_000L
     private val hour = 60 * minute
 

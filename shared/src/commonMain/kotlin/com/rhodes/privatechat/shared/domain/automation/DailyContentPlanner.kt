@@ -428,6 +428,19 @@ object DailyContentPlanner {
         return planIfNeeded(nowMs, operators, settings, planSettings, tz)
     }
 
+    /** A replaced database may have no receipt for deliveries planned against the old data. */
+    fun invalidateAfterDatabaseRestore(settings: SettingsRepository, cycle: String) {
+        val plan = loadPlan(settings, cycle) ?: return
+        val entries = plan.entries.map { entry ->
+            when (entry.status) {
+                STATUS_PENDING, STATUS_RUNNING, STATUS_RECOVERABLE_RUNNING ->
+                    entry.copy(status = STATUS_SKIPPED, reason = "database_restored")
+                else -> entry
+            }
+        }
+        if (entries != plan.entries) savePlan(settings, plan.copy(entries = entries))
+    }
+
     /** 更新某条目的状态/原因并重写计划；返回更新后的计划（找不到返回 null）。 */
     fun markEntry(
         settings: SettingsRepository,

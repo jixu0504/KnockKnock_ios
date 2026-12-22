@@ -71,6 +71,9 @@ class IosAppGraph internal constructor() {
         // 标记一次重建，由下次活跃的维护任务分批补齐（不阻塞启动）。
         if (coldRestoreResult == BackupColdRestoreResult.APPLIED) {
             settingsRepo.memoryIndexRebuildPending = true
+            val planner = com.rhodes.privatechat.shared.domain.automation.DailyContentPlanner
+            val now = Clock.System.now().toEpochMilliseconds()
+            planner.invalidateAfterDatabaseRestore(settingsRepo, planner.cycleId(now))
             NSLog("[RhodesLink][Memory] pending restore applied → index rebuild scheduled")
         }
         installMemoryDiagnostics()
