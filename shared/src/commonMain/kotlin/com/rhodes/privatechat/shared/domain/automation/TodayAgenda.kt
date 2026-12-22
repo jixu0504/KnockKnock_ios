@@ -46,7 +46,8 @@ internal class TodayAgenda(private val db: RhodesDatabase) {
                             IndependentLife.Activity.STRETCH -> "舒展身体"
                         }
                         val phase = if (slot.phase == IndependentLife.Phase.DONE && source.settled(op.id,day,now) == null)
-                            "ENDED" else slot.phase.name
+                            "ENDED" else if (slot.phase == IndependentLife.Phase.PLANNED && slot.rescheduled)
+                            "RESCHEDULED" else slot.phase.name
                         TodayAgendaSlot(activity,slot.place,slot.start,slot.end,
                             "${time(slot.start,day)}–${time(slot.end,day)}",phase)
                     }

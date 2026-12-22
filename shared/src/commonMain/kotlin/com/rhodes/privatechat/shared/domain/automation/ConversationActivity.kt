@@ -28,7 +28,7 @@ internal object ConversationActivity {
         ARRIVED("停留",30,listOf("到了","刚到","抵达","来到","到达","走进","回到","回家了"));
         val sensitive get() = this == INTIMATE || this == HUG
     }
-    data class Scene(val kind:Kind,val place:String,val at:Long,val shared:Boolean,val bookingPlace:String="") {
+    data class Scene(val kind:Kind,val place:String,val at:Long,val shared:Boolean,val bookingPlace:String="",val replyId:Long=0) {
         val until get()=at+kind.minutes*MIN
         val label get()=listOf(place,kind.label).filter(String::isNotEmpty).joinToString(" · ")
         fun evidence() = (if(shared) "双方在场" else "仅角色自身") + "（" + label + "）"
@@ -160,7 +160,7 @@ internal object ConversationActivity {
             val together=m.mode=="offline" && u.mode=="offline"
             if(lastEnd!=null){
                 prior=null
-                scenes.add(Scene(Kind.TALK,"",m.timestamp,false))
+                scenes.add(Scene(Kind.TALK,"",m.timestamp,false,replyId=m.id))
             }
             if(fa.isBlank()) continue
             val direct=happening.containsMatchIn(fa) || explicitArrival.matches(fa)
@@ -198,7 +198,7 @@ internal object ConversationActivity {
                 .ifEmpty { if(action==Kind.ARRIVED) "" else prev?.place.orEmpty() }
             val explicitBookingPlace=if(shared && !action.sensitive) bookingPlace(fa) else ""
             val scene=Scene(action,location.takeIf { compatible(action,it) }.orEmpty(),m.timestamp,shared,
-                explicitBookingPlace.takeIf { compatible(action,it) }.orEmpty())
+                explicitBookingPlace.takeIf { compatible(action,it) }.orEmpty(),m.id)
             prior=scene
             scenes+=scene
         }

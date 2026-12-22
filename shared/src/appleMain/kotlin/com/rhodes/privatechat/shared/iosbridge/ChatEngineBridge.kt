@@ -589,14 +589,11 @@ class ChatEngineBridge internal constructor(
      * - 异常静默：只写 System log，不产生错误弹窗/失败消息；
      * - 未达提取阈值时 [PrivatePromptWiring.ingestPrivateChatAfterReply] 自行返回 false（无副作用）。
      */
-    private fun scheduleMemoryIngest(sessionId: String, users: Set<Long>, reply: Long) {
+    private fun scheduleMemoryIngest(sessionId: String) {
         val wiring = promptWiring ?: return
         if (sessionId.isBlank()) return
         workScope.launch {
             try {
-                try { wiring.updateAgenda(sessionId,users,reply) }
-                catch (e: CancellationException) { throw e }
-                catch (_: Exception) { wiringLog("日程调整已跳过") }
                 val ingested = wiring.ingestPrivateChatAfterReply(sessionId)
                 if (ingested) wiringLog("记忆提取成功")
             } catch (t: Throwable) {
@@ -1101,8 +1098,12 @@ class ChatEngineBridge internal constructor(
                         capturedUserIds = event.userMessageIds
                     }
                 }
+                // Local schedule reconciliation commits before the UI receives this reply.
+                try { promptWiring?.updateAgenda(event.sessionId,event.userMessageIds,event.aiMessageId) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { wiringLog("日程调整已跳过") }
                 // T45：回复落库后 fire-and-forget 记忆提取（不阻塞回复；失败静默记录）。
-                scheduleMemoryIngest(event.sessionId,event.userMessageIds,event.aiMessageId)
+                scheduleMemoryIngest(event.sessionId)
                 // T62：同一时机触发滚动摘要/维护（此前 5 个触发点在 iOS 端 0 调用点，摘要永远为空）。
                 runCatching { replyMaintenanceHook?.invoke(event.sessionId) }
                 // 0.4.0 角色照片生成：纯增量后处理（未注入时零开销；群聊/线下由实现侧闸门拦截）。

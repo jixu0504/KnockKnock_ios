@@ -17,7 +17,7 @@ internal class IndependentLife(private val db: RhodesDatabase, private val secon
         STRETCH("停下来做了一会儿舒展活动", "身体松下来后，心情有没有变化？")
     }
     enum class Phase { PLANNED, RUNNING, DONE, CANCELLED }
-    data class Slot(val activity: Activity, val start: Long, val end: Long, val phase: Phase, val place: String = "") {
+    data class Slot(val activity: Activity, val start: Long, val end: Long, val phase: Phase, val place: String = "", val rescheduled: Boolean = false) {
         fun diaryHint(): String? = if (phase != Phase.DONE) null else
             "昨天的个人活动（仅角色独处，不涉及绳匠或其他人）：${activity.outcome}。可选反思，不能当作已发生的事实：${activity.reflection}"
     }
@@ -109,14 +109,12 @@ internal class IndependentLife(private val db: RhodesDatabase, private val secon
         }
 
     /** One replacement window per interrupted slot. No backfill or reward for the interrupted portion. */
-    fun reschedule(id:String, day:Long, now:Long, slot:Slot?, other:Slot?): Slot? {
+    fun reschedule(id:String, day:Long, now:Long, slot:Slot?, other:Slot?, blockedUntil:Long = 0): Slot? {
         if (slot?.phase != Phase.CANCELLED || event(id,day,"retry") != null ||
-            event(id,day,"end")?.kind != "life_cancel" || now < slot.start ||
-            !busy(id,day,slot.start,minOf(slot.end,now+1))) return slot
-        var start = maxOf(now+35*MIN,slot.end+15*MIN)
+            event(id,day,"end")?.kind != "life_cancel") return slot
+        if (blockedUntil == 0L && (now < slot.start || !busy(id,day,slot.start,minOf(slot.end,now+1)))) return slot
+        var start = maxOf(now+35*MIN,slot.end+15*MIN,blockedUntil)
         val booking = events.latestOuting(id,day.toString()).executeAsOneOrNull()?.decision_id?.toLongOrNull()
-        // An offline interaction can block the initial retry for two hours. Try a bounded set
-        // of later gaps now, without polling or assigning activity credit before completion.
         for (attempt in 0..4) {
             repeat(2) {
                 if (other != null && other.phase != Phase.CANCELLED && start < other.end+120*MIN && start+150*MIN > other.start)
@@ -131,6 +129,17 @@ internal class IndependentLife(private val db: RhodesDatabase, private val secon
         }
         record(id,day,"retry","life_retry",slot.activity,start,now,slot.place)
         return read(id,day,now)
+    }
+
+    /** Changes only existing overlapping slots. Never settles or records chat details. */
+    fun yieldTo(id: String, day: Long, now: Long, busyFrom: Long, busyUntil: Long, other: Slot?): Boolean {
+        val slot = peek(id,day,now) ?: return false
+        if (slot.start >= busyUntil || slot.end <= busyFrom) return false
+        val stage = if (slot.rescheduled) "retryEnd" else "end"
+        if (event(id,day,stage) != null) return false
+        record(id,day,stage,"life_cancel",slot.activity,slot.start,now)
+        reschedule(id,day,now,slot.copy(phase = Phase.CANCELLED),other,busyUntil)
+        return true
     }
 
     fun read(id: String, day: Long, now: Long, cancel: Boolean = false): Slot? =
@@ -158,7 +167,7 @@ internal class IndependentLife(private val db: RhodesDatabase, private val secon
         if (persist && terminal == null && (phase == Phase.DONE || phase == Phase.CANCELLED))
             record(id,day,stage,if (phase == Phase.DONE) "life_done" else if (cancel) "life_disabled" else "life_cancel",activity,start,now)
         val place = places.firstOrNull { planned.afterJson == """{"place":"$it"}""" }.orEmpty()
-        return Slot(activity,start,end,phase,place)
+        return Slot(activity,start,end,phase,place,retried)
     }
     fun peek(id: String, day: Long, now: Long) = advance(id,day,now,false,false)
 

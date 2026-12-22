@@ -4,9 +4,77 @@ import app.cash.sqldelight.driver.native.NativeSqliteDriver
 import com.rhodes.privatechat.shared.db.RhodesDatabase
 import com.rhodes.privatechat.shared.domain.automation.*
 import com.rhodes.privatechat.shared.model.Operator
+import com.rhodes.privatechat.shared.prompt.PromptTestSettings
+import com.rhodes.privatechat.shared.settings.SettingsRepository
 import kotlin.test.*
 
 class Agenda071Test {
+    @Test fun maintenanceDoesNotDependOnAutomaticContent() {
+        val settings = SettingsRepository(PromptTestSettings())
+        for (v2 in listOf(false, true)) for (automatic in listOf(false, true)) for (life in listOf(false, true)) {
+            settings.promptEngineV2Enabled = v2
+            settings.autoAiEnabled = automatic
+            settings.independentLifeEnabled = life
+            assertEquals(v2 && (automatic || life), settings.chatAgendaEnabled())
+        }
+    }
+
+    @Test fun confirmedActivityAndBookingMoveOnlyOverlappingSoloSlots() {
+        val driver = NativeSqliteDriver(RhodesDatabase.Schema, "agenda-live", onConfiguration = { it.copy(inMemory = true) })
+        try {
+            val db = RhodesDatabase(driver)
+            val planner = NewEriduAgenda(db)
+            val life = IndependentLife(db)
+            val day = planner.day(1728000000000L)
+            val minute = 60000L
+            val role = Operator("rin", "铃", location = "六分街")
+            val other = Operator("other", "其他角色")
+            val plan = assertNotNull(life.plan(role, day, day, 0.8, 0.4, 0.4))
+            val unrelated = assertNotNull(life.plan(other, day, day, 0.8, 0.4, 0.4))
+            for (id in listOf("a", "b")) driver.execute(null,
+                "INSERT INTO chat_sessions(id,operatorId,operatorName) VALUES ('$id','rin','test')", 0)
+            var id = 0L
+            var lastUser = 0L
+            fun turn(user: String, reply: String, now: Long, mode: String = "offline", restart: Long = 0L): Boolean {
+                lastUser = ++id
+                fun put(mid: Long, text: String, me: Long) = db.chatMessagesQueries.insertMessage(
+                    mid,"a","","test",text,"text",mode,"","","","","",0,now-me,me)
+                put(lastUser,user,1)
+                put(++id,reply,0)
+                return planner.afterReply("a",setOf(lastUser),id,now,maintainLife = true,restart = restart)
+            }
+            val now = plan.start - 5*minute
+            val current = "我们正在瀑汤谷拉面店吃拉面"
+            assertFalse(turn(current,current,now-4000L, mode = "online"))
+            assertFalse(turn("我们去吃拉面吗？","可以考虑。",now-3000L))
+            assertFalse(turn(current,current,now-2000L,restart = now-1999L))
+            assertFalse(planner.afterReply("b",setOf(lastUser),id,now,maintainLife = true))
+            assertFalse(planner.afterReply("a",setOf(lastUser),id,now+11*minute,maintainLife = true))
+            assertFalse(turn("我们不在拉面店吃饭","我们没有在吃拉面",now-1000L))
+            assertEquals(plan.start,life.peek(role.id,day,now)?.start)
+            assertTrue(turn(current,current,now))
+            val moved = assertNotNull(life.peek(role.id,day,now))
+            assertTrue(moved.rescheduled)
+            assertTrue(moved.start > plan.end)
+            assertEquals(plan.activity,moved.activity)
+            assertEquals(unrelated.start,life.peek(other.id,day,now)?.start)
+            assertEquals(unrelated.activity,life.peek(other.id,day,now)?.activity)
+            val events = db.characterStateEventsQueries.countEventsForScope(role.id,"life","").executeAsOne()
+            assertFalse(planner.afterReply("a",setOf(lastUser),id,now,maintainLife = true))
+            assertEquals(events,db.characterStateEventsQueries.countEventsForScope(role.id,"life","").executeAsOne())
+            assertEquals(moved,life.peek(role.id,day,now))
+            assertEquals("RESCHEDULED",TodayAgenda(db).snapshot(now,true,listOf(role)).roles.single().slots.single().phase)
+            assertNull(life.settled(role.id,day,moved.start))
+
+            val appointment = moved.start + minute
+            val minutes = (appointment-day)/minute
+            val clock = "${minutes/60}:${(minutes%60).toString().padStart(2,'0')}"
+            assertTrue(turn("今天${clock}在录像店见吧","好呀！",now+1000L,mode = "online"))
+            assertEquals(IndependentLife.Phase.CANCELLED,life.peek(role.id,day,now+1000L)?.phase)
+            assertNull(life.settled(role.id,day,moved.end))
+        } finally { driver.close() }
+    }
+
     @Test fun todayAgendaOnlyShowsExistingSoloSlotsAndNeverSettlesThem() {
         val driver=NativeSqliteDriver(RhodesDatabase.Schema,"today-agenda",onConfiguration={it.copy(inMemory=true)})
         try {

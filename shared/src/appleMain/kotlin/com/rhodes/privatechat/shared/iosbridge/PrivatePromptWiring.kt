@@ -1,5 +1,7 @@
 package com.rhodes.privatechat.shared.iosbridge
 
+import com.rhodes.privatechat.shared.domain.automation.chatAgendaEnabled
+
 import com.rhodes.privatechat.shared.data.ChatRepository
 import com.rhodes.privatechat.shared.db.DatabaseWrapper
 import com.rhodes.privatechat.shared.domain.chat.DefaultReplyCodec
@@ -198,16 +200,18 @@ internal class PrivatePromptWiring(
 
     /** M2-E：Memory V2 复用（仅聚合为 PersonaContext 的记忆块/来源追溯；Prompt 仍走既有通道，不重复注入）。 */
     fun updateAgenda(sessionId:String, users:Set<Long>, reply:Long) {
-        if (!settings.promptEngineV2Enabled || !settings.autoAiEnabled) return
+        if (!settings.chatAgendaEnabled()) return
         if (com.rhodes.privatechat.shared.domain.automation.NewEriduAgenda(dbWrapper.database)
-            .afterReply(sessionId,users,reply,Clock.System.now().toEpochMilliseconds())) postScheduleChange()
+            .afterReply(sessionId,users,reply,Clock.System.now().toEpochMilliseconds(),
+                maintainLife = settings.independentLifeEnabled,
+                restart = settings.getSessionRestartAt(sessionId))) postScheduleChange()
     }
 
     private suspend fun loadPersonaMemory(request: PersonaContextSourceRequest): PersonaOptionalBlock? {
         val parts = ArrayList<String>()
         val operatorId = request.characterId
         val query = request.queryText
-        if (settings.promptEngineV2Enabled && settings.autoAiEnabled && memoryAllowed("PRIVATE_CHAT")) {
+        if (settings.chatAgendaEnabled() && memoryAllowed("PRIVATE_CHAT")) {
             runCatching {
                 com.rhodes.privatechat.shared.domain.automation.NewEriduAgenda(dbWrapper.database)
                     .privateHint(operatorId,request.sessionId,Clock.System.now().toEpochMilliseconds())

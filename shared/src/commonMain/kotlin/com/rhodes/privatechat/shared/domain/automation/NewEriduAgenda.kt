@@ -125,14 +125,15 @@ internal class NewEriduAgenda(private val db: RhodesDatabase) {
     }
     fun day(now: Long) = now - (now + 480*MIN) % DAY
 
-    fun afterReply(session: String, users: Set<Long>, reply: Long, now: Long): Boolean {
+    fun afterReply(session: String, users: Set<Long>, reply: Long, now: Long,
+                   maintainLife: Boolean = false, restart: Long = 0L): Boolean {
         if (users.size !in 1..4 || session.isBlank() || session.startsWith("group") || session.startsWith("tmpgroup")) return false
         return db.transactionWithResult {
             val chat = db.chatSessionsQueries.getSession(session).executeAsOneOrNull() ?: return@transactionWithResult false
             if (chat.members.isNotBlank() || chat.operatorId.isBlank()) return@transactionWithResult false
             val messages = db.chatMessagesQueries
             val ai = messages.getMessageById(reply).executeAsOneOrNull() ?: return@transactionWithResult false
-            if (ai.sessionId != session || ai.isMe != 0L || ai.mode == "director" || ai.type !in setOf("text","ai_json") || now-ai.timestamp !in 0..10*MIN) return@transactionWithResult false
+            if (ai.sessionId != session || ai.isMe != 0L || ai.mode == "director" || ai.type !in setOf("text","ai_json") || ai.timestamp < restart || now-ai.timestamp !in 0..10*MIN) return@transactionWithResult false
             val spoken = if (ai.type == "text") ai.content else {
                 if (ai.content.length > 32768) return@transactionWithResult false
                 runCatching {
@@ -146,9 +147,13 @@ internal class NewEriduAgenda(private val db: RhodesDatabase) {
             }
             val rows = users.map { messages.getMessageById(it).executeAsOneOrNull() ?: return@transactionWithResult false }
             if (rows.any { it.sessionId != session || it.isMe != 1L || it.type != "text" || it.mode == "director" ||
-                    ai.timestamp-it.timestamp !in 0..30*MIN || day(it.timestamp) != day(now) }) return@transactionWithResult false
-            val scene=ActivityReader(db).current(session,chat.operatorId,now,0)
-            if (scene!=null && scene.at==ai.timestamp && scene.shared) {
+                    it.timestamp < restart || ai.timestamp-it.timestamp !in 0..30*MIN || day(it.timestamp) != day(now) }) return@transactionWithResult false
+            val scene=ActivityReader(db).current(session,chat.operatorId,now,restart)?.takeIf { it.replyId == reply }
+            var changed = false
+            if (maintainLife && scene != null && scene.shared && scene.kind != ConversationActivity.Kind.TALK) {
+                changed = yieldSoloSlots(chat.operatorId, day(now), now, scene.at, scene.until)
+            }
+            if (scene!=null && scene.shared) {
                 val date=day(now).toString()
                 val old=events.latestOuting(chat.operatorId,date).executeAsOneOrNull()
                 val at=old?.decision_id?.toLongOrNull()
@@ -161,8 +166,25 @@ internal class NewEriduAgenda(private val db: RhodesDatabase) {
                     return@transactionWithResult true
                 }
             }
-            apply(chat.operatorId,session,reply,rows.sortedBy { it.timestamp }.joinToString("，") { it.content },spoken,ai.timestamp,now)
+            val bookingChanged = apply(chat.operatorId,session,reply,rows.sortedBy { it.timestamp }.joinToString("，") { it.content },spoken,ai.timestamp,now)
+            if (maintainLife && bookingChanged) {
+                for (date in listOf(day(now), day(now)+DAY, day(now)+2*DAY)) {
+                    val booking = events.latestOuting(chat.operatorId,date.toString()).executeAsOneOrNull()
+                    val at = booking?.decision_id?.toLongOrNull()
+                    if (at != null && booking.session_id == session && booking.created_at == now)
+                        yieldSoloSlots(chat.operatorId,date,now,at,at+120*MIN)
+                }
+            }
+            bookingChanged || changed
         }
+    }
+
+    private fun yieldSoloSlots(id: String, date: Long, now: Long, from: Long, until: Long): Boolean {
+        val first = IndependentLife(db)
+        val second = IndependentLife(db,true)
+        val a = first.yieldTo(id,date,now,from,until,second.peek(id,date,now))
+        val b = second.yieldTo(id,date,now,from,until,first.peek(id,date,now))
+        return a || b
     }
 
     // Sessionless reservations are legacy time blocks. A chat agreement requires its

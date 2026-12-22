@@ -255,6 +255,9 @@ struct AutoContentSettingsView: View {
                 value.wrappedValue = newValue
                 environment.bridge.putBoolSetting(key: key, value: newValue)
                 AutomationBackgroundTasks.refreshSchedule()
+                if key == Keys.independentLife {
+                    environment.bridge.automationBridge.rebuildPlan(nowMs: Int64(Date().timeIntervalSince1970 * 1000))
+                }
                 SelfTestLog.add("automation setting \(key)=\(newValue)")
             }
         )
@@ -324,11 +327,21 @@ struct AutoContentSettingsView: View {
     private var independentLifeGroup: some View {
         SettingsKnockGroup("角色独立日程", systemImage: "clock.arrow.circlepath") {
             KnockPanel {
-                SettingsKnockToggleRow(
-                    title: "维护角色日程",
-                    detail: "按 App 启动、回到前台和已有后台执行机会推进角色活动，不生成动态或主动私聊。",
-                    isOn: boolBinding(Keys.independentLife, $independentLifeEnabled)
-                )
+                VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
+                    SettingsKnockToggleRow(
+                        title: "维护角色日程",
+                        detail: "聊天确认的活动或邀约与日程冲突时，角色会调整原来的安排。",
+                        isOn: boolBinding(Keys.independentLife, $independentLifeEnabled)
+                    )
+                    NavigationLink {
+                        TodayAgendaView()
+                    } label: {
+                        Label("查看今日日程", systemImage: "calendar")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
         }
     }
