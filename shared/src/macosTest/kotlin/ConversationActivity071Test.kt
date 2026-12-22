@@ -29,6 +29,43 @@ class ConversationActivity071Test {
         assertEquals(ConversationActivity.Kind.MEAL,
             ConversationActivity.current(pair("我们正在吃拉面。你今天顺利吗？", "嗯。"), "s", now)?.kind)
     }
+    @Test fun actualSceneDoesNotBorrowAPlannedLocation() {
+        val scene=assertNotNull(ConversationActivity.current(
+            pair("你在做什么", "我正在吃饭，午后去瀑汤谷拉面店。你下午有空吗？"),"s",now))
+        assertEquals(ConversationActivity.Kind.MEAL,scene.kind)
+        assertEquals("",scene.place)
+        assertEquals("",scene.bookingPlace)
+        assertNull(ConversationActivity.current(pair("你在做什么","如果我们到了光映广场，就一起吃饭"),"s",now))
+        assertNull(ConversationActivity.current(pair("你在做什么","我正在考虑晚点去看电视"),"s",now))
+        assertNull(ConversationActivity.current(pair("你在做什么","我正在考虑去咖啡店喝咖啡"),"s",now))
+        assertEquals("咖啡店 · 喝咖啡", ConversationActivity.current(
+            pair("你在做什么","我正在咖啡店喝咖啡，等下去看电影"), "s", now)?.label)
+    }
+
+    @Test fun shortAffirmationCanConfirmAnOfflineArrival() {
+        val user="我们到光映广场的咖啡店了"
+        val scene=assertNotNull(ConversationActivity.current(pair(user,"对。"),"s",now))
+        assertEquals(ConversationActivity.Kind.ARRIVED,scene.kind)
+        assertEquals("光映广场 · 咖啡店",scene.place)
+        assertEquals("",scene.bookingPlace)
+        assertTrue(scene.shared)
+        assertNull(ConversationActivity.current(pair(user,"对，不过我们没到"),"s",now))
+        assertNull(ConversationActivity.current(pair(user,"对。","online"),"s",now))
+        assertNull(ConversationActivity.current(pair("我们到了咖啡店？","对。"),"s",now))
+        assertNull(ConversationActivity.current(pair("我到光映广场的咖啡店了","对。"),"s",now))
+        val metadataOnly=pair(user,"稍后再说。").let { rows ->
+            listOf(rows.first(),rows.last().copy(activity="到了",location="光映广场的咖啡店"))
+        }
+        assertNull(ConversationActivity.current(metadataOnly,"s",now))
+    }
+
+    @Test fun newestExplicitLocationReplacesThePreviousActivity() {
+        val scene=assertNotNull(ConversationActivity.current(
+            pair("接下来呢", "我们正在客厅看电视。现在我们在光映广场的咖啡店。"),"s",now))
+        assertEquals(ConversationActivity.Kind.ARRIVED,scene.kind)
+        assertEquals("光映广场 · 咖啡店",scene.place)
+    }
+
     @Test fun moveAndExpiry() {
         val rows=pair("我们到了六分街","我们到了六分街，现在正在吃饭")+
             pair("我们已经回到客厅","现在我们在客厅看电视",at=now+1000)
@@ -166,7 +203,24 @@ class ConversationActivity071Test {
         }
     }
 
-    // header 只读：反复调用不得写入任何日程或角色状态（移除 V2 开关后尤其要保证无副作用）。
+    @Test fun headerDistinguishesTheNextSoloPlanFromTheLiveActivity() {
+        val driver = NativeSqliteDriver(RhodesDatabase.Schema, "header-plan", onConfiguration = { it.copy(inMemory = true) })
+        try {
+            val db = RhodesDatabase(driver)
+            driver.execute(null, "INSERT INTO chat_sessions(id,operatorId,operatorName) VALUES ('s','op','test')", 0)
+            val day = NewEriduAgenda(db).day(now)
+            val slot = assertNotNull(IndependentLife(db).plan(Operator("op", "test"), day, day, 0.9, 0.5, 0.5))
+            val reader = ActivityReader(db)
+            val planned = assertNotNull(reader.header("s", slot.start - 1, 0))
+            val running = assertNotNull(reader.header("s", slot.start, 0))
+            assertTrue(Regex("^计划 [0-9]{2}:[0-9]{2} · ").containsMatchIn(planned.first))
+            assertEquals(running.first, planned.first.substringAfter(" · "))
+            assertEquals(slot.start, planned.second)
+            assertEquals(slot.end, running.second)
+        } finally { driver.close() }
+    }
+
+    // 反复读取标题不得写入日程或角色状态。
     @Test fun headerIsReadOnly() {
         val driver=NativeSqliteDriver(RhodesDatabase.Schema,"header-readonly",onConfiguration={it.copy(inMemory=true)})
         try {

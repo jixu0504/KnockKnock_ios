@@ -25,7 +25,7 @@ internal object ConversationActivity {
         READ("阅读",50,listOf("读书","看书","学习","写作业")),
         REST("休息",40,listOf("休息","发呆","放松")),
         TALK("聊天",15,listOf("聊天","谈心","闲聊")),
-        ARRIVED("停留",30,listOf("到了","抵达","来到","到达","走进","回到","回家了"));
+        ARRIVED("停留",30,listOf("到了","刚到","抵达","来到","到达","走进","回到","回家了"));
         val sensitive get() = this == INTIMATE || this == HUG
     }
     data class Scene(val kind:Kind,val place:String,val at:Long,val shared:Boolean,val bookingPlace:String="") {
@@ -36,13 +36,12 @@ internal object ConversationActivity {
 
     private val rooms=listOf("卧室","客厅","厨房","浴室","宿舍","家里","家中","公寓","办公室","训练场","健身房","图书馆","商场","餐厅","拉面店","咖啡店","咖啡馆","电影院","公园","便利店","车里","车内","汽车里","出租车里","车上","街上")
     private val uncertain=Regex("明天|昨天|上次|下次|待会|等会|一会儿|要不要|如果|打算|计划|约好|准备去|想去|想要|想和|想看|想吃|想睡|想亲|想抱|希望|想一起|要去|快到|还在路上去|假装|要是|说过|约在|不想|不打算|不吃|不看|不去|没去|没到|没睡|没吃|没看|还要|打算|计划|将要|可以|一起去|去不去|还没|没有|没在|别去|不在|不想|假如|曾经|回忆|[?？吗]|[「」“”]|\\d点")
-    private val happening=Regex("正在|现在|我在|我们在|在家|在客厅|在卧室|在餐厅|带你来|带你到|跟着你|正坐在|我正|正在|我俩在|咱们在|已经|到了|抵达|走进|回到|睡着|入睡|抱住|吻住|出发|正和|正跟|正陪|正忙着|正吃|正看|正坐")
+    private val happening=Regex("正在|现在|正坐下|刚到|我在|我和你在|我跟你在|我们在|在家|在客厅|在卧室|在餐厅|带你来|带你到|跟着你|正坐在|我正|正在|我俩在|咱们在|已经|到了|抵达|走进|回到|睡着|入睡|抱住|吻住|出发|正和|正跟|正陪|正忙着|正吃|正看|正坐")
     // 主语不是角色本人：第二/第三人称作主语时不得记为角色活动。
     // 前缀排除「和/跟/陪/带/着/与/同/我」，避免把「我和你在客厅」误判成他人主语。
     private val otherSubject=Regex("(^|[^和跟陪带着与同我])(你|他|她|他们|她们)[^，。,.]{0,6}(正|现在|已经)?在")
     private val joint=Regex("我们|我俩|咱俩|咱们|一起|两人|和你|跟你|陪你|带你|跟着你|抱住你|亲吻你")
     private val confirmedResponse=Regex("^(嗯|好|好啊|好呀|行|可以|没问题|当然|对|是啊|收到|我陪你|我在你旁边|这就来|走吧|一起吧)")
-    private val declinedResponse=Regex("不行|不去|不想|不吃|不看|不愿意|没空|拒绝|算了|改天|别去了|取消")
     // 隐含转场：更多「做完了」的写法（原先只认 8 种，漏掉大量「洗完/逛完/忙完」）。
     private val ended=Regex("吃完|看完|睡醒|醒来|结束了|离开了|不再|停下了|起床了|分开了|松开了|洗完|逛完|喝完|玩完|跑完|读完|做完|工作完|打完|聊完|买完|散完|锻炼完|训练完|学完|上完班|开完会|忙完|忙完了|完事了|搞定|收工|下课|散场")
     // 复杂否定与转折：只取「有效」语句判断活动，避免「不是A，而是B」取到被否定的一方。
@@ -50,29 +49,40 @@ internal object ConversationActivity {
     private val contrast=Regex("而是|改成|改成了|换成|换成了|结果|后来|最后|其实|实际上|不过|但是")
     private val clauseSplit=Regex("[，。；！？,.;!?\\n]")
     private fun kind(s:String)=Kind.entries.firstOrNull { k-> k.terms.any { it in s } }
-    /**
-     * 取「有效语句」：先截到最后一个转折词之后，再逐句剔除被否定的分句。
-     * 例：「本来打算去看电影，结果我们在吃饭」→「我们在吃饭」；
-     *     「我不是在看电视，我在看书」→「我在看书」。
-     */
+    private val hardSentence = Regex("[^。！？!?；;\\n]+[。！？!?；;]?")
+    private val conditional = Regex("如果|假如|假设|要是|倘若|只要|等到|假装")
+    private val scheduled = Regex("午后|稍后|等下|待会儿|等一会|接下来|之后|以后|原本|曾经|会去|随后去|再去|考虑(?:要不要|去|和你去)|琢磨去|(?:今天|这会儿)?(?:晚些|晚点|今晚).*(?:去|到)|(?:现在|这就)(?:一起|和你|跟你)?去")
+    private val fullQuotation = Regex("[「『“][^」』”]*[」』”]")
+    private val quoted = Regex("[「」『』“”\"‘’]")
+    private val explicitArrival = Regex("^(?:现在)?(?:我们|我俩|咱俩|咱们|我和你|我跟你)(?:现在|已经)?到[^，。]{1,30}了$")
+    private val strictAffirmation = Regex("^(对|是啊|是的|确实|嗯|嗯嗯)([，。,.！!]|$)")
+    private val nonConfirmation = Regex("不过|但是|不是|没有|可能|也许|恐怕|改天|不行|不去|不想|不吃|不看|不愿意|没空|算了|取消")
+
+    /** Hard punctuation keeps questions and hypotheticals from lending evidence to another sentence. */
     private fun focus(s:String):String {
-        if(s.isBlank()) return ""
-        val c=contrast.findAll(s).lastOrNull()
-        val t=if(c==null) s else s.substring(c.range.last+1)
-        if(t.isBlank()) return ""
-        val kept=t.split(clauseSplit).filter { it.isNotBlank() && !negated.containsMatchIn(it) }
-        return kept.joinToString("，")
+        // Do not split quoted speech on punctuation and accidentally treat it as narration.
+        val safe=s.replace(fullQuotation,"")
+        if(quoted.containsMatchIn(safe)) return ""
+        val sentences=hardSentence.findAll(safe).mapNotNull { match ->
+            val sentence=match.value.trim()
+            if(sentence.isEmpty() || sentence.last() in "？?" ||
+                sentence.contains('吗')) return@mapNotNull null
+            val cleaned=sentence.trimEnd('。','！','!','；',';')
+            val lastContrast=contrast.findAll(cleaned).lastOrNull()
+            val branch=lastContrast?.let { cleaned.substring(it.range.last+1) } ?: cleaned
+            if(conditional.containsMatchIn(branch)) return@mapNotNull null
+            val clauses=branch.split(clauseSplit).map(String::trim).filter { clause ->
+                clause.isNotBlank() && (!negated.containsMatchIn(clause) || clause.startsWith("不再")) &&
+                    (!uncertain.containsMatchIn(clause) || clause=="可以") &&
+                    !scheduled.containsMatchIn(clause) && !otherSubject.containsMatchIn(clause)
+            }
+            clauses.joinToString("，").takeIf(String::isNotBlank)
+        }.toList()
+        return sentences.lastOrNull { text ->
+            happening.containsMatchIn(text) || ended.containsMatchIn(text) || explicitArrival.matches(text)
+        } ?: sentences.lastOrNull().orEmpty()
     }
-    // An unrelated trailing question should not erase an explicit statement.
-    // Keep the question mark if there is no separate declarative sentence.
-    private fun statementBeforeQuestion(text:String):String {
-        if (!text.endsWith("？") && !text.endsWith("?")) return text
-        val boundary=text.lastIndexOf('。')
-        if (boundary < 0 || text.any { it in "“”「」" }) return text
-        val question=text.substring(boundary+1)
-        return if (happening.containsMatchIn(question) || ended.containsMatchIn(question)) text
-            else text.substring(0,boundary)
-    }
+
     private fun place(s:String):String {
         val area=NewEridu.matches(s).singleOrNull()
         val specific=NewEridu.destination(s)
@@ -88,11 +98,11 @@ internal object ConversationActivity {
     }
     // Fulfilment requires the reply to put both participants at the venue in this turn.
     // Status text may still use metadata or inherit a previous venue.
-    private val atVenue=Regex("^(?:我们|我俩|咱俩|咱们|我和你|我跟你)(?:现在|已经)?(?:正在|正坐在|在|到了|抵达了?|到达了?|来到|走进了?|回到)")
+    private val atVenue=Regex("^(?:现在)?(?:我们|我俩|咱俩|咱们|我和你|我跟你)(?:现在|已经)?(?:正在|正坐在|在|到了|抵达了?|到达了?|来到|走进了?|回到)")
     private val bookingTimeQualifier=Regex("午后|稍后|一会|随后|接下来|之后|以后|等到|原本|刚才|刚刚|曾|再去|想|准备|将|会去|打算")
     private fun bookingPlace(reply:String):String =
         reply.split(clauseSplit).map { it.trim() }.filter { clause ->
-            atVenue.containsMatchIn(clause) && !uncertain.containsMatchIn(clause) &&
+            (atVenue.containsMatchIn(clause) || explicitArrival.matches(clause)) && !uncertain.containsMatchIn(clause) &&
                 !negated.containsMatchIn(clause) && !bookingTimeQualifier.containsMatchIn(clause)
         }.map(::place).filter(String::isNotBlank).distinct().singleOrNull().orEmpty()
 
@@ -142,40 +152,39 @@ internal object ConversationActivity {
             val u=user ?: continue
             user=null
             if(m.timestamp-u.timestamp !in 0..30*MIN) continue
-            val reply=statementBeforeQuestion(visible(m).trimEnd())
-            val b=statementBeforeQuestion(visible(u).trimEnd())
+            val rawReply=visible(m).trimEnd()
+            val reply=focus(rawReply)
+            val fb=focus(visible(u))
             val lastEnd=ended.findAll(reply).lastOrNull()
-            val a=if(lastEnd==null) reply else reply.substring(lastEnd.range.last+1)
-            // 有效语句：剔除被否定分句、只取最后一个转折之后的描述。
-            val fa=focus(a)
-            val fb=focus(b)
+            val fa=if(lastEnd==null) reply else reply.substring(lastEnd.range.last+1).trimStart('，')
             val together=m.mode=="offline" && u.mode=="offline"
-            if(lastEnd!=null && !uncertain.containsMatchIn(reply)){
+            if(lastEnd!=null){
                 prior=null
                 scenes.add(Scene(Kind.TALK,"",m.timestamp,false))
             }
-            if(fa.isBlank() || uncertain.containsMatchIn(fa) || reply.any { it == '?' || it == '？' }) continue
-            val direct=happening.containsMatchIn(a) && !otherSubject.containsMatchIn(fa)
-            val userDeclarative=b.none { it == '?' || it == '？' } && !uncertain.containsMatchIn(fb)
-            val userNow=together && userDeclarative && happening.containsMatchIn(b)
+            if(fa.isBlank()) continue
+            val direct=happening.containsMatchIn(fa) || explicitArrival.matches(fa)
+            val userNow=together && (happening.containsMatchIn(fb) || explicitArrival.matches(fb))
             val metadata=kind(m.activity)
-            val fromUser=if(userNow) kind(fb) else null
+            val fromUser=if(userNow) kind(fb) ?: Kind.ARRIVED.takeIf { place(fb).isNotBlank() } else null
             val fromReply=kind(fa)
+            val confirmsShared=userNow && joint.containsMatchIn(fb) &&
+                !nonConfirmation.containsMatchIn(rawReply) && !uncertain.containsMatchIn(rawReply) &&
+                !scheduled.containsMatchIn(rawReply) && !conditional.containsMatchIn(rawReply) &&
+                confirmedResponse.containsMatchIn(fa) &&
+                (fromUser!=Kind.ARRIVED || strictAffirmation.containsMatchIn(rawReply))
             val action=when {
-                userNow && fromUser!=null && (fromUser==fromReply || fromUser==metadata) -> fromUser
-                // 线下共同活动可由用户说清楚、角色简短确认，不要求角色重复活动词。
-                userNow && fromUser!=null && fromReply==null && confirmedResponse.containsMatchIn(fa) &&
-                    !declinedResponse.containsMatchIn(fa) -> fromUser
                 direct && fromReply!=null -> fromReply
-                userNow && fromUser==Kind.ARRIVED && place(fb).isNotBlank() && place(fb)==place(m.location) -> Kind.ARRIVED
-                // 隐含转场：动作已结束、当前只交代了新地点 → 记为停留，避免场景丢失。
-                direct && fromReply==null && place(fa).isNotBlank() -> Kind.ARRIVED
+                // An explicit current location takes priority over an earlier activity in the turn.
+                direct && place(fa).isNotBlank() -> Kind.ARRIVED
+                // An affirmative reply can corroborate current offline activity, never metadata alone.
+                confirmsShared && fromUser!=null && !fromUser.sensitive && fromReply==null -> fromUser
                 else -> continue
             }
-            val shared=together && (userNow || joint.containsMatchIn(a)) &&
-                (joint.containsMatchIn(a) || joint.containsMatchIn(b) && userDeclarative)
+            val shared=together && (userNow || joint.containsMatchIn(fa)) &&
+                (joint.containsMatchIn(fa) || joint.containsMatchIn(fb))
             if(action.sensitive && !shared) continue
-            if(!together && joint.containsMatchIn(a) && action !in listOf(Kind.TV,Kind.GAME,Kind.TALK)) continue
+            if(!together && joint.containsMatchIn(fa) && action !in listOf(Kind.TV,Kind.GAME,Kind.TALK)) continue
             val replyPlace=place(fa)
             val userPlace=if(userNow && shared) place(fb) else ""
             val confirmed=when {
@@ -187,7 +196,7 @@ internal object ConversationActivity {
             val prev=prior?.takeIf { m.timestamp < it.until && it.kind!=Kind.TRAVEL }
             val location=confirmed.ifEmpty { if(metadata==action) place(m.location) else "" }
                 .ifEmpty { if(action==Kind.ARRIVED) "" else prev?.place.orEmpty() }
-            val explicitBookingPlace=if(shared && !action.sensitive) bookingPlace(a) else ""
+            val explicitBookingPlace=if(shared && !action.sensitive) bookingPlace(fa) else ""
             val scene=Scene(action,location.takeIf { compatible(action,it) }.orEmpty(),m.timestamp,shared,
                 explicitBookingPlace.takeIf { compatible(action,it) }.orEmpty())
             prior=scene
@@ -242,26 +251,18 @@ internal class ActivityReader(private val db:com.rhodes.privatechat.shared.db.Rh
         val rows = degrade { window(session, maxOf(restart, now - 8 * 3600000L), now + 1) }.orEmpty()
         val scene = degrade { ConversationActivity.current(rows, session, now) }
         if(scene!=null) return scene.label to scene.until
-        val slots=degrade {
-            val day=NewEriduAgenda(db).day(now)
-            listOfNotNull(IndependentLife(db).peek(id,day,now),IndependentLife(db,true).peek(id,day,now))
-        } ?: emptyList()
-        val running=slots.firstOrNull { it.phase==IndependentLife.Phase.RUNNING }
-        if(running!=null) {
-            val action=when(running.activity) {
-                IndependentLife.Activity.REST -> "休息"
-                IndependentLife.Activity.NOTICE -> "观察周围"
-                IndependentLife.Activity.SORT -> "整理物品"
-                IndependentLife.Activity.PRACTICE -> "练习基本功"
-                IndependentLife.Activity.NOTE -> "写随笔"
-                IndependentLife.Activity.STRETCH -> "舒展身体"
-            }
-            return listOf(running.place,action).filter(String::isNotBlank).joinToString(" · ") to running.end
-        }
+        val day = NewEriduAgenda(db).day(now)
+        val slots = degrade {
+            listOfNotNull(IndependentLife(db).peek(id, day, now), IndependentLife(db, true).peek(id, day, now))
+        }.orEmpty()
+        val running = slots.firstOrNull { it.phase == IndependentLife.Phase.RUNNING }
+        if (running != null) return running.headerLabel() to running.end
         val next = slots.filter { it.phase == IndependentLife.Phase.PLANNED }.minByOrNull { it.start }
         if (next != null) {
-            val place = next.place.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
-            return "稍后有个人安排$place" to next.start
+            val minutes = (next.start - day) / 60000L
+            val time = (minutes / 60).toString().padStart(2, '0') + ":" +
+                (minutes % 60).toString().padStart(2, '0')
+            return "计划 $time · ${next.headerLabel()}" to next.start
         }
         val recent = degrade { ConversationActivity.timeline(rows, session, now).lastOrNull() }
         if (recent != null && !recent.kind.sensitive && recent.kind != ConversationActivity.Kind.TALK &&
@@ -269,5 +270,17 @@ internal class ActivityReader(private val db:com.rhodes.privatechat.shared.db.Rh
             return "近期：${recent.label}" to (recent.until + 2 * 3600000L)
         }
         return "暂无近况" to 0L
+    }
+
+    private fun IndependentLife.Slot.headerLabel(): String {
+        val action=when(activity) {
+            IndependentLife.Activity.REST -> "休息"
+            IndependentLife.Activity.NOTICE -> "观察周围"
+            IndependentLife.Activity.SORT -> "整理物品"
+            IndependentLife.Activity.PRACTICE -> "练习基本功"
+            IndependentLife.Activity.NOTE -> "写随笔"
+            IndependentLife.Activity.STRETCH -> "舒展身体"
+        }
+        return listOf(place, action).filter(String::isNotBlank).joinToString(" · ")
     }
 }

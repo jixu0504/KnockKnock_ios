@@ -1420,9 +1420,9 @@ private struct ConversationTitle: View {
         .accessibilityElement(children: .combine)
         .task(id: "\(sessionID)|\(latest)|\(count)|\(mode)|\(streaming)|\(phase)|\(activityRevision)") {
             guard phase == .active else { return }
-            if streaming {
-                // Keep one deadline wake even when no new evidence is read during streaming.
-                guard owner == sessionID, loadedRevision == activityRevision, expiresAt > 0 else { return }
+            if streaming, owner == sessionID, loadedRevision == activityRevision {
+                // Before the next reply commits, keep the existing status until it expires.
+                guard expiresAt > 0 else { return }
                 let delay = remaining
                 if delay > 0, delay < 86400 {
                     do { try await Task.sleep(for: .seconds(delay)) } catch { return }

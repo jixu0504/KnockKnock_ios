@@ -130,6 +130,7 @@ final class ChatViewModel: ObservableObject {
     private var cancellable: ChatSendHandle?
     private var nextTempID: Int64 = -1
     private var streamingMessageID: Int64?
+    private var activityRefreshMessageID: Int64?
     /// 下一页游标（shared 侧 nextBeforeId；0 表示没有更早）
     private var historyCursor: Int64 = 0
     /// 首屏滚动到底后由视图开启分页（避免初始布局误触发预加载）
@@ -983,12 +984,20 @@ final class ChatViewModel: ObservableObject {
         return id
     }
 
+    // Both bridge callbacks arrive after the visible reply has been stored.
+    private func refreshActivityAfterReply(_ id: Int64) {
+        guard activityRefreshMessageID != id else { return }
+        activityRefreshMessageID = id
+        activityRevision &+= 1
+    }
+
     /// T59 流式：整包落库后桥先回调可见段（旁白/台词交错），再按 2 字/20ms 回调 delta。
     /// 这里只累计「已到达字符数」；每段的展示前缀由 [ChatDisplayItemBuilder] 按段长度切分，
     /// 因此前面的段先完整出现，最后一段随 delta 增长（每段独立气泡）。
     private func appendDelta(_ delta: String) {
         guard let id = streamingMessageID,
               let index = messages.firstIndex(where: { $0.id == id }) else { return }
+        if !delta.isEmpty { refreshActivityAfterReply(id) }
         if messages[index].typedCharacters == Int.max {
             messages[index].typedCharacters = 0
         }
@@ -1004,6 +1013,7 @@ final class ChatViewModel: ObservableObject {
         guard let id = streamingMessageID,
               let index = messages.firstIndex(where: { $0.id == id }) else { return }
         guard !segments.isEmpty else { return }
+        refreshActivityAfterReply(id)
         messages[index].segments = segments
         if messages[index].typedCharacters == Int.max {
             messages[index].typedCharacters = 0
