@@ -24,6 +24,11 @@ class ConversationActivity071Test {
         assertNull(ConversationActivity.current(pair("今天怎么样", "我正在吃拉面？"), "s", now))
         assertNull(ConversationActivity.current(pair("今天怎么样", "你说“我正在吃拉面。你今天顺利吗？”"), "s", now))
     }
+    @Test fun userQuestionAndGenericAcknowledgementDoNotCreateAnActivity() {
+        assertNull(ConversationActivity.current(pair("我们正在吃拉面？", "嗯。"), "s", now))
+        assertEquals(ConversationActivity.Kind.MEAL,
+            ConversationActivity.current(pair("我们正在吃拉面。你今天顺利吗？", "嗯。"), "s", now)?.kind)
+    }
     @Test fun moveAndExpiry() {
         val rows=pair("我们到了六分街","我们到了六分街，现在正在吃饭")+
             pair("我们已经回到客厅","现在我们在客厅看电视",at=now+1000)
@@ -84,6 +89,38 @@ class ConversationActivity071Test {
             assertNull(reader.current("s","unrelated",slot.start,0))
             assertEquals(IndependentLife.Phase.CANCELLED,solo.read("op",day,slot.end)?.phase)
             assertNull(solo.yesterdayReflection("op",day+86400000,day+86400001))
+        } finally { driver.close() }
+    }
+
+    @Test fun newerSessionsOutsideTheSlotWindowCannotHideAnOverlap() {
+        val driver=NativeSqliteDriver(RhodesDatabase.Schema,"slot-window",onConfiguration={it.copy(inMemory=true)})
+        try {
+            val db=RhodesDatabase(driver)
+            fun session(sid:String, owner:String, previewAt:Long) {
+                driver.execute(null,"INSERT INTO chat_sessions(id,operatorId,operatorName,lastTime) VALUES ('$sid','$owner','test',$previewAt)",0)
+            }
+            fun turn(sid:String, sequence:Int, at:Long, mode:String="offline") {
+                pair("晚安","我已经在卧室睡着了",mode,at).forEach { m ->
+                    db.chatMessagesQueries.insertMessage(sequence*10L+m.id,sid,"",m.senderName,
+                        m.content,m.type,m.mode,"","","","","",0,m.timestamp,if(m.isMe) 1 else 0)
+                }
+            }
+            val at=now+60*60000L
+            session("s","op",now)
+            turn("s",0,now)
+            for (i in 1..4) {
+                session("newer$i","op",at+60000L*i)
+                turn("newer$i",i,at+60000L*i)
+            }
+            session("group-other","group-owner",now)
+            turn("group-other",5,now)
+            session("director","director-owner",now)
+            turn("director",6,now,"director")
+            val reader=ActivityReader(db)
+            assertTrue(reader.occupied("op",at))
+            assertFalse(reader.occupied("group-owner",at))
+            assertFalse(reader.occupied("director-owner",at))
+            assertFalse(reader.occupied("unrelated",at))
         } finally { driver.close() }
     }
 

@@ -141,5 +141,16 @@ AND type IN ('text','ai_json') AND mode <> 'director'
 ORDER BY timestamp DESC, id DESC LIMIT ?;
 
 activitySessions:
-SELECT id FROM chat_sessions WHERE operatorId = ? AND members = ''
-AND id NOT LIKE 'group%' AND id NOT LIKE 'tmpgroup%' ORDER BY lastTime DESC LIMIT 4;
+SELECT s.id FROM chat_sessions s WHERE s.operatorId = :operatorId AND s.members = ''
+AND s.id NOT LIKE 'group%' AND s.id NOT LIKE 'tmpgroup%'
+AND EXISTS (
+    SELECT 1 FROM chat_messages m WHERE m.sessionId = s.id
+    AND m.timestamp >= :earliest AND m.timestamp < :untilTime
+    AND m.isMe = 0 AND m.type IN ('text','ai_json') AND m.mode <> 'director'
+)
+ORDER BY (
+    SELECT m.timestamp FROM chat_messages m WHERE m.sessionId = s.id
+    AND m.timestamp >= :earliest AND m.timestamp < :untilTime
+    AND m.isMe = 0 AND m.type IN ('text','ai_json') AND m.mode <> 'director'
+    ORDER BY m.timestamp DESC, m.id DESC LIMIT 1
+) DESC, s.id ASC LIMIT 4;

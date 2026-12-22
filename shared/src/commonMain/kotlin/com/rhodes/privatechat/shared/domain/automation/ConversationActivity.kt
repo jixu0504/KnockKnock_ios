@@ -133,7 +133,7 @@ internal object ConversationActivity {
             user=null
             if(m.timestamp-u.timestamp !in 0..30*MIN) continue
             val reply=statementBeforeQuestion(visible(m).trimEnd())
-            val b=visible(u)
+            val b=statementBeforeQuestion(visible(u).trimEnd())
             val lastEnd=ended.findAll(reply).lastOrNull()
             val a=if(lastEnd==null) reply else reply.substring(lastEnd.range.last+1)
             // 有效语句：剔除被否定分句、只取最后一个转折之后的描述。
@@ -146,7 +146,8 @@ internal object ConversationActivity {
             }
             if(fa.isBlank() || uncertain.containsMatchIn(fa) || reply.any { it == '?' || it == '？' }) continue
             val direct=happening.containsMatchIn(a) && !otherSubject.containsMatchIn(fa)
-            val userNow=together && !uncertain.containsMatchIn(fb) && happening.containsMatchIn(b)
+            val userDeclarative=b.none { it == '?' || it == '？' } && !uncertain.containsMatchIn(fb)
+            val userNow=together && userDeclarative && happening.containsMatchIn(b)
             val metadata=kind(m.activity)
             val fromUser=if(userNow) kind(fb) else null
             val fromReply=kind(fa)
@@ -162,7 +163,7 @@ internal object ConversationActivity {
                 else -> continue
             }
             val shared=together && (userNow || joint.containsMatchIn(a)) &&
-                (joint.containsMatchIn(a) || joint.containsMatchIn(b) && !uncertain.containsMatchIn(fb))
+                (joint.containsMatchIn(a) || joint.containsMatchIn(b) && userDeclarative)
             if(action.sensitive && !shared) continue
             if(!together && joint.containsMatchIn(a) && action !in listOf(Kind.TV,Kind.GAME,Kind.TALK)) continue
             val replyPlace=place(fa)
@@ -208,10 +209,13 @@ internal class ActivityReader(private val db:com.rhodes.privatechat.shared.db.Rh
     }
 
     // Only a boolean leaves the original conversation. An overlapping solo plan cannot be credited.
-    fun occupied(id:String,at:Long):Boolean =
-        db.chatMessagesQueries.activitySessions(id).executeAsList().any { session ->
-            ConversationActivity.current(window(session,at-8*3600000L,at+1),session,at)!=null
+    fun occupied(id:String,at:Long):Boolean {
+        val from=at-8*3600000L
+        val until=at+1
+        return db.chatMessagesQueries.activitySessions(id,from,until).executeAsList().any { session ->
+            ConversationActivity.current(window(session,from,until),session,at)!=null
         }
+    }
 
     // The header is a read-only status line. A missing or broken source must degrade to a neutral status
     // instead of nullifying the whole row, otherwise the title bar silently loses its activity line.
