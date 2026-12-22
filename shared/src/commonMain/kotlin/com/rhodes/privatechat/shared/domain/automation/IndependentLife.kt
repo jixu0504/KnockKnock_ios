@@ -168,8 +168,11 @@ internal class IndependentLife(private val db: RhodesDatabase, private val secon
         val lines = mutableListOf<String>()
         if (at != null && at+120*MIN > now)
             lines.add("约定留空 " + time(at) + "–" + time(at+120*MIN) + " · " + booking.cause)
-        val next = events.latestOuting(op.id,(day+DAY).toString()).executeAsOneOrNull()
-        next?.decision_id?.toLongOrNull()?.let { lines.add("明天约定 " + time(it-DAY) + " · " + next.cause) }
+        for ((index,label) in listOf("明天","后天").withIndex()) {
+            val offset = (index+1)*DAY
+            val next = events.latestOuting(op.id,(day+offset).toString()).executeAsOneOrNull()
+            next?.decision_id?.toLongOrNull()?.let { lines.add("${label}约定 " + time(it-offset) + " · " + next.cause) }
+        }
         val slots = listOfNotNull(peek(op.id,day,now),IndependentLife(db,true).peek(op.id,day,now))
         for (slot in slots) {
             val reserved = slot.phase == Phase.PLANNED && at != null && at < slot.end && at + 120*MIN > slot.start

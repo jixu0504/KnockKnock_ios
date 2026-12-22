@@ -70,6 +70,29 @@ class ProactiveDeliveryServiceTest {
     }
 
     @Test
+    fun soloGroundingDoesNotRepeatAfterDatabaseCommitBeforeSettingsWrite() {
+        fun grounding(committed: String?): String? {
+            val store = FakeStore().apply { committed?.let(this.committed::add) }
+            val settings = newSettings()
+            var soloActivity: String? = null
+            val service = ProactiveDeliveryService(
+                store, settings, ProactiveReplyGenerator {
+                    soloActivity = it.soloActivity
+                    ProactiveGenerationResult.Success("{}", "synthetic")
+                },
+                recentSoloActivity = { _, _ -> "independent activity" },
+            )
+            val next = privateEntry(DailyContentPlanner.KIND_PRIVATE_SECOND).copy(id = "private:op1:1")
+            assertEquals(0, DailyContentPlanner.perOperatorSentToday(settings, cycle, "op1"))
+            assertTrue(runDeliver(service, next) is DeliveryOutcome.Delivered)
+            return soloActivity
+        }
+        assertEquals(null, grounding("$cycle:private:op1:0"))
+        assertEquals("independent activity", grounding("$cycle:private:other:0"))
+        assertEquals("independent activity", grounding("2000-01-01:private:op1:0"))
+    }
+
+    @Test
     fun crossDayEntryIsSkipped() {
         val store = FakeStore()
         val settings = newSettings()
@@ -283,6 +306,12 @@ class ProactiveDeliveryServiceTest {
         override suspend fun getLongTermImpression(operatorId: String): String? = impression
         override suspend fun getActiveDispatchOperatorIds(): Set<String> = dispatched
 
+        val committed = mutableSetOf<String>()
+
+        override suspend fun hasCommittedPrivateDelivery(cycle: String, operatorId: String): Boolean =
+            listOf("$cycle:private:$operatorId:0", "$cycle:private:$operatorId:1", "$cycle:followUp:$operatorId")
+                .any { it in committed }
+
         override suspend fun commitAiJsonDelivery(
             deliveryId: String,
             claimedAt: Long,
@@ -297,6 +326,7 @@ class ProactiveDeliveryServiceTest {
         ): Long {
             sent += SentRecord(json, "ai_json", false, mode, emotion, state, location)
             unread++
+            committed += deliveryId
             completeDelivery(deliveryId, timestamp)
             return nextId++
         }

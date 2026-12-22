@@ -50,15 +50,17 @@ class Agenda071Test {
             var now = day + 9*3600000
             var n = 1L
             for (id in listOf("a","b")) driver.execute(null,"INSERT INTO chat_sessions(id,operatorId,operatorName) VALUES ('$id','op','test')",0)
-            fun turn(user:String,ai:String="好呀！",sid:String="a"): Boolean {
+            fun turn(user:String,ai:String="好呀！",sid:String="a",aiMode:String="online"): Boolean {
                 n += 2
                 now += 1000
-                fun message(i:Long,body:String,me:Long) = db.chatMessagesQueries.insertMessage(i,sid,"","test",body,if (body.startsWith("{")) "ai_json" else "text","online","","","","","",0,now,me)
+                fun message(i:Long,body:String,me:Long) = db.chatMessagesQueries.insertMessage(i,sid,"","test",body,if (body.startsWith("{")) "ai_json" else "text",if (me==0L) aiMode else "online","","","","","",0,now,me)
                 message(n,user,1)
                 message(n+1,ai,0)
                 return planner.afterReply(sid,setOf(n),n+1,now)
             }
             fun hint() = planner.privateHint("op","a",now)
+            assertFalse(turn("今天下午三点一起去六分街吧",aiMode="director"))
+            assertEquals("",hint())
             assertFalse(turn("如果明天下午三点一起去六分街呢"))
             assertFalse(turn("今天下午三点一起去六分街吧","好，不过没空"))
             assertFalse(turn("今天下午三点一起去六分街吧","""{"segments":[{"type":"narration","content":"好呀！"}]}"""))

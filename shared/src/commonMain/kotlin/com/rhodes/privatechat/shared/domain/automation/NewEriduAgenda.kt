@@ -132,7 +132,7 @@ internal class NewEriduAgenda(private val db: RhodesDatabase) {
             if (chat.members.isNotBlank() || chat.operatorId.isBlank()) return@transactionWithResult false
             val messages = db.chatMessagesQueries
             val ai = messages.getMessageById(reply).executeAsOneOrNull() ?: return@transactionWithResult false
-            if (ai.sessionId != session || ai.isMe != 0L || ai.type !in setOf("text","ai_json") || now-ai.timestamp !in 0..10*MIN) return@transactionWithResult false
+            if (ai.sessionId != session || ai.isMe != 0L || ai.mode == "director" || ai.type !in setOf("text","ai_json") || now-ai.timestamp !in 0..10*MIN) return@transactionWithResult false
             val spoken = if (ai.type == "text") ai.content else {
                 if (ai.content.length > 32768) return@transactionWithResult false
                 runCatching {

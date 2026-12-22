@@ -67,6 +67,49 @@ class LifeEffects071Test {
         } finally { driver.close() }
     }
 
+    @Test fun nextDayReconcilesExistingActivityOnce() = runBlocking {
+        val driver = NativeSqliteDriver(RhodesDatabase.Schema,"life-midnight",onConfiguration={it.copy(inMemory=true)})
+        try {
+            val db = RhodesDatabase(driver)
+            val memory = MemoryV2Repository(DatabaseWrapper().also { it.injectForTest(db) })
+            val state = CharacterStateRepository(db)
+            val hour = 3600000L
+            val day = 1728000000000L - 8*hour
+            val now = day + 24*hour
+            val op = (0..100).map { Operator("midnight$it","合成",activityLevel=1f) }.first {
+                (DailyContentPlanner.stableHash("life1|${it.id}|$day")/660)%3 == 0L
+            }
+            val slot = assertNotNull(IndependentLife(db).plan(op,day,day+21*hour,1.0,0.5,0.5))
+            assertEquals(IndependentLife.Activity.PRACTICE,slot.activity)
+            assertNull(state.getStateRow(op.id))
+
+            LifeCoordinator(db,memory).advance(op,now,true)
+            val settled = assertNotNull(state.getStateRow(op.id))
+            val item = memory.getActiveMemoryItemsByLevel("operator",op.id,MemoryLevel.L3,now).single()
+            assertEquals(slot.end,item.createdAt)
+            assertEquals(MemorySourceKind.SELF_ACTIVITY,item.sourceKind)
+            assertEquals("private", item.privacy)
+            assertNotNull(IndependentLife(db).yesterdayReflection(op.id,now,now))
+
+            LifeCoordinator(db,memory).advance(op,now,true)
+            assertEquals(settled.revision,state.getStateRow(op.id)?.revision)
+            assertEquals(1,memory.getActiveMemoryItemsByLevel("operator",op.id,MemoryLevel.L3,now).size)
+            assertNull(IndependentLife(db,true).peek(op.id,day,now))
+
+            val interrupted = op.copy(id="interrupted")
+            val interruptedSlot = assertNotNull(IndependentLife(db).plan(interrupted,day,day+21*hour,1.0,0.5,0.5))
+            IndependentLife(db).reserve(interrupted.id,day,interruptedSlot.start,"六分街",day+21*hour)
+            LifeCoordinator(db,memory).advance(interrupted,now,true)
+            assertNull(state.getStateRow(interrupted.id))
+            assertNull(IndependentLife(db).yesterdayReflection(interrupted.id,now,now))
+
+            val stale = op.copy(id="stale")
+            IndependentLife(db).plan(stale,day,day,1.0,0.5,0.5)
+            LifeCoordinator(db,memory).advance(stale,now+12*hour,true)
+            assertNull(state.getStateRow(stale.id))
+        } finally { driver.close() }
+    }
+
     @Test fun twoSlotsAndReplay() = runBlocking {
         val driver = NativeSqliteDriver(RhodesDatabase.Schema,"life-effects",onConfiguration={it.copy(inMemory=true)})
         try {

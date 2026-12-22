@@ -95,6 +95,7 @@ interface ProactiveDeliveryStore {
     suspend fun getShortTermSummary(sessionId: String): String?
     suspend fun getLongTermImpression(operatorId: String): String?
     suspend fun getActiveDispatchOperatorIds(): Set<String>
+    suspend fun hasCommittedPrivateDelivery(cycle: String, operatorId: String): Boolean
     /** Writes the message, unread count and delivery receipt in one transaction. */
     suspend fun commitAiJsonDelivery(
         deliveryId: String,
@@ -252,7 +253,8 @@ class ProactiveDeliveryService(
                 nowLabel = PromptClock.beijingPromptTime(timestamp = Instant.fromEpochMilliseconds(if (preparing) entry.at else nowMs)),
                 kind = if (isFollowUp) ProactiveMessageComposer.KIND_FOLLOW_UP else ProactiveMessageComposer.KIND_PRIVATE,
                 previousProactiveText = previousProactiveText,
-                soloActivity = if (!isFollowUp && DailyContentPlanner.perOperatorSentToday(settings,cycle,op.id) == 0)
+                soloActivity = if (!isFollowUp && DailyContentPlanner.perOperatorSentToday(settings,cycle,op.id) == 0 &&
+                    !store.hasCommittedPrivateDelivery(cycle,op.id))
                     recentSoloActivity?.invoke(op,nowMs) else null,
                 styleKey = com.rhodes.privatechat.shared.prompt.AutoContentStyles.proactiveStyleKey(settings),
             )

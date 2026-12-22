@@ -19,5 +19,13 @@ UPDATE daily_deliveries SET status = 'succeeded', updatedAt = ? WHERE deliveryId
 markDeliveryPending:
 UPDATE daily_deliveries SET status = 'pending', updatedAt = ? WHERE deliveryId = ?;
 
+-- A separate marker distinguishes a committed message from a skipped or failed terminal receipt.
+-- Preserve the original receipt status so an older binary cannot reclaim it after downgrade.
+markPrivateMessageCommitted:
+INSERT OR IGNORE INTO daily_deliveries(deliveryId, status, updatedAt) VALUES (?, 'succeeded', ?);
+
+hasPrivateMessageCommit:
+SELECT EXISTS(SELECT 1 FROM daily_deliveries WHERE deliveryId IN (?, ?, ?));
+
 deleteAllDailyDeliveries:
 DELETE FROM daily_deliveries;

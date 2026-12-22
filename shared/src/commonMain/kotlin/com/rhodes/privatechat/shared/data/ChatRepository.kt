@@ -74,6 +74,15 @@ class ChatRepository(private val wrapper: DatabaseWrapper, settings: SettingsRep
         }
     }
 
+    internal suspend fun hasCommittedPrivateDelivery(cycle: String, operatorId: String): Boolean =
+        withContext(DatabaseDispatcher.dispatcher) {
+            wrapper.database.dailyDeliveriesQueries.hasPrivateMessageCommit(
+                "private-commit:$cycle:private:$operatorId:0",
+                "private-commit:$cycle:private:$operatorId:1",
+                "private-commit:$cycle:followUp:$operatorId",
+            ).executeAsOne()
+        }
+
     suspend fun completeDailyDelivery(deliveryId: String, now: Long) = withContext(Dispatchers.Default) {
         wrapper.database.dailyDeliveriesQueries.markDeliverySucceeded(now, deliveryId)
     }

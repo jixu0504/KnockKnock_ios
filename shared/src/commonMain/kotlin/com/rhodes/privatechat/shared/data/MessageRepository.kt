@@ -202,6 +202,7 @@ class MessageRepository(
                     insertMessageAndUpdatePreview(sessionId, message)
                     db.chatSessionsQueries.incrementUnread(1L, sessionId)
                     db.dailyDeliveriesQueries.markDeliverySucceeded(message.timestamp, deliveryId)
+                    db.dailyDeliveriesQueries.markPrivateMessageCommitted("private-commit:$deliveryId", message.timestamp)
                 }
             }
         }

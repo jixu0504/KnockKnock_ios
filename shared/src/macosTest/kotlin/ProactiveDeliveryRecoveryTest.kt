@@ -23,7 +23,7 @@ class ProactiveDeliveryRecoveryTest {
             driver.execute(null, "INSERT INTO chat_sessions(id, operatorId, operatorName) VALUES ('s', 'role', 'test')", 0)
             val originalAt = 1_000L
             val resumedAt = originalAt + DailyContentPlanner.DELIVERY_LEASE_MS
-            val deliveryId = "test:private"
+            val deliveryId = "test:private:role:0"
             assertTrue(repository.claimDailyDelivery(deliveryId, originalAt))
             assertFalse(repository.claimDailyDelivery(deliveryId, resumedAt - 1))
             assertTrue(repository.claimDailyDelivery(deliveryId, resumedAt))
@@ -37,10 +37,18 @@ class ProactiveDeliveryRecoveryTest {
                 WHEN NEW.status = 'succeeded' BEGIN SELECT RAISE(ABORT, 'test'); END
             """.trimIndent(), 0)
             assertFails { repository.commitProactiveMessage(deliveryId, resumedAt, "s", message) }
+            assertFalse(repository.hasCommittedPrivateDelivery("test", "role"))
             assertEquals("running", db.dailyDeliveriesQueries.getDelivery(deliveryId).executeAsOne().status)
             driver.execute(null, "DROP TRIGGER fail_receipt", 0)
             repository.commitProactiveMessage(deliveryId, resumedAt, "s", message)
             assertEquals("succeeded", db.dailyDeliveriesQueries.getDelivery(deliveryId).executeAsOne().status)
+            val restarted = ChatRepository(wrapper, SettingsRepository(PromptTestSettings()))
+            assertTrue(restarted.hasCommittedPrivateDelivery("test", "role"))
+            assertFalse(restarted.hasCommittedPrivateDelivery("test", "other"))
+            assertFalse(restarted.hasCommittedPrivateDelivery("next", "role"))
+            assertTrue(repository.claimDailyDelivery("test:private:skipped:0", resumedAt))
+            repository.completeDailyDelivery("test:private:skipped:0", resumedAt)
+            assertFalse(restarted.hasCommittedPrivateDelivery("test", "skipped"))
             assertFalse(repository.claimDailyDelivery(deliveryId, resumedAt + DailyContentPlanner.DELIVERY_LEASE_MS))
             assertFails { repository.commitProactiveMessage(deliveryId, resumedAt, "s", message.copy(id = 2)) }
         } finally {

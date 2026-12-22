@@ -30,11 +30,10 @@ internal class LifeCoordinator(private val db: RhodesDatabase, private val memor
             val profile = (definitions.getActive(id) as? ActiveDefinitionLookup.Valid)?.profile
             fun trait(key: String) = profile?.coreTraits?.firstOrNull { it.id == key }?.level
                 ?: profile?.socialTraits?.firstOrNull { it.id == key }?.level ?: 0.5
-            val morning = first.plan(op,day,now,initial.decayed.energy,trait("curiosity"),trait("reserve"))
             var latest: IndependentLife.Slot? = null
             fun settle(slot: IndependentLife.Slot?) {
                 if (slot?.phase != IndependentLife.Phase.DONE) return
-                latest = slot
+                if (latest?.end?.let { it > slot.end } != true) latest = slot
                 val age = now-slot.end
                 if (age !in 0..12*HOUR) return
                 val token = "solo-${slot.start}"
@@ -66,6 +65,18 @@ internal class LifeCoordinator(private val db: RhodesDatabase, private val memor
                     })
                 check(result is CharacterStateRepository.ApplyStateResult.Applied) { "life state not applied" }
             }
+            // Reconcile only yesterday's existing plans within the same effect window.
+            // Do not create old plans or reschedule interrupted plans into the past.
+            val yesterday = day-24*HOUR
+            if (now-day < 12*HOUR) {
+                for (life in listOf(first, second)) {
+                    val prior = life.peek(id,yesterday,now)
+                    if (prior != null && now-prior.end in 0..12*HOUR) {
+                        settle(life.read(id,yesterday,now))
+                    }
+                }
+            }
+            val morning = first.plan(op,day,now,states.readGlobal(id,now).decayed.energy,trait("curiosity"),trait("reserve"))
             settle(morning)
             val energy = states.readGlobal(id,now).decayed.energy
             val evening = second.plan(op,day,now,energy,trait("curiosity"),trait("reserve"),morning)
