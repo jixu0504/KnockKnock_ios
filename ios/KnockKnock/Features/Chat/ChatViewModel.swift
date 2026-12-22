@@ -59,6 +59,8 @@ enum ChatDemoOverrides {
 @MainActor
 final class ChatViewModel: ObservableObject {
     @Published private(set) var messages: [ChatMessage] = []
+    // Successful persisted edits can change activity evidence without changing message IDs.
+    @Published private(set) var activityRevision = 0
     @Published var draft: String = ""
     @Published private(set) var isStreaming = false
     @Published private(set) var session: SessionItem?
@@ -800,6 +802,7 @@ final class ChatViewModel: ObservableObject {
                 showFeedback("\(name)失败")
                 SelfTestLog.add("chat ops \(name) FAILED error=\(error)")
             } else {
+                activityRevision &+= 1
                 showFeedback("\(name)完成")
                 SelfTestLog.add("chat ops \(name) ok")
                 // 同步接入点 3：本地写入（删除 / 撤回等）后触发（空实现，零副作用）

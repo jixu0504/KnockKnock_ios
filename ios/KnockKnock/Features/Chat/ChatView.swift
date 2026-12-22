@@ -387,7 +387,8 @@ struct ChatView: View {
                 .accessibilityHidden(true)
             ConversationTitle(name: model.title, sessionID: model.sessionIdForAutomation,
                               latest: model.messages.last?.id ?? 0, count: model.messages.count,
-                              mode: model.mode, streaming: model.isStreaming)
+                              mode: model.mode, streaming: model.isStreaming,
+                              activityRevision: model.activityRevision)
             Spacer(minLength: 0)
             modeChip
                 .padding(.trailing, KnockTokens.spacingS)
@@ -1397,15 +1398,17 @@ private struct ConversationTitle: View {
     let count: Int
     let mode: String
     let streaming: Bool
+    let activityRevision: Int
     @Environment(\.scenePhase) private var phase
     @State private var label = ""
     @State private var owner = ""
+    @State private var loadedRevision: Int?
 
     private var title: some View {
         KnockText(name, role: .pageTitle, lineLimit: 1, minimumScaleFactor: 0.7)
     }
     private var status: some View {
-        let text = owner == sessionID && !label.isEmpty ? label : "暂无近况"
+        let text = owner == sessionID && loadedRevision == activityRevision && !label.isEmpty ? label : "暂无近况"
         return HStack(spacing: 4) {
             Image(systemName: text.contains("·") ? "mappin.circle.fill" : "clock")
                 .accessibilityHidden(true)
@@ -1438,7 +1441,7 @@ private struct ConversationTitle: View {
             } else { title }
         }
         .accessibilityElement(children: .combine)
-        .task(id: "\(sessionID)|\(latest)|\(count)|\(mode)|\(streaming)|\(phase)") {
+        .task(id: "\(sessionID)|\(latest)|\(count)|\(mode)|\(streaming)|\(phase)|\(activityRevision)") {
             guard phase == .active, !streaming else { return }
             var retries = 0
             while !Task.isCancelled {
@@ -1452,6 +1455,7 @@ private struct ConversationTitle: View {
                 guard !Task.isCancelled else { return }
                 label = text
                 owner = sessionID
+                loadedRevision = activityRevision
                 guard until > 0 else { return }
                 let delay = Double(until) / 1000 - Date().timeIntervalSince1970
                 guard delay > -1, delay < 86400 else { return }
