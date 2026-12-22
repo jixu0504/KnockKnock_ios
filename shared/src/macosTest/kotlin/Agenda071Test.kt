@@ -105,6 +105,38 @@ class Agenda071Test {
         } finally { driver.close() }
     }
 
+    @Test fun chatBookingRequiresActualVenue() {
+        val driver=NativeSqliteDriver(RhodesDatabase.Schema,"booking-venue",onConfiguration={it.copy(inMemory=true)})
+        try {
+            val db=RhodesDatabase(driver)
+            val agenda=NewEriduAgenda(db)
+            val minute=60000L
+            val day=agenda.day(1728000000000L)
+            val at=day+720*minute
+            driver.execute(null,"INSERT INTO chat_sessions(id,operatorId,operatorName) VALUES ('s','op','test')",0)
+            var id=0L
+            fun turn(user:String,reply:String,now:Long):Boolean {
+                val u=++id
+                val a=++id
+                db.chatMessagesQueries.insertMessage(u,"s","","test",user,"text","offline","","","","","",0,now-1,1)
+                db.chatMessagesQueries.insertMessage(a,"s","","test",reply,"text","offline","","","","","",0,now,0)
+                return agenda.afterReply("s",setOf(u),a,now)
+            }
+            fun booking()=db.characterStateEventsQueries.latestOuting("op",day.toString()).executeAsOne()
+            assertTrue(turn("今天中午12点在瀑汤谷拉面店见吧","好呀！",at-120*minute))
+            assertFalse(turn("你在做什么","我正在吃饭，午后去瀑汤谷拉面店",at-25*minute))
+            assertFalse(turn("我们正在吃饭","我们正在吃饭",at-24*minute))
+            assertEquals(at.toString(),booking().decision_id)
+            assertFalse(turn("我们在金手指电玩店玩游戏","我们正在金手指电玩店玩游戏",at-20*minute))
+            assertEquals(at.toString(),booking().decision_id)
+            assertFalse(turn("我们到了六分街","我们到了六分街",at-19*minute))
+            assertEquals(at.toString(),booking().decision_id)
+            assertTrue(turn("我们在瀑汤谷拉面店吃拉面","我们正在瀑汤谷拉面店吃拉面",at-18*minute))
+            assertEquals("",booking().decision_id)
+            assertFalse(agenda.afterReply("s",setOf(id-1),id,at-18*minute))
+        } finally { driver.close() }
+    }
+
     @Test fun retryWaitsForOfflineMeeting() {
         val driver = NativeSqliteDriver(RhodesDatabase.Schema,"offline-delay",onConfiguration={it.copy(inMemory=true)})
         try {

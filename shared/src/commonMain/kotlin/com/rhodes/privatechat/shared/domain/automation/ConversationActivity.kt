@@ -28,7 +28,7 @@ internal object ConversationActivity {
         ARRIVED("停留",30,listOf("到了","抵达","来到","到达","走进","回到","回家了"));
         val sensitive get() = this == INTIMATE || this == HUG
     }
-    data class Scene(val kind:Kind,val place:String,val at:Long,val shared:Boolean) {
+    data class Scene(val kind:Kind,val place:String,val at:Long,val shared:Boolean,val bookingPlace:String="") {
         val until get()=at+kind.minutes*MIN
         val label get()=listOf(place,kind.label).filter(String::isNotEmpty).joinToString(" · ")
         fun evidence() = (if(shared) "双方在场" else "仅角色自身") + "（" + label + "）"
@@ -86,6 +86,16 @@ internal object ConversationActivity {
             else -> room.orEmpty()
         }
     }
+    // Fulfilment requires the reply to put both participants at the venue in this turn.
+    // Status text may still use metadata or inherit a previous venue.
+    private val atVenue=Regex("^(?:我们|我俩|咱俩|咱们|我和你|我跟你)(?:现在|已经)?(?:正在|正坐在|在|到了|抵达了?|到达了?|来到|走进了?|回到)")
+    private val bookingTimeQualifier=Regex("午后|稍后|一会|随后|接下来|之后|以后|等到|原本|刚才|刚刚|曾|再去|想|准备|将|会去|打算")
+    private fun bookingPlace(reply:String):String =
+        reply.split(clauseSplit).map { it.trim() }.filter { clause ->
+            atVenue.containsMatchIn(clause) && !uncertain.containsMatchIn(clause) &&
+                !negated.containsMatchIn(clause) && !bookingTimeQualifier.containsMatchIn(clause)
+        }.map(::place).filter(String::isNotBlank).distinct().singleOrNull().orEmpty()
+
     private fun compatible(k:Kind,p:String):Boolean = when {
         k==Kind.TRAVEL -> false
         p.endsWith("浴室") -> k==Kind.WASH || k==Kind.ARRIVED
@@ -177,7 +187,9 @@ internal object ConversationActivity {
             val prev=prior?.takeIf { m.timestamp < it.until && it.kind!=Kind.TRAVEL }
             val location=confirmed.ifEmpty { if(metadata==action) place(m.location) else "" }
                 .ifEmpty { if(action==Kind.ARRIVED) "" else prev?.place.orEmpty() }
-            val scene=Scene(action,location.takeIf { compatible(action,it) }.orEmpty(),m.timestamp,shared)
+            val explicitBookingPlace=if(shared && !action.sensitive) bookingPlace(a) else ""
+            val scene=Scene(action,location.takeIf { compatible(action,it) }.orEmpty(),m.timestamp,shared,
+                explicitBookingPlace.takeIf { compatible(action,it) }.orEmpty())
             prior=scene
             scenes+=scene
         }

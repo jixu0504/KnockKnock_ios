@@ -153,7 +153,8 @@ internal class NewEriduAgenda(private val db: RhodesDatabase) {
                 val old=events.latestOuting(chat.operatorId,date).executeAsOneOrNull()
                 val at=old?.decision_id?.toLongOrNull()
                 if(at!=null && (old.session_id==session || old.session_id.isBlank()) &&
-                    now in (at-30*MIN) until (at+120*MIN) && old.created_at<=ai.timestamp) {
+                    now in (at-30*MIN) until (at+120*MIN) && old.created_at<=ai.timestamp &&
+                    (old.session_id.isBlank() || reachedBookingPlace(old.cause,scene.bookingPlace))) {
                     // The actual scene now takes priority. Withdraw any remaining reminder.
                     events.insertStateEvent(CharacterStateRepository.defaultEventId(),"arrived:$session:$reply",
                         chat.operatorId,session,"life",date,"system","outing","rule","","","{}","{}",0,0,null,now)
@@ -163,6 +164,13 @@ internal class NewEriduAgenda(private val db: RhodesDatabase) {
             apply(chat.operatorId,session,reply,rows.sortedBy { it.timestamp }.joinToString("，") { it.content },spoken,ai.timestamp,now)
         }
     }
+
+    // Sessionless reservations are legacy time blocks. A chat agreement requires its
+    // actual destination; a wider area does not suffice for a specific venue.
+    private fun reachedBookingPlace(booked:String,actual:String):Boolean =
+        NewEridu.isDestination(booked) && (actual==booked ||
+            (booked in NewEridu.areas && actual.startsWith("$booked · ")) ||
+            (" · " !in booked && actual.endsWith(" · $booked")))
 
     private fun apply(id:String, session:String, reply:Long, user:String, answer:String, sent:Long, now:Long): Boolean {
         if (user.length !in 2..240 || answer.length !in 1..500) return false
