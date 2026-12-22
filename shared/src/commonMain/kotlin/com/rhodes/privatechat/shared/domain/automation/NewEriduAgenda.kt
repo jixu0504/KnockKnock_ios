@@ -119,7 +119,7 @@ internal class NewEriduAgenda(private val db: RhodesDatabase) {
         val time = Regex("""(?<![0-9])(凌晨|早上|上午|中午|下午|傍晚|晚上|今晚)?([0-9]{1,2}|十[一二]?|[一二两三四五六七八九])(?:点(半|[0-5]?[0-9]分?)?|[:：]([0-5][0-9]))""")
         val uncertain = Regex("假如|假设|如果|要是|可能|也许|不确定|开玩笑|比如|昨天|后天|下周|周[一二三四五六日末]|星期|不要|别改|不改|不取消|别取消|没有取消|不去|不想|不用|不行|不能|没空|再说|考虑|或者|还是|说过|记得|[「」“”]|[0-9]号")
         val agree = Regex("^(好的|好呀|好啊|好哇|好|行啊|行|没问题|可以啊|可以|就这么定了|一言为定|说定了|那就|收到)([，,！!。～~、]|$)|不见不散|一言为定|到时候见")
-        val cancel = Regex("取消(今天|明天|今晚)?(的)?(约会|约定|见面|行程|安排)|今天不见了|明天不见了|取消吧|取消了吧")
+        val cancel = Regex("取消(今天|明天|后天|今晚)?(的)?(约会|约定|见面|行程|安排)|今天不见了|明天不见了|后天不见了|取消吧|取消了吧")
         val change = Regex("改到|改成|改在|换到|改约|推迟到|提前到|换成")
         val invite = Regex("一起|约你|约个|见面|碰面|等你|见吧|见$|去玩|约在|去.{1,10}吧")
     }
@@ -172,9 +172,9 @@ internal class NewEriduAgenda(private val db: RhodesDatabase) {
         val edit = change.containsMatchIn(u)
         if (!drop && !edit && !invite.containsMatchIn(u)) return false
         if ("取消" in a && !drop || "改到" in a && !edit || "不见不散" in a && drop) return false
-        // 「后天」是明确的改约目标日，只在改约语句里放行；其他语境仍按不确定处理。
-        val uCheck = if (edit) u.replace("后天","") else u
-        val aCheck = if (edit) a.replace("后天","") else a
+        // 「后天」可引用已有约定或作为改约目标，不开放全新的后天邀约。
+        val uCheck = if (edit || drop) u.replace("后天","") else u
+        val aCheck = if (edit || drop) a.replace("后天","") else a
         if (uncertain.containsMatchIn(uCheck) || uncertain.containsMatchIn(aCheck) || a.contains('？') || a.contains('?') ||
             Regex("但是|不过|恐怕|抱歉|可惜|等一下|不方便|不可以|算了|再商量|不一定|未必|没法|改天|有事").containsMatchIn(a)) return false
         if (!agree.containsMatchIn(a) && !(drop && "取消" in a)) return false
@@ -184,52 +184,63 @@ internal class NewEriduAgenda(private val db: RhodesDatabase) {
             val at = row.decision_id.toLongOrNull()
             row.session_id == session && at != null && at+120*MIN > now
         } ?: false
-        val hasToday = "今天" in u || "今晚" in u
-        val hasTomorrow = "明天" in u
-        val hasLater = "后天" in u
-        val currentActive = active(today)
-        val nextActive = active(today+DAY)
-        // Follow a single outstanding booking in this conversation only. Do not guess between two dates.
-        fun unique(): Int? = if (currentActive == nextActive) null else if (nextActive) 1 else 0
-        // src = 被取消/改写的既有约定所在日偏移；tgt = 新约定所在日偏移。两者不同即跨日移动。
-        var src: Int
-        var tgt: Int
-        if (drop) {
-            if (hasLater || hasToday && hasTomorrow) return false
-            src = when { hasToday -> 0; hasTomorrow -> 1; else -> unique() ?: return false }
-            tgt = src
-        } else if (edit) {
-            when {
-                hasLater -> {
-                    if (hasToday && hasTomorrow) return false
-                    tgt = 2
-                    src = when { hasToday -> 0; hasTomorrow -> 1; else -> unique() ?: return false }
-                }
-                hasToday && hasTomorrow -> { src = 0; tgt = 1 }
-                hasToday -> { src = 0; tgt = 0 }
-                hasTomorrow -> {
-                    tgt = 1
-                    src = when { currentActive && !nextActive -> 0; nextActive && !currentActive -> 1; else -> return false }
-                }
-                else -> { val only = unique() ?: return false; src = only; tgt = only }
+        fun dates(text:String) = listOf("今天" in text || "今晚" in text, "明天" in text, "后天" in text)
+            .mapIndexedNotNull { offset, mentioned -> offset.takeIf { mentioned } }
+        val mentioned = dates(u)
+        // Follow a single outstanding booking in this conversation only.
+        val activeOffsets = if (edit || drop) (0..2).filter { active(today+it*DAY) } else emptyList()
+        val (src, tgt) = when {
+            drop -> {
+                val only = when (mentioned.size) {
+                    0 -> activeOffsets.singleOrNull()
+                    1 -> mentioned.single()
+                    else -> null
+                } ?: return false
+                only to only
             }
-        } else {
-            if (hasLater || hasToday && hasTomorrow) return false
-            src = if (hasTomorrow) 1 else 0
-            tgt = src
+            edit -> {
+                val marker = change.find(u) ?: return false
+                when (mentioned.size) {
+                    0 -> {
+                        val only = activeOffsets.singleOrNull() ?: return false
+                        only to only
+                    }
+                    1 -> {
+                        val offset = mentioned.single()
+                        val before = dates(u.substring(0,marker.range.first))
+                        val after = dates(u.substring(marker.range.last+1))
+                        if (offset in before) {
+                            if (offset !in activeOffsets) return false
+                            offset to offset
+                        } else {
+                            if (offset !in after) return false
+                            val source = activeOffsets.singleOrNull()
+                                ?: offset.takeIf { it == 0 && it in activeOffsets }
+                                ?: return false
+                            source to offset
+                        }
+                    }
+                    2 -> {
+                        val source = dates(u.substring(0,marker.range.first)).singleOrNull() ?: return false
+                        val target = dates(u.substring(marker.range.last+1)).singleOrNull() ?: return false
+                        if (source == target) return false
+                        source to target
+                    }
+                    else -> return false
+                }
+            }
+            else -> {
+                if (mentioned.size > 1 || 2 in mentioned) return false
+                val only = mentioned.singleOrNull() ?: 0
+                only to only
+            }
         }
         val date = today + tgt*DAY
         val sourceDate = today + src*DAY
         val cross = src != tgt
         // 回复只能提到源日与目标日；出现第三个日期说明双方没对齐，宁可放弃记录。
-        val allowed = when {
-            tgt == 0 -> setOf("今天","今晚")
-            tgt == 1 && src == 0 -> setOf("今天","今晚","明天")
-            tgt == 1 -> setOf("明天")
-            src == 1 -> setOf("明天","后天")
-            else -> setOf("今天","今晚","后天")
-        }
-        if (listOf("今天","今晚","明天","后天").any { it !in allowed && it in a }) return false
+        val replyDates = dates(a)
+        if (replyDates.any { it != src && it != tgt } || cross && replyDates.isNotEmpty() && tgt !in replyDates) return false
         val key = "outing-chat:$id:$session:$reply"
         if (state.findEventByDedupeKey(key) != null) return false
         val old = events.latestOuting(id,sourceDate.toString()).executeAsOneOrNull()
@@ -253,7 +264,7 @@ internal class NewEriduAgenda(private val db: RhodesDatabase) {
             (drop && place != old?.cause)) return false
         val times = time.findAll(u).toList()
         if (Regex("点(?!一起)[一二三四五六七八九十0-9刻]|点半[0-9]").containsMatchIn(u) && !Regex("点[0-5]?[0-9]分").containsMatchIn(u)) return false
-        if (times.size > 1 || (times.isEmpty() && !drop && (!edit || explicitPlace==null))) return false
+        if (times.size > 1 || (times.isEmpty() && !drop && (cross || !edit || explicitPlace==null))) return false
         val at = if (times.isEmpty()) prior ?: return false else date + (minutes(times.first()) ?: return false)*MIN
         if (drop && at != prior || !drop && at !in now..date+1320*MIN) return false
         if (time.findAll(a).any { minutes(it)?.toLong() != (at-date)/MIN }) return false

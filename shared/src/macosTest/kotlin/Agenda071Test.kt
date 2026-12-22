@@ -180,9 +180,17 @@ class Agenda071Test {
             assertTrue("后天19:00 光映广场" in hint())
             assertTrue("明天" !in hint())
             assertEquals(listOf(day+2*24*hour+19*hour-10*minute),times())
+            assertFalse(turn("后天改到明天下午四点吧","好呀，后天下午四点见！"))
+            assertTrue(turn("后天改到明天下午四点吧","好呀，明天下午四点见！"))
+            assertEquals(listOf(day+24*hour+16*hour-10*minute),times())
+            assertTrue(turn("改到后天晚上七点吧"))
+            assertTrue(turn("取消后天的约定吧","好呀，取消后天的约定。"))
+            assertTrue(times().isEmpty())
+            assertEquals("",hint())
             // 目标日已有未过期约定时不做跨日移动，避免静默覆盖。
             assertTrue(turn("明天上午十点在录像店见吧"))
             assertTrue(turn("今天下午两点在六分街见吧"))
+            assertFalse(turn("后天的约定改到下午四点吧","好呀，下午四点见！"))
             assertFalse(turn("今天改到明天下午四点吧"))
             // 非改约语境里的“后天”邀约仍按不确定处理，不自动记录。
             assertFalse(turn("后天下午三点在光映广场见吧"))
