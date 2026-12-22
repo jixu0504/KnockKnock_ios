@@ -222,7 +222,7 @@ class MemoryV2Pipeline(
             repository.completeMemorySource(sourceId, claimToken)
             if (settings.privateMemoryPromotionEnabled) {
                 runCatching {
-                    maybePromotePrivateMemory(operatorId, thresholdL1 = settings.memoryV2PromoteL1Threshold, thresholdL2 = settings.memoryV2PromoteL2Threshold)
+                    maybePromotePrivateMemory(operatorId, sessionId, thresholdL1 = settings.memoryV2PromoteL1Threshold, thresholdL2 = settings.memoryV2PromoteL2Threshold)
                 }.onFailure { error ->
                     MemoryDiagnostics.log("MemoryV2", "私聊长期沉淀失败，将在后续提取时重试: ${error.message?.take(80)}")
                 }
@@ -432,24 +432,45 @@ class MemoryV2Pipeline(
         }
     }
 
-    suspend fun maybePromotePrivateMemory(operatorId: String, thresholdL1: Int, thresholdL2: Int) {
-        maybePromoteOwnerMemory("operator", operatorId, MemorySourceKind.PRIVATE_CHAT, thresholdL1, thresholdL2)
+    suspend fun maybePromotePrivateMemory(operatorId: String, sessionId: String, thresholdL1: Int, thresholdL2: Int) =
+        maybePromotePrivateMemory(operatorId, sessionId, thresholdL1, thresholdL2, ::requestMemoryModel)
+
+    internal suspend fun maybePromotePrivateMemory(
+        operatorId: String, sessionId: String, thresholdL1: Int, thresholdL2: Int,
+        requestPromotion: suspend (List<AiMessage>, String) -> String,
+    ) {
+        if (sessionId.isBlank()) return
+        val session = repository.getSession(sessionId) ?: return
+        if (session.operatorId != operatorId || session.members.isNotBlank() ||
+            session.id.startsWith("group") || session.id.startsWith("tmpgroup")) return
+        maybePromoteOwnerMemory("operator", operatorId, MemorySourceKind.PRIVATE_CHAT, thresholdL1, thresholdL2,
+            sessionId, requestPromotion)
     }
 
-    private suspend fun maybePromoteOwnerMemory(ownerType: String, ownerId: String, sourceKind: MemorySourceKind, thresholdL1: Int, thresholdL2: Int) {
+    private suspend fun maybePromoteOwnerMemory(
+        ownerType: String, ownerId: String, sourceKind: MemorySourceKind, thresholdL1: Int, thresholdL2: Int,
+        privateSessionId: String? = null,
+        requestPromotion: suspend (List<AiMessage>, String) -> String = ::requestMemoryModel,
+    ) {
+        check((sourceKind == MemorySourceKind.PRIVATE_CHAT) == (privateSessionId != null))
         val lock = MemoryPromotionLocks.lockFor("$ownerType:$ownerId:${sourceKind.name}")
         lock.lock()
-        try { maybePromoteOwnerMemoryLocked(ownerType, ownerId, sourceKind, thresholdL1, thresholdL2) }
+        try { maybePromoteOwnerMemoryLocked(ownerType, ownerId, sourceKind, thresholdL1, thresholdL2, privateSessionId, requestPromotion) }
         finally { lock.unlock() }
     }
 
-    private suspend fun maybePromoteOwnerMemoryLocked(ownerType: String, ownerId: String, sourceKind: MemorySourceKind, thresholdL1: Int, thresholdL2: Int) {
+    private suspend fun maybePromoteOwnerMemoryLocked(
+        ownerType: String, ownerId: String, sourceKind: MemorySourceKind, thresholdL1: Int, thresholdL2: Int,
+        privateSessionId: String?, requestPromotion: suspend (List<AiMessage>, String) -> String,
+    ) {
         val now = nowMillis()
         // Promotion must preserve the source boundary. In particular, group knowledge must not
         // become a character's private-chat impression just because it has a copied owner.
+        fun withinScope(item: MemoryItem) = item.sourceKind == sourceKind &&
+            (privateSessionId == null || item.sessionId == privateSessionId)
         val l1Items = repository.getActiveMemoryItemsByLevel(ownerType, ownerId, MemoryLevel.L1, now)
-            .filter { it.sourceKind == sourceKind }
-        val stateKey = consolidationStateKey(ownerType, ownerId, sourceKind)
+            .filter(::withinScope)
+        val stateKey = consolidationStateKey(ownerType, ownerId, sourceKind) + privateSessionId?.let { "_$it" }.orEmpty()
         val state = MemoryConsolidationPolicy.decode(settings.getString(stateKey, ""))
         val signature = MemoryConsolidationPolicy.signature(
             l1Items.map { Triple(it.id, it.updatedAt, it.importance) },
@@ -480,7 +501,7 @@ class MemoryV2Pipeline(
         if (l1Topic != null && ensureBudget()) {
             val selected = l1Topic.items
             val messages = buildLevelMessages(MemoryV2PromptTemplates.L2, selected)
-            val raw = withTimeout(50_000) { requestMemoryModel(messages, "MemoryL2") }
+            val raw = withTimeout(50_000) { requestPromotion(messages, "MemoryL2") }
             val l2Items = parseRules.parsePromotionItems(raw, ownerType, ownerId, MemoryLevel.L2, sourceKind, l1Topic.topicKey, selected)
             if (l2Items.isNotEmpty()) {
                 val saved = saveMemoryItems(l2Items)
@@ -500,15 +521,21 @@ class MemoryV2Pipeline(
             }
         }
 
-        val l2Items = repository.getActiveMemoryItemsByLevel(ownerType, ownerId, MemoryLevel.L2, now)
-            .filter { it.sourceKind == sourceKind }
+        val scopedL2 = repository.getActiveMemoryItemsByLevel(ownerType, ownerId, MemoryLevel.L2, now)
+            .filter(::withinScope)
+        // Historical children could claim the first parent's session even when other sessions were used.
+        // Require stored links to all cited L1 parents before sending an L2 child back to the model.
+        val l2Items = if (privateSessionId == null) scopedL2 else repository.memoryV2
+            .verifyPrivatePromotionParents(ownerId, privateSessionId, scopedL2.associate {
+                it.id to parseRules.evidenceIdsFrom(it.rawJson).toSet()
+            }).let { verified -> scopedL2.filter { it.id in verified } }
         // L3 用独立组门（默认 3 条），不再复用 L1→L2 的 10 条，否则长期记忆实际不可达。
         val l3Threshold = minOf(thresholdL2, settings.memoryV2PromoteL3Threshold)
         val l2Topic = parseRules.pickPromotionTopic(l2Items, l3Threshold, requireStable = true)
         if (l2Topic != null && ensureBudget()) {
             val selected = l2Topic.items
             val messages = buildLevelMessages(MemoryV2PromptTemplates.L3, selected)
-            val raw = withTimeout(50_000) { requestMemoryModel(messages, "MemoryL3") }
+            val raw = withTimeout(50_000) { requestPromotion(messages, "MemoryL3") }
             val l3Items = parseRules.parsePromotionItems(raw, ownerType, ownerId, MemoryLevel.L3, sourceKind, l2Topic.topicKey, selected)
             if (l3Items.isNotEmpty()) {
                 val saved = saveMemoryItems(l3Items)
@@ -968,7 +995,7 @@ class MemoryV2Pipeline(
                         val l1 = extractL1(source.sourceKind, source.contentText, source.ownerType, source.ownerId, source.sourceRefId, sessionId, operator.name)
                         if (settings.getMemoryTimelineEpoch(sessionId) > source.createdAt) return@runCatching false
                         if (l1.isNotEmpty()) saveMemoryItems(withSourceEvidence(l1, source.sourceRefId))
-                        if (settings.privateMemoryPromotionEnabled) maybePromotePrivateMemory(source.ownerId, settings.memoryV2PromoteL1Threshold, settings.memoryV2PromoteL2Threshold)
+                        if (settings.privateMemoryPromotionEnabled) maybePromotePrivateMemory(source.ownerId, sessionId, settings.memoryV2PromoteL1Threshold, settings.memoryV2PromoteL2Threshold)
                         true
                     }
                     MemorySourceKind.GROUP_CHAT -> {

@@ -149,6 +149,23 @@ class ConversationActivity071Test {
         assertTrue("餐厅 · 吃饭" in ConversationActivity.facts(changed, "s", endedAt))
     }
 
+    @Test fun pendingCompletionDoesNotEndTheCurrentActivity() {
+        val start = pair("我们正在餐厅吃饭", "我们正在餐厅吃饭")
+        val at = now + 60000L
+        for ((user, reply) in listOf(
+            "还在吃吗" to "我们马上就吃完了。",
+            "还在吃吗" to "我们准备离开了。",
+            "我们还差两口就吃完了。" to "对。",
+        )) {
+            val rows = start + pair(user, reply, at = at)
+            assertEquals("餐厅 · 吃饭", ConversationActivity.current(rows, "s", at)?.label, reply)
+        }
+        val finished = start + pair("还在吃吗", "我们刚刚吃完了。", at = at)
+        assertNull(ConversationActivity.current(finished, "s", at))
+        val ongoing = pair("在干什么", "我们正在餐厅吃饭，快吃完了。", at = at)
+        assertEquals("餐厅 · 吃饭", ConversationActivity.current(ongoing, "s", at)?.label)
+    }
+
     @Test fun returningToOnlineChatDoesNotKeepAPhysicalSharedLocation() {
         val start = pair("我们正在餐厅吃饭", "我们正在餐厅吃饭")
         val at = now + 60000L

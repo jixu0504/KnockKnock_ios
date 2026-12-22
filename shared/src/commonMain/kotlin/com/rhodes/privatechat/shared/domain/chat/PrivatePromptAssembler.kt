@@ -8,6 +8,7 @@ import com.rhodes.privatechat.shared.domain.persona.context.PersonaPromptContext
 import com.rhodes.privatechat.shared.domain.plf.PlfPromptPort
 import com.rhodes.privatechat.shared.domain.plf.PlfPromptRequest
 import com.rhodes.privatechat.shared.domain.plf.PlfSurface
+import com.rhodes.privatechat.shared.knowledge.GroupKnowledgeQuery
 import com.rhodes.privatechat.shared.model.AiMessage
 import com.rhodes.privatechat.shared.model.ChatMessage
 import com.rhodes.privatechat.shared.model.ChatSession
@@ -214,7 +215,13 @@ class PrivatePromptAssembler(
         onStage("prompt_memory_context_done")
         onStage("prompt_knowledge_context_start")
         val knowledgeBaseContext = optionalRead(session.id, "knowledge_recall", "prompt_knowledge_vector", 30_000L, "无", ::remainingPromptBudgetMs, onStage) {
-            providers.knowledgeContext(session.operatorId, recallQuery)
+            // A fresh subject should not inherit unrelated knowledge from the last turn.
+            // Explicit follow-ups may use only the history already scoped for this request.
+            val query = GroupKnowledgeQuery.compose(
+                request.userContent, false, session.id, settings.getSessionRestartAt(session.id),
+                request.excludeMessageIds, sessionMessages,
+            )
+            if (query.isEmpty()) "无" else providers.knowledgeContext(session.operatorId, query)
         }.ifBlank { "无" }
         onStage("prompt_knowledge_context_done")
 

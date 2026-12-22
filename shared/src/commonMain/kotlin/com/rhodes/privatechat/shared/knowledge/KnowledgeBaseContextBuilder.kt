@@ -93,7 +93,8 @@ class KnowledgeBaseContextBuilder(
         suspend fun grantsUnchanged(): Boolean = vectorService.currentEmbeddingSignature() == activeSignature &&
             repository.getAssignments(operatorId).filter { it.enabled && (allowedBookIds == null || it.knowledgeBaseId in allowedBookIds) } == assignments
         val group = operatorId.startsWith("group-knowledge:")
-        val privateSearch = localPrivateTerms && !group && vectorService.isLocalMode() && query.any { it in '一'..'鿿' }
+        val privateSearch = localPrivateTerms && !group && vectorService.isLocalMode() &&
+            query.any { it in '一'..'鿿' || it.isRecallIdentifierChar() }
         if (allowedBookIds != null && ((prioritizeGroupTerms && group) || privateSearch)) {
             val order = assignments.map { it.knowledgeBaseId }.withIndex().associate { it.value to it.index }
             val ids = order.keys.filterTo(mutableSetOf()) { id ->
@@ -194,7 +195,7 @@ class KnowledgeBaseContextBuilder(
                 assignedBooks = assignments.size,
             )
         }
-        if (prioritizeGroupTerms && !grantsUnchanged()) return Recall("无", reason = "no_assignment")
+        if (!grantsUnchanged()) return Recall("无", reason = "no_assignment")
         val exact = if (prioritizeGroupTerms) candidates.filter { it.score > 1.0 } else emptyList()
         val selected = KnowledgeBaseRecallPolicy.selectTop(exact.ifEmpty { candidates }, maxEntries)
         val rendered = renderCandidates(selected, maxChars)

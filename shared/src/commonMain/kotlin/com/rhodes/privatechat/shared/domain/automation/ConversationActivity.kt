@@ -44,6 +44,8 @@ internal object ConversationActivity {
     private val confirmedResponse=Regex("^(嗯|好|好啊|好呀|行|可以|没问题|当然|对|是啊|收到|我陪你|我在你旁边|这就来|走吧|一起吧)")
     // 隐含转场：更多「做完了」的写法（原先只认 8 种，漏掉大量「洗完/逛完/忙完」）。
     private val ended=Regex("吃完|看完|睡醒|醒来|结束了|离开了|不再|停下了|起床了|分开了|松开了|洗完|逛完|喝完|玩完|跑完|读完|做完|工作完|打完|聊完|买完|散完|锻炼完|训练完|学完|上完班|开完会|忙完|忙完了|完事了|搞定|收工|下课|散场")
+    // 「马上吃完」「准备离开」承诺的是下一步，不能结束当前活动。
+    private val pendingEnd=Regex("(?:快(?:要|就)?|马上(?:就要|要|就)?|即将|将要|正要|准备(?:要)?|还差[^，。；]{1,12}?就)(?:${ended.pattern})")
     // 复杂否定与转折：只取「有效」语句判断活动，避免「不是A，而是B」取到被否定的一方。
     private val negated=Regex("不是|并非|并不是|并没有|算不上|称不上|谈不上|没有在|没在|不再|没再|哪在|谁在")
     private val contrast=Regex("而是|改成|改成了|换成|换成了|结果|后来|最后|其实|实际上|不过|但是")
@@ -111,7 +113,7 @@ internal object ConversationActivity {
             val clauses=branch.split(clauseSplit).map(String::trim).filter { clause ->
                 clause.isNotBlank() && (!negated.containsMatchIn(clause) || clause.startsWith("不再")) &&
                     (!uncertain.containsMatchIn(clause) || clause=="可以") &&
-                    !scheduled.containsMatchIn(clause) && !laterTime.containsMatchIn(clause) &&
+                    !scheduled.containsMatchIn(clause) && !laterTime.containsMatchIn(clause) && !pendingEnd.containsMatchIn(clause) &&
                     !otherSubject.containsMatchIn(clause)
             }
             clauses.joinToString("，").takeIf(String::isNotBlank)

@@ -14,21 +14,34 @@ internal object GroupKnowledgeQuery {
                 history: List<ChatMessage>): String {
         val current = if (auto) "" else clean(text)
         if (!auto && (current.isBlank() || current in greetings)) return ""
-        if (!needsHistory(current, auto)) return current.takeLast(320)
+        if (!needsHistory(current, auto)) return current.recallSuffix(320)
         val previous = history.asReversed().asSequence()
             .filter { it.sessionId == group && it.timestamp >= restart && it.type == "text" && it.id !in excluded }
             .take(4).map { clean(it.content) }
             .firstOrNull { it.length >= 2 && it !in greetings && it != current && !follow.containsMatchIn(it) }
-        return listOfNotNull(previous?.takeLast(160), current.take(160)).filter { it.isNotEmpty() }.joinToString("\n")
+        return listOfNotNull(previous?.recallSuffix(160), current.recallPrefix(160)).filter { it.isNotEmpty() }.joinToString("\n")
     }
 
     // Match only explicit metadata or labelled aliases, never arbitrary instructions in the body.
-    fun matchLength(query: String, indexed: String): Int =
-        indexed.lineSequence().take(12).map { it.trim().trimStart('-', '*', ' ') }
-            .filter { it.startsWith("章节：") || it.startsWith("关键词：") || it.startsWith("别名：") || it.startsWith("俗称：") }
-            .flatMap { it.substringAfter('：').split(delimiters).asSequence() }
-            .map { it.trim() }.filter { it.length in 2..64 && it !in greetings && query.containsRecallTerm(it) }
-            .maxOfOrNull { it.length } ?: 0
+    fun matchLength(query: String, indexed: String): Int {
+        var inBody = false
+        var longest = 0
+        for (raw in indexed.lineSequence().take(12)) {
+            val line = raw.trim().trimStart('-', '*', ' ')
+            if (line.startsWith("正文：")) inBody = true
+            // Imported Markdown can declare aliases in the body. Only the index
+            // header supplies chapter and keyword metadata.
+            if (!(line.startsWith("别名：") || line.startsWith("俗称：") ||
+                    (!inBody && (line.startsWith("章节：") || line.startsWith("关键词："))))) continue
+            for (value in line.substringAfter('：').split(delimiters)) {
+                val term = value.trim()
+                if (term.length in 2..64 && term.length > longest && term !in greetings && query.containsRecallTerm(term)) {
+                    longest = term.length
+                }
+            }
+        }
+        return longest
+    }
 }
 
 // An ASCII alias can be adjacent to Chinese prose, but cannot be a fragment of

@@ -71,8 +71,8 @@ class MemoryV2Pipeline(
     suspend fun ingestDiary(operatorId: String, operatorName: String, diaryId: String, content: String) =
         delegate.ingestDiary(operatorId, operatorName, diaryId, content)
 
-    suspend fun maybePromotePrivateMemory(operatorId: String, thresholdL1: Int, thresholdL2: Int) =
-        delegate.maybePromotePrivateMemory(operatorId, thresholdL1, thresholdL2)
+    suspend fun maybePromotePrivateMemory(operatorId: String, sessionId: String, thresholdL1: Int, thresholdL2: Int) =
+        delegate.maybePromotePrivateMemory(operatorId, sessionId, thresholdL1, thresholdL2)
 
     suspend fun buildPrivateMemoryContext(
         operatorId: String,

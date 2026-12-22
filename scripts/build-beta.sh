@@ -27,7 +27,7 @@ APP_NAME="KnockKnockBeta.app"
 PROD_BUNDLE_ID="com.xsbcjx.knockknock"
 BETA_BUNDLE_ID="com.xsbcjx.knockknock.beta"
 EXPECTED_VERSION="0.7.1"
-EXPECTED_BUILD="33"
+EXPECTED_BUILD="39"
 
 INFO_BETA="$ROOT/ios/Config/Info-Beta.plist"
 ENTITLEMENTS_BETA="$ROOT/ios/Config/KnockKnockBeta.entitlements"

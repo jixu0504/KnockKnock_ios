@@ -89,7 +89,7 @@ internal class LocalGroupRanker(query: String) {
 }
 
 // A size limit must not turn part of an ASCII identifier into a complete term.
-private fun String.recallSuffix(limit: Int): String {
+internal fun String.recallSuffix(limit: Int): String {
     var start = (length - limit).coerceAtLeast(0)
     if (start > 0 && this[start - 1].isRecallIdentifierChar()) {
         while (start < length && this[start].isRecallIdentifierChar()) start++
@@ -97,7 +97,7 @@ private fun String.recallSuffix(limit: Int): String {
     return substring(start)
 }
 
-private fun String.recallPrefix(limit: Int): String {
+internal fun String.recallPrefix(limit: Int): String {
     var end = length.coerceAtMost(limit)
     if (end < length && this[end].isRecallIdentifierChar()) {
         while (end > 0 && this[end - 1].isRecallIdentifierChar()) end--

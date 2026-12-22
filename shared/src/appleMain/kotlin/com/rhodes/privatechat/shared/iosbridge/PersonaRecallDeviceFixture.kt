@@ -94,11 +94,11 @@ internal object PersonaRecallDeviceFixture {
                 val groupA = createGroup("合成群甲")
                 val groupB = createGroup("合成群乙")
                 val recall = GroupRecallSource(repo, wrapper, settings)
-                suspend fun book(id: String, marker: String) {
+                suspend fun book(id: String, marker: String, asciiAlias: String) {
                     val text = "$query $marker"
                     repo.knowledgeBases.save(
                         KnowledgeBase(id, id, text, createdAt = now, updatedAt = now),
-                        listOf(KnowledgeBaseChunk("${id}_chunk", id, 0, content = text, sourceHeading = query, userKeywords = "星砂密令", createdAt = now, updatedAt = now)),
+                        listOf(KnowledgeBaseChunk("${id}_chunk", id, 0, content = text, sourceHeading = query, userKeywords = "星砂密令、$asciiAlias", createdAt = now, updatedAt = now)),
                     )
                     check(wiring.knowledgeBase.indexBook(id).succeeded == 1) { "INDEX" }
                 }
@@ -110,8 +110,8 @@ internal object PersonaRecallDeviceFixture {
                     ))
                 }
                 for ((suffix, privateSession, group) in listOf(Triple("A", privateA, groupA), Triple("B", privateB, groupB))) {
-                    book("private_$suffix", "QA_PK_$suffix")
-                    book("group_$suffix", "QA_GK_$suffix")
+                    book("private_$suffix", "QA_PK_$suffix", "ART4")
+                    book("group_$suffix", "QA_GK_$suffix", "ART4")
                     repo.knowledgeBases.replaceAssignments(privateSession.operatorId, listOf(
                         OperatorKnowledgeBaseAssignment(privateSession.operatorId, "private_$suffix"),
                     ))
@@ -160,6 +160,21 @@ internal object PersonaRecallDeviceFixture {
                 }
                 // Audit the entire batch before issuing any request.
                 if (client == null) {
+                    fun knowledgeGate(messages: List<AiMessage>, expected: String?, allowedMemory: String, tag: String) {
+                        val seen = messages.flatMap { markers.findAll(it.content).map { hit -> hit.value }.toList() }.toSet()
+                        val allowed = setOfNotNull(expected, allowedMemory)
+                        check(allowed.containsAll(seen)) { "SCOPE_$tag" }
+                        check(expected == null || expected in seen) { "MISSING_$tag" }
+                    }
+                    for (v2 in listOf(false, true)) {
+                        settings.promptEngineV2Enabled = v2
+                        knowledgeGate(privateMessages(privateA, "ART4"), "QA_PK_A", "QA_PM_A", "private_ascii")
+                        knowledgeGate(groupMessages(groupA, "ART4"), "QA_GK_A", "QA_GM_A", "group_ascii")
+                        knowledgeGate(privateMessages(privateA, "CART4"), null, "QA_PM_A", "private_ascii_prefix")
+                        knowledgeGate(groupMessages(groupA, "ART45"), null, "QA_GM_A", "group_ascii_suffix")
+                        knowledgeGate(privateMessages(privateA, "它是什么？"), "QA_PK_A", "QA_PM_A", "private_followup")
+                        knowledgeGate(privateMessages(privateA, "晚安！"), null, "QA_PM_A", "private_greeting")
+                    }
                     for ((session, suffix) in listOf(groupA to "A", groupB to "B")) {
                         for ((text, auto) in listOf("星砂密令" to false, "它是什么？" to false, "" to true, "晚安！" to false)) {
                             val messages = groupMessages(session, text, auto)

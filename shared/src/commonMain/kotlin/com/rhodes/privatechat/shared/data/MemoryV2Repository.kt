@@ -28,6 +28,22 @@ class MemoryV2Repository(private val wrapper: DatabaseWrapper) {
     private val impressionEvidenceRepository = ImpressionEvidenceRepository(wrapper.database)
     private val db: RhodesDatabase get() = wrapper.database
 
+    /** Promotion archives L1 parents after indexing, so inspect their recorded scope regardless of status. */
+    internal suspend fun verifyPrivatePromotionParents(
+        operatorId: String, sessionId: String, declaredParents: Map<Long, Set<Long>>,
+    ): Set<Long> = withContext(DatabaseDispatcher.dispatcher) {
+        declaredParents.keys.chunked(100).flatMap { childIds ->
+            db.memoryLinksQueries.getPromotionParentScopes(childIds).executeAsList()
+                .groupBy { it.childMemoryId }
+                .filter { (childId, links) ->
+                    links.mapTo(mutableSetOf()) { it.parentMemoryId } == declaredParents[childId] &&
+                        links.all { it.ownerType == "operator" && it.ownerId == operatorId &&
+                            it.memoryLevel == MemoryLevel.L1.name && it.sourceKind == MemorySourceKind.PRIVATE_CHAT.name &&
+                            it.sessionId == sessionId }
+                }.keys
+        }.toSet()
+    }
+
     /** Link new conclusions only if every parent is still the same evidence we summarised. */
     suspend fun finishPromotion(children: List<MemoryItem>, parents: List<MemoryItem>, links: List<MemoryLink>, signature: String, now: Long) =
         withContext(DatabaseDispatcher.dispatcher) {
