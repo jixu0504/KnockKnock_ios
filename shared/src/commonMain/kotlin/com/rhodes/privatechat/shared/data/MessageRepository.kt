@@ -189,6 +189,24 @@ class MessageRepository(
 
     suspend fun sendMessage(sessionId: String, message: ChatMessage) = idMutex.withLock { withContext(DatabaseDispatcher.dispatcher) {
         messageIdAllocator.observeUsed(message.id)
+        insertMessageAndUpdatePreview(sessionId, message)
+    } }
+
+    suspend fun commitProactiveMessage(deliveryId: String, claimedAt: Long, sessionId: String, message: ChatMessage) =
+        idMutex.withLock {
+            withContext(DatabaseDispatcher.dispatcher) {
+                messageIdAllocator.observeUsed(message.id)
+                db.transaction {
+                    val claim = db.dailyDeliveriesQueries.getDelivery(deliveryId).executeAsOneOrNull()
+                    check(claim?.status == "running" && claim.updatedAt == claimedAt)
+                    insertMessageAndUpdatePreview(sessionId, message)
+                    db.chatSessionsQueries.incrementUnread(1L, sessionId)
+                    db.dailyDeliveriesQueries.markDeliverySucceeded(message.timestamp, deliveryId)
+                }
+            }
+        }
+
+    private fun insertMessageAndUpdatePreview(sessionId: String, message: ChatMessage) {
         val ts = if (message.timestamp > 0) message.timestamp else Clock.System.now().toEpochMilliseconds()
         db.chatMessagesQueries.insertMessage(
             message.id, sessionId, message.senderId, message.senderName, message.content,
@@ -207,7 +225,7 @@ class MessageRepository(
             // A delayed reply or retry must never move a newer home preview backwards.
             db.chatSessionsQueries.updateLastMessageIfNotNewer(preview, ts, sessionId, ts)
         }
-    } }
+    }
 
     /** Atomically makes a user message visible and records its durable reply recovery turn. */
     suspend fun sendMessageAndCreateReplyTurn(sessionId: String, message: ChatMessage, turn: ReplyTurn) = idMutex.withLock {

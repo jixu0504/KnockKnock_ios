@@ -296,7 +296,7 @@ class AutomationBridge internal constructor(
         if (!settings.autoAiEnabled) return 0L
         val cycle = DailyContentPlanner.cycleId(nowMs, timeZone)
         val plan = DailyContentPlanner.loadPlan(settings, cycle) ?: return 0L
-        return plan.entries.filter { it.status == DailyContentPlanner.STATUS_PENDING }.minOfOrNull { it.at } ?: 0L
+        return plan.entries.mapNotNull(DailyContentPlanner::nextAttemptAt).minOrNull() ?: 0L
     }
 
     /**
@@ -324,14 +324,21 @@ class AutomationBridge internal constructor(
         val entry = DailyContentPlanner.dueEntries(plan, nowMs).firstOrNull() ?: return null
 
         // 先标记 running，避免同一条被并发重复投递。
-        DailyContentPlanner.markEntry(settings, cycle, entry.id, DailyContentPlanner.STATUS_RUNNING)
+        val recoverable = entry.kind != DailyContentPlanner.KIND_MOMENT
+        DailyContentPlanner.markEntry(
+            settings, cycle, entry.id,
+            if (recoverable) DailyContentPlanner.STATUS_RECOVERABLE_RUNNING else DailyContentPlanner.STATUS_RUNNING,
+            if (recoverable) nowMs.toString() else "",
+        )
         val outcome = try {
-            deliveryService.deliver(entry, cycle, nowMs)
+            deliveryService.deliver(entry.copy(status = DailyContentPlanner.STATUS_PENDING), cycle, nowMs)
         } catch (e: CancellationException) {
-            DailyContentPlanner.markEntry(settings, cycle, entry.id, DailyContentPlanner.STATUS_PENDING, "任务被取消")
+            if (!recoverable) DailyContentPlanner.markEntry(
+                settings, cycle, entry.id, DailyContentPlanner.STATUS_PENDING, "任务被取消",
+            )
             throw e
         } catch (e: Throwable) {
-            DailyContentPlanner.markEntry(
+            if (!recoverable) DailyContentPlanner.markEntry(
                 settings, cycle, entry.id, DailyContentPlanner.STATUS_PENDING,
                 "投递异常：${e.message?.take(80) ?: (e::class.simpleName ?: "未知")}",
             )
@@ -452,7 +459,9 @@ internal class ChatRepositoryProactiveStore(
             .filter(String::isNotBlank)
             .toSet()
 
-    override suspend fun sendAiJsonMessage(
+    override suspend fun commitAiJsonDelivery(
+        deliveryId: String,
+        claimedAt: Long,
         sessionId: String,
         senderName: String,
         mode: String,
@@ -463,7 +472,9 @@ internal class ChatRepositoryProactiveStore(
         timestamp: Long,
     ): Long {
         val messageId = repo.getNextMessageId()
-        repo.sendMessage(
+        repo.commitProactiveMessage(
+            deliveryId,
+            claimedAt,
             sessionId,
             ChatMessage(
                 id = messageId,
@@ -480,10 +491,6 @@ internal class ChatRepositoryProactiveStore(
             ),
         )
         return messageId
-    }
-
-    override suspend fun incrementUnread(sessionId: String) {
-        repo.incrementUnread(sessionId)
     }
 
     override suspend fun claimDelivery(deliveryId: String, now: Long): Boolean =

@@ -283,7 +283,9 @@ class ProactiveDeliveryServiceTest {
         override suspend fun getLongTermImpression(operatorId: String): String? = impression
         override suspend fun getActiveDispatchOperatorIds(): Set<String> = dispatched
 
-        override suspend fun sendAiJsonMessage(
+        override suspend fun commitAiJsonDelivery(
+            deliveryId: String,
+            claimedAt: Long,
             sessionId: String,
             senderName: String,
             mode: String,
@@ -294,11 +296,9 @@ class ProactiveDeliveryServiceTest {
             timestamp: Long,
         ): Long {
             sent += SentRecord(json, "ai_json", false, mode, emotion, state, location)
-            return nextId++
-        }
-
-        override suspend fun incrementUnread(sessionId: String) {
             unread++
+            completeDelivery(deliveryId, timestamp)
+            return nextId++
         }
 
         override suspend fun claimDelivery(deliveryId: String, now: Long): Boolean {

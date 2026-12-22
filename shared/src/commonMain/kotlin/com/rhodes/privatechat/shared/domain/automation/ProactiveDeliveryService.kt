@@ -95,7 +95,10 @@ interface ProactiveDeliveryStore {
     suspend fun getShortTermSummary(sessionId: String): String?
     suspend fun getLongTermImpression(operatorId: String): String?
     suspend fun getActiveDispatchOperatorIds(): Set<String>
-    suspend fun sendAiJsonMessage(
+    /** Writes the message, unread count and delivery receipt in one transaction. */
+    suspend fun commitAiJsonDelivery(
+        deliveryId: String,
+        claimedAt: Long,
         sessionId: String,
         senderName: String,
         mode: String,
@@ -105,7 +108,6 @@ interface ProactiveDeliveryStore {
         location: String,
         timestamp: Long,
     ): Long
-    suspend fun incrementUnread(sessionId: String)
     suspend fun claimDelivery(deliveryId: String, now: Long): Boolean
     suspend fun completeDelivery(deliveryId: String, now: Long)
     suspend fun releaseDelivery(deliveryId: String, now: Long)
@@ -302,7 +304,9 @@ class ProactiveDeliveryService(
                         return DeliveryOutcome.Skipped("changed","会话、日程或发送条件已变化")
                     }
                     startedWrite = true
-                    val messageId = store.sendAiJsonMessage(
+                    val messageId = store.commitAiJsonDelivery(
+                        deliveryId = deliveryId,
+                        claimedAt = nowMs,
                         sessionId = session.id,
                         senderName = op.name,
                         mode = "online",
@@ -312,8 +316,6 @@ class ProactiveDeliveryService(
                         location = generated.location,
                         timestamp = finished,
                     )
-                    store.incrementUnread(session.id)
-                    store.completeDelivery(deliveryId, finished)
                     DailyContentPlanner.recordSent(settings, cycle, op.id)
                     DeliveryOutcome.Delivered(messageId, ProactiveMessageComposer.visibleText(generated.json).take(120))
                 }

@@ -12,6 +12,24 @@ import kotlin.test.assertTrue
 /** 计划器确定性 / budget 收缩 / 免打扰顺延 / 第二句间隔 / 补句概率 / 存储幂等。 */
 class DailyPlanPlannerTest {
 
+    @Test
+    fun interruptedPrivateDeliveryWaitsForLeaseAndLegacyEntriesStayExcluded() {
+        with(DailyContentPlanner) {
+            val at = 1_000L
+            val started = at + 500L
+            val recoverable = DailyContentPlanner.DailyPlanEntry(
+                id = "new", operatorId = "op", kind = KIND_PRIVATE, at = at,
+                status = STATUS_RECOVERABLE_RUNNING, reason = started.toString(),
+            )
+            val legacy = recoverable.copy(id = "old", status = STATUS_RUNNING)
+            val invalid = recoverable.copy(id = "invalid", reason = Long.MAX_VALUE.toString())
+            val plan = DailyContentPlanner.DailyPlan(cycle = "test", entries = listOf(recoverable, legacy, invalid))
+            val retryAt = started + DELIVERY_LEASE_MS
+            assertEquals(emptyList(), dueEntries(plan, retryAt - 1L))
+            assertEquals(listOf(recoverable), dueEntries(plan, retryAt))
+        }
+    }
+
     private val minute = 60_000L
     private val hour = 60 * minute
 

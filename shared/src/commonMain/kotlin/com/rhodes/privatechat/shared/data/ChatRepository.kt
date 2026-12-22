@@ -57,7 +57,7 @@ class ChatRepository(private val wrapper: DatabaseWrapper, settings: SettingsRep
     }
 
     /** Claims a daily task with a lease so WorkManager retries cannot produce duplicates. */
-    suspend fun claimDailyDelivery(deliveryId: String, now: Long, leaseMs: Long = 10 * 60_000L): Boolean = withContext(Dispatchers.Default) {
+    suspend fun claimDailyDelivery(deliveryId: String, now: Long, leaseMs: Long = com.rhodes.privatechat.shared.domain.automation.DailyContentPlanner.DELIVERY_LEASE_MS): Boolean = withContext(Dispatchers.Default) {
         val db = wrapper.database
         db.transactionWithResult {
             db.dailyDeliveriesQueries.insertDeliveryIfAbsent(deliveryId, now)
@@ -324,6 +324,8 @@ class ChatRepository(private val wrapper: DatabaseWrapper, settings: SettingsRep
     suspend fun deleteDisplayEvent(messageId: Long, segmentIndex: Int) = messages.deleteDisplayEvent(messageId, segmentIndex)
     suspend fun deleteMessageDisplayEvents(messageId: Long) = messages.deleteMessageDisplayEvents(messageId)
     suspend fun sendMessage(sessionId: String, message: ChatMessage) = messages.sendMessage(sessionId, message)
+    suspend fun commitProactiveMessage(deliveryId: String, claimedAt: Long, sessionId: String, message: ChatMessage) =
+        messages.commitProactiveMessage(deliveryId, claimedAt, sessionId, message)
     suspend fun sendMessageAndCreateReplyTurn(sessionId: String, message: ChatMessage, turn: ReplyTurn) = messages.sendMessageAndCreateReplyTurn(sessionId, message, turn)
     suspend fun sendReplyAndCompleteTurn(sessionId: String, message: ChatMessage, turnId: String, leaseToken: String, now: Long) = messages.sendReplyAndCompleteTurn(sessionId, message, turnId, leaseToken, now)
     suspend fun restoreMessage(message: ChatMessage) = messages.restoreMessage(message)

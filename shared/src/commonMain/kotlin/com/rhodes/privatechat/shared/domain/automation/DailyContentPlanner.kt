@@ -42,6 +42,9 @@ object DailyContentPlanner {
 
     const val STATUS_PENDING = "pending"
     const val STATUS_RUNNING = "running"
+    // Older plans and moments lack an atomic delivery receipt and are not safe to replay.
+    const val STATUS_RECOVERABLE_RUNNING = "recoverable_running"
+    const val DELIVERY_LEASE_MS = 10 * 60_000L
     const val STATUS_SUCCEEDED = "succeeded"
     const val STATUS_SKIPPED = "skipped"
     const val STATUS_FAILED = "failed"
@@ -443,9 +446,17 @@ object DailyContentPlanner {
         return updated
     }
 
-    /** 到期待投条目（pending 且 at <= now），按时间升序。 */
+    fun nextAttemptAt(entry: DailyPlanEntry): Long? = when (entry.status) {
+        STATUS_PENDING -> entry.at
+        STATUS_RECOVERABLE_RUNNING -> entry.reason.toLongOrNull()
+            ?.takeIf { it in entry.at..(Long.MAX_VALUE - DELIVERY_LEASE_MS) }
+            ?.plus(DELIVERY_LEASE_MS)
+        else -> null
+    }
+
+    /** Includes interrupted private deliveries after their database claim can expire. */
     fun dueEntries(plan: DailyPlan, nowMs: Long): List<DailyPlanEntry> =
-        plan.entries.filter { it.status == STATUS_PENDING && it.at <= nowMs }.sortedBy { it.at }
+        plan.entries.filter { nextAttemptAt(it)?.let { at -> at <= nowMs } == true }.sortedBy { it.at }
 
     /** 未来 [withinMs] 内到期的 pending 条目。 */
     fun upcoming(plan: DailyPlan, nowMs: Long, withinMs: Long): List<DailyPlanEntry> =
@@ -549,7 +560,10 @@ object AutomationDiagnostics {
         }
         val counts = Snapshot.Counts(
             pending = entries.count { it.status == DailyContentPlanner.STATUS_PENDING },
-            running = entries.count { it.status == DailyContentPlanner.STATUS_RUNNING },
+            running = entries.count {
+                it.status == DailyContentPlanner.STATUS_RUNNING ||
+                    it.status == DailyContentPlanner.STATUS_RECOVERABLE_RUNNING
+            },
             succeeded = entries.count { it.status == DailyContentPlanner.STATUS_SUCCEEDED },
             skipped = entries.count { it.status == DailyContentPlanner.STATUS_SKIPPED },
             failed = entries.count { it.status == DailyContentPlanner.STATUS_FAILED },
