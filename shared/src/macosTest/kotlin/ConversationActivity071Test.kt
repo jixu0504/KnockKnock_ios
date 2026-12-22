@@ -18,6 +18,12 @@ class ConversationActivity071Test {
             assertNull(ConversationActivity.current(pair("明天去吃饭吧",a),"s",now))
         }
     }
+    @Test fun unrelatedQuestionDoesNotSuppressAnExplicitActivity() {
+        assertEquals(ConversationActivity.Kind.MEAL,
+            ConversationActivity.current(pair("今天怎么样", "我正在吃拉面。你今天顺利吗？"), "s", now)?.kind)
+        assertNull(ConversationActivity.current(pair("今天怎么样", "我正在吃拉面？"), "s", now))
+        assertNull(ConversationActivity.current(pair("今天怎么样", "你说“我正在吃拉面。你今天顺利吗？”"), "s", now))
+    }
     @Test fun moveAndExpiry() {
         val rows=pair("我们到了六分街","我们到了六分街，现在正在吃饭")+
             pair("我们已经回到客厅","现在我们在客厅看电视",at=now+1000)

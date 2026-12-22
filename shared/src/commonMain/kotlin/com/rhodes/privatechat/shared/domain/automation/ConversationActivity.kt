@@ -63,6 +63,16 @@ internal object ConversationActivity {
         val kept=t.split(clauseSplit).filter { it.isNotBlank() && !negated.containsMatchIn(it) }
         return kept.joinToString("，")
     }
+    // An unrelated trailing question should not erase an explicit statement.
+    // Keep the question mark if there is no separate declarative sentence.
+    private fun statementBeforeQuestion(text:String):String {
+        if (!text.endsWith("？") && !text.endsWith("?")) return text
+        val boundary=text.lastIndexOf('。')
+        if (boundary < 0 || text.any { it in "“”「」" }) return text
+        val question=text.substring(boundary+1)
+        return if (happening.containsMatchIn(question) || ended.containsMatchIn(question)) text
+            else text.substring(0,boundary)
+    }
     private fun place(s:String):String {
         val area=NewEridu.matches(s).singleOrNull()
         val specific=NewEridu.destination(s)
@@ -122,7 +132,7 @@ internal object ConversationActivity {
             val u=user ?: continue
             user=null
             if(m.timestamp-u.timestamp !in 0..30*MIN) continue
-            val reply=visible(m)
+            val reply=statementBeforeQuestion(visible(m).trimEnd())
             val b=visible(u)
             val lastEnd=ended.findAll(reply).lastOrNull()
             val a=if(lastEnd==null) reply else reply.substring(lastEnd.range.last+1)
@@ -134,7 +144,7 @@ internal object ConversationActivity {
                 prior=null
                 scenes.add(Scene(Kind.TALK,"",m.timestamp,false))
             }
-            if(fa.isBlank() || uncertain.containsMatchIn(fa)) continue
+            if(fa.isBlank() || uncertain.containsMatchIn(fa) || reply.any { it == '?' || it == '？' }) continue
             val direct=happening.containsMatchIn(a) && !otherSubject.containsMatchIn(fa)
             val userNow=together && !uncertain.containsMatchIn(fb) && happening.containsMatchIn(b)
             val metadata=kind(m.activity)
