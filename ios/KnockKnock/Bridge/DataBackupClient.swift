@@ -596,11 +596,26 @@ extension AppGraphClient {
 }
 
 extension AppGraphClient {
-    func chatActivity(sessionID: String) async -> (String, Int64) {
-        await withCheckedContinuation { continuation in
-            automationBridge.chatActivity(sessionId: sessionID) { label, until in
-                continuation.resume(returning: (label ?? "", until.int64Value))
+    func chatActivity(sessionID: String, timeout: Duration) async -> (String, Int64)? {
+        guard !Task.isCancelled else { return nil }
+        let (stream, continuation) = AsyncStream<(String, Int64)>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        // Cut off late callbacks after the timeout or when SwiftUI cancels its task.
+        defer { continuation.finish() }
+        automationBridge.chatActivity(sessionId: sessionID) { label, until in
+            continuation.yield((label ?? "", until.int64Value))
+            continuation.finish()
+        }
+        return await withTaskGroup(of: (String, Int64)?.self) { group in
+            group.addTask {
+                var iterator = stream.makeAsyncIterator()
+                return await iterator.next()
             }
+            group.addTask {
+                try? await Task.sleep(for: timeout)
+                return nil
+            }
+            defer { group.cancelAll() }
+            return await group.next() ?? nil
         }
     }
 }

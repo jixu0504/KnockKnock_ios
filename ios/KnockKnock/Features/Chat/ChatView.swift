@@ -1373,21 +1373,6 @@ struct FullScreenImageView: View {
     }
 }
 
-/// 只允许续延一次：桥接回调与超时可能同时到达，重复 resume 会直接崩溃。
-private final class StatusOnce: @unchecked Sendable {
-    private let lock = NSLock()
-    private var fired = false
-    private let continuation: CheckedContinuation<(String, Int64)?, Never>
-    init(_ continuation: CheckedContinuation<(String, Int64)?, Never>) { self.continuation = continuation }
-    func fire(_ value: (String, Int64)?) {
-        lock.lock()
-        let first = !fired
-        fired = true
-        lock.unlock()
-        if first { continuation.resume(returning: value) }
-    }
-}
-
 /// A single scheduled refresh at expiry. No per-second timer or network request.
 /// 桥接回调若永不返回（workScope 已取消等），原实现会让 .task 永久挂起、标题栏永远空白，
 /// 因此这里加了超时兜底；超时只做有限次重试，不引入常驻轮询。
@@ -1403,12 +1388,17 @@ private struct ConversationTitle: View {
     @State private var label = ""
     @State private var owner = ""
     @State private var loadedRevision: Int?
+    @State private var expiresAt: Int64 = 0
+
+    private var remaining: TimeInterval {
+        Double(expiresAt) / 1000 - Date().timeIntervalSince1970
+    }
 
     private var title: some View {
         KnockText(name, role: .pageTitle, lineLimit: 1, minimumScaleFactor: 0.7)
     }
     private var status: some View {
-        let text = owner == sessionID && loadedRevision == activityRevision && !label.isEmpty ? label : "暂无近况"
+        let text = owner == sessionID && loadedRevision == activityRevision && !label.isEmpty && (expiresAt == 0 || remaining > 0) ? label : "暂无近况"
         return HStack(spacing: 4) {
             Image(systemName: text.contains("·") ? "mappin.circle.fill" : "clock")
                 .accessibilityHidden(true)
@@ -1416,19 +1406,6 @@ private struct ConversationTitle: View {
         }
         .font(.system(size: 12, weight: .semibold, design: .rounded))
         .foregroundStyle(KnockTokens.textSecondary)
-    }
-
-    /// 桥接调用带超时：Kotlin 侧回调若永不返回，续延会永久挂起并让标题栏一直空白。
-    /// 超时返回 nil，由调用方有限次重试；迟到回调被 StatusOnce 丢弃，不会二次 resume。
-    private func fetchStatus(timeout: Double) async -> (String, Int64)? {
-        await withCheckedContinuation { continuation in
-            let once = StatusOnce(continuation)
-            Task { once.fire(await AppGraphClient.shared.chatActivity(sessionID: sessionID)) }
-            Task {
-                try? await Task.sleep(for: .seconds(timeout))
-                once.fire(nil)
-            }
-        }
     }
 
     var body: some View {
@@ -1442,10 +1419,22 @@ private struct ConversationTitle: View {
         }
         .accessibilityElement(children: .combine)
         .task(id: "\(sessionID)|\(latest)|\(count)|\(mode)|\(streaming)|\(phase)|\(activityRevision)") {
-            guard phase == .active, !streaming else { return }
+            guard phase == .active else { return }
+            if streaming {
+                // Keep one deadline wake even when no new evidence is read during streaming.
+                guard owner == sessionID, loadedRevision == activityRevision, expiresAt > 0 else { return }
+                let delay = remaining
+                if delay > 0, delay < 86400 {
+                    do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+                }
+                guard !Task.isCancelled else { return }
+                label = ""
+                expiresAt = 0
+                return
+            }
             var retries = 0
             while !Task.isCancelled {
-                guard let (text, until) = await fetchStatus(timeout: 4) else {
+                guard let (text, until) = await AppGraphClient.shared.chatActivity(sessionID: sessionID, timeout: .seconds(4)) else {
                     // 桥接超时：最多重试两次后放弃，避免标题栏永久空白，也避免常驻轮询耗电。
                     guard retries < 2, !Task.isCancelled else { return }
                     retries += 1
@@ -1456,11 +1445,16 @@ private struct ConversationTitle: View {
                 label = text
                 owner = sessionID
                 loadedRevision = activityRevision
+                expiresAt = until
                 guard until > 0 else { return }
-                let delay = Double(until) / 1000 - Date().timeIntervalSince1970
-                guard delay > -1, delay < 86400 else { return }
-                do { try await Task.sleep(for: .seconds(max(1, delay + 0.2))) }
+                let delay = remaining
+                guard delay > 0, delay < 86400 else { return }
+                do { try await Task.sleep(for: .seconds(delay)) }
                 catch { return }
+                guard !Task.isCancelled else { return }
+                label = ""
+                expiresAt = 0
+                retries = 0
             }
         }
     }
