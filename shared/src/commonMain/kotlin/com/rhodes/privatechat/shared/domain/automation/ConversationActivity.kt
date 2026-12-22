@@ -203,7 +203,7 @@ internal class ActivityReader(private val db:com.rhodes.privatechat.shared.db.Rh
             ConversationActivity.current(window(session,at-8*3600000L,at+1),session,at)!=null
         }
 
-    // The header is a read-only status line. A missing or broken source must degrade to 「状态未知」
+    // The header is a read-only status line. A missing or broken source must degrade to a neutral status
     // instead of nullifying the whole row, otherwise the title bar silently loses its activity line.
     private inline fun <T> degrade(block: () -> T): T? =
         try { block() } catch (e: kotlin.coroutines.cancellation.CancellationException) { throw e }
@@ -213,7 +213,8 @@ internal class ActivityReader(private val db:com.rhodes.privatechat.shared.db.Rh
         val chat=degrade { db.chatSessionsQueries.getSession(session).executeAsOneOrNull() } ?: return null
         if(chat.members.isNotBlank() || session.startsWith("group") || session.startsWith("tmpgroup")) return null
         val id=chat.operatorId
-        val scene=degrade { current(session,id,now,restart) }
+        val rows = degrade { window(session, maxOf(restart, now - 8 * 3600000L), now + 1) }.orEmpty()
+        val scene = degrade { ConversationActivity.current(rows, session, now) }
         if(scene!=null) return scene.label to scene.until
         val slots=degrade {
             val day=NewEriduAgenda(db).day(now)
@@ -231,7 +232,16 @@ internal class ActivityReader(private val db:com.rhodes.privatechat.shared.db.Rh
             }
             return listOf(running.place,action).filter(String::isNotBlank).joinToString(" · ") to running.end
         }
-        val next=slots.filter { it.phase==IndependentLife.Phase.PLANNED }.minOfOrNull { it.start }
-        return "状态未知" to (next ?: 0L)
+        val next = slots.filter { it.phase == IndependentLife.Phase.PLANNED }.minByOrNull { it.start }
+        if (next != null) {
+            val place = next.place.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+            return "稍后有个人安排$place" to next.start
+        }
+        val recent = degrade { ConversationActivity.timeline(rows, session, now).lastOrNull() }
+        if (recent != null && !recent.kind.sensitive && recent.kind != ConversationActivity.Kind.TALK &&
+            now >= recent.until && now - recent.until < 2 * 3600000L) {
+            return "近期：${recent.label}" to (recent.until + 2 * 3600000L)
+        }
+        return "暂无近况" to 0L
     }
 }

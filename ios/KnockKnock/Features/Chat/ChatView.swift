@@ -1405,10 +1405,11 @@ private struct ConversationTitle: View {
         KnockText(name, role: .pageTitle, lineLimit: 1, minimumScaleFactor: 0.7)
     }
     private var status: some View {
-        HStack(spacing: 4) {
-            Image(systemName: label.contains("·") ? "mappin.circle.fill" : "clock")
+        let text = owner == sessionID && !label.isEmpty ? label : "暂无近况"
+        return HStack(spacing: 4) {
+            Image(systemName: text.contains("·") ? "mappin.circle.fill" : "clock")
                 .accessibilityHidden(true)
-            Text(verbatim: label).lineLimit(1).minimumScaleFactor(0.82)
+            Text(verbatim: text).lineLimit(1).minimumScaleFactor(0.82)
         }
         .font(.system(size: 12, weight: .semibold, design: .rounded))
         .foregroundStyle(KnockTokens.textSecondary)
@@ -1429,7 +1430,7 @@ private struct ConversationTitle: View {
 
     var body: some View {
         Group {
-            if owner == sessionID && !label.isEmpty && phase == .active && mode != "director" {
+            if phase == .active {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 7) { title; status }.fixedSize(horizontal: true, vertical: false)
                     VStack(alignment: .leading, spacing: 1) { title; status }
@@ -1438,7 +1439,7 @@ private struct ConversationTitle: View {
         }
         .accessibilityElement(children: .combine)
         .task(id: "\(sessionID)|\(latest)|\(count)|\(mode)|\(streaming)|\(phase)") {
-            guard phase == .active, !streaming, mode != "director" else { return }
+            guard phase == .active, !streaming else { return }
             var retries = 0
             while !Task.isCancelled {
                 guard let (text, until) = await fetchStatus(timeout: 4) else {

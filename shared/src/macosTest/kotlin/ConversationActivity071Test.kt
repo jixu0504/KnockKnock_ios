@@ -82,7 +82,7 @@ class ConversationActivity071Test {
     }
 
     // 0.7.1(32) 实机回归：私聊标题栏整行消失。标题栏是只读状态，任何数据缺口都必须降级为
-    // 「状态未知」，绝不能返回 null；只有群聊与不存在的会话才允许 null。
+    // 「暂无近况」，绝不能返回 null；只有群聊与不存在的会话才允许 null。
     @Test fun headerNeverDisappearsForPrivateChat() {
         val driver=NativeSqliteDriver(RhodesDatabase.Schema,"header-fallback",onConfiguration={it.copy(inMemory=true)})
         try {
@@ -90,7 +90,7 @@ class ConversationActivity071Test {
             driver.execute(null,"INSERT INTO chat_sessions(id,operatorId,operatorName) VALUES ('s','op','test')",0)
             val reader=ActivityReader(db)
             val quiet=assertNotNull(reader.header("s",now,0),"私聊会话必须始终有标题状态行")
-            assertEquals("状态未知",quiet.first)
+            assertEquals("暂无近况",quiet.first)
             assertTrue(quiet.first.isNotBlank())
             // 角色没有任何日程/独立活动数据时同样不能为空。
             assertNotNull(reader.header("s",now+3600000L,0))
@@ -99,6 +99,28 @@ class ConversationActivity071Test {
             driver.execute(null,"INSERT INTO chat_sessions(id,operatorId,operatorName) VALUES ('group1','op','test')",0)
             assertNull(reader.header("group1",now,0))
         } finally { driver.close() }
+    }
+
+    @Test fun expiredSceneShowsAsRecentWithoutRevivingIt() {
+        val driver = NativeSqliteDriver(RhodesDatabase.Schema, "header-recent", onConfiguration = { it.copy(inMemory = true) })
+        try {
+            val db = RhodesDatabase(driver)
+            driver.execute(null, "INSERT INTO chat_sessions(id,operatorId,operatorName) VALUES ('s','rin','铃'),('other','rin','铃')", 0)
+            val rows = pair("我们现在在光映广场吃饭", "我们正在光映广场吃饭")
+            for (m in rows) db.chatMessagesQueries.insertMessage(
+                m.id, "s", "", m.senderName, m.content, m.type, m.mode,
+                "", "", "", "", "", 0, m.timestamp, if (m.isMe) 1 else 0,
+            )
+            val reader = ActivityReader(db)
+            val expiry = now + 45 * 60_000L
+            assertNull(reader.current("s", "rin", expiry, 0))
+            assertEquals("近期：光映广场 · 吃饭", reader.header("s", expiry, 0)?.first)
+            assertEquals("暂无近况", reader.header("other", expiry, 0)?.first)
+            assertEquals("暂无近况", reader.header("s", expiry, now + 1)?.first)
+            assertEquals("暂无近况", reader.header("s", expiry + 2 * 3600000L, 0)?.first)
+        } finally {
+            driver.close()
+        }
     }
 
     // header 只读：反复调用不得写入任何日程或角色状态（移除 V2 开关后尤其要保证无副作用）。
