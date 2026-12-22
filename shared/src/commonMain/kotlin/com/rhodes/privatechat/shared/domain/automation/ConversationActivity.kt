@@ -28,7 +28,7 @@ internal object ConversationActivity {
         ARRIVED("停留",30,listOf("到了","刚到","抵达","来到","到达","走进","回到","回家了"));
         val sensitive get() = this == INTIMATE || this == HUG
     }
-    data class Scene(val kind:Kind,val place:String,val at:Long,val shared:Boolean,val bookingPlace:String="",val replyId:Long=0) {
+    data class Scene(val kind:Kind,val place:String,val at:Long,val shared:Boolean,val bookingPlace:String="",val replyId:Long=0,val endedOnly:Boolean=false) {
         val until get()=at+kind.minutes*MIN
         val label get()=listOf(place,kind.label).filter(String::isNotEmpty).joinToString(" · ")
         fun evidence() = (if(shared) "双方在场" else "仅角色自身") + "（" + label + "）"
@@ -52,6 +52,8 @@ internal object ConversationActivity {
     private val hardSentence = Regex("[^。！？!?；;\\n]+[。！？!?；;]?")
     private val conditional = Regex("如果|假如|假设|要是|倘若|只要|等到|假装")
     private val scheduled = Regex("午后|稍后|等下|待会儿|等一会|接下来|之后|以后|原本|曾经|会去|随后去|再去|考虑(?:要不要|去|和你去)|琢磨去|(?:今天|这会儿)?(?:晚些|晚点|今晚).*(?:去|到)|(?:现在|这就)(?:一起|和你|跟你)?去")
+    private val laterTime = Regex("""(?:凌晨|早上|上午|中午|下午|傍晚|晚上|今晚)?(?:[零〇一二两三四五六七八九十]{1,3}点(?:半|[一二三四五六七八九十]{1,3}分)?|[0-9]{1,2}[:：][0-5][0-9])(?:钟)?(?:再|要|会|一起|我|我们|就|得|先){0,5}(?:去|到|见|出发|回)""")
+    private val alone = Regex("我自己|我一个人|我独自|独自一人|只有我")
     private val fullQuotation = Regex("[「『“][^」』”]*[」』”]")
     private val quoted = Regex("[「」『』“”\"‘’]")
     private val explicitArrival = Regex("^(?:现在)?(?:我们|我俩|咱俩|咱们|我和你|我跟你)(?:现在|已经)?到[^，。]{1,30}了$")
@@ -74,7 +76,8 @@ internal object ConversationActivity {
             val clauses=branch.split(clauseSplit).map(String::trim).filter { clause ->
                 clause.isNotBlank() && (!negated.containsMatchIn(clause) || clause.startsWith("不再")) &&
                     (!uncertain.containsMatchIn(clause) || clause=="可以") &&
-                    !scheduled.containsMatchIn(clause) && !otherSubject.containsMatchIn(clause)
+                    !scheduled.containsMatchIn(clause) && !laterTime.containsMatchIn(clause) &&
+                    !otherSubject.containsMatchIn(clause)
             }
             clauses.joinToString("，").takeIf(String::isNotBlank)
         }.toList()
@@ -107,7 +110,8 @@ internal object ConversationActivity {
         }.map(::place).filter(String::isNotBlank).distinct().singleOrNull().orEmpty()
 
     private fun compatible(k:Kind,p:String):Boolean = when {
-        k==Kind.TRAVEL -> false
+        // A named destination is not the current location while travelling.
+        k==Kind.TRAVEL -> p in setOf("车里","车上")
         p.endsWith("浴室") -> k==Kind.WASH || k==Kind.ARRIVED
         p.endsWith("厨房") -> k in listOf(Kind.COOK,Kind.MEAL,Kind.ARRIVED)
         k==Kind.SLEEP || k==Kind.INTIMATE -> listOf("卧室","家里","家中","宿舍","公寓","客厅").any { p.endsWith(it) }
@@ -160,7 +164,7 @@ internal object ConversationActivity {
             val together=m.mode=="offline" && u.mode=="offline"
             if(lastEnd!=null){
                 prior=null
-                scenes.add(Scene(Kind.TALK,"",m.timestamp,false,replyId=m.id))
+                scenes.add(Scene(Kind.TALK,"",m.timestamp,false,replyId=m.id,endedOnly=true))
             }
             if(fa.isBlank()) continue
             val direct=happening.containsMatchIn(fa) || explicitArrival.matches(fa)
@@ -170,7 +174,8 @@ internal object ConversationActivity {
             val fromReply=kind(fa)
             val confirmsShared=userNow && joint.containsMatchIn(fb) &&
                 !nonConfirmation.containsMatchIn(rawReply) && !uncertain.containsMatchIn(rawReply) &&
-                !scheduled.containsMatchIn(rawReply) && !conditional.containsMatchIn(rawReply) &&
+                !scheduled.containsMatchIn(rawReply) && !laterTime.containsMatchIn(rawReply) &&
+                !conditional.containsMatchIn(rawReply) &&
                 confirmedResponse.containsMatchIn(fa) &&
                 (fromUser!=Kind.ARRIVED || strictAffirmation.containsMatchIn(rawReply))
             val action=when {
@@ -181,20 +186,28 @@ internal object ConversationActivity {
                 confirmsShared && fromUser!=null && !fromUser.sensitive && fromReply==null -> fromUser
                 else -> continue
             }
-            val shared=together && (userNow || joint.containsMatchIn(fa)) &&
-                (joint.containsMatchIn(fa) || joint.containsMatchIn(fb))
+            val replyPlace=place(fa)
+            val userPlace=if(userNow && joint.containsMatchIn(fb)) place(fb) else ""
+            val conflictingPlaces=replyPlace.isNotBlank() && userPlace.isNotBlank() &&
+                !NewEridu.compatible(replyPlace,userPlace)
+            val shared=together && !conflictingPlaces && !alone.containsMatchIn(fa) &&
+                (userNow || joint.containsMatchIn(fa)) && (joint.containsMatchIn(fa) || joint.containsMatchIn(fb))
             if(action.sensitive && !shared) continue
             if(!together && joint.containsMatchIn(fa) && action !in listOf(Kind.TV,Kind.GAME,Kind.TALK)) continue
-            val replyPlace=place(fa)
-            val userPlace=if(userNow && shared) place(fb) else ""
             val confirmed=when {
-                replyPlace.isBlank() -> userPlace
-                userPlace.isBlank() -> replyPlace
-                NewEridu.compatible(replyPlace,userPlace) -> if(userPlace.length>replyPlace.length) userPlace else replyPlace
+                !shared || userPlace.isBlank() -> replyPlace
+                replyPlace.isBlank() || userPlace.length>replyPlace.length -> userPlace
                 else -> replyPlace
             }
-            val prev=prior?.takeIf { m.timestamp < it.until && it.kind!=Kind.TRAVEL }
-            val location=confirmed.ifEmpty { if(metadata==action) place(m.location) else "" }
+            val prev=prior?.takeIf { m.timestamp < it.until && it.kind!=Kind.TRAVEL && it.shared==shared }
+            val location=confirmed.ifEmpty {
+                val candidate=if(metadata==action) place(m.location) else ""
+                // Metadata must not bring back a location excluded by the spoken scene evidence.
+                candidate.takeIf { it.isNotBlank() && rawReply.split(clauseSplit).none { clause ->
+                    val mentioned=place(clause)
+                    mentioned.isNotBlank() && NewEridu.compatible(mentioned,it)
+                } }.orEmpty()
+            }
                 .ifEmpty { if(action==Kind.ARRIVED) "" else prev?.place.orEmpty() }
             val explicitBookingPlace=if(shared && !action.sensitive) bookingPlace(fa) else ""
             val scene=Scene(action,location.takeIf { compatible(action,it) }.orEmpty(),m.timestamp,shared,
@@ -206,7 +219,7 @@ internal object ConversationActivity {
     }
     fun current(messages:List<ChatMessage>,session:String,now:Long):Scene? {
         val scene=timeline(messages,session,now).lastOrNull() ?: return null
-        if(now>=scene.until || messages.any { it.sessionId==session && it.timestamp>scene.at &&
+        if(scene.endedOnly || now>=scene.until || messages.any { it.sessionId==session && it.timestamp>scene.at &&
             (scene.kind==Kind.SLEEP || (scene.kind.sensitive && it.mode!="offline")) }) return null
         return scene
     }

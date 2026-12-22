@@ -93,6 +93,41 @@ class ConversationActivity071Test {
         assertNull(ConversationActivity.current(pair("怎么样","我还没到六分街"),"s",now))
     }
 
+    @Test fun plannedLocationDoesNotLeakIntoCurrentActivityThroughTextOrMetadata() {
+        val rows = pair("你在做什么", "我正在看电视，晚上七点去光映广场。")
+        val decorated = listOf(rows.first(), rows.last().copy(activity = "看电视", location = "光映广场"))
+        assertEquals("看电视", ConversationActivity.current(rows, "s", now)?.label)
+        assertEquals("看电视", ConversationActivity.current(decorated, "s", now)?.label)
+    }
+
+    @Test fun separateCurrentLocationsAreNotRecordedAsShared() {
+        val rows = pair("我们正在餐厅吃饭", "我正在办公室工作。")
+        val scene = assertNotNull(ConversationActivity.current(rows, "s", now))
+        assertEquals("办公室 · 工作", scene.label)
+        assertFalse(scene.shared)
+        assertFalse("双方在场" in ConversationActivity.facts(rows, "s", now))
+        val alone = pair("我们正在吃饭", "我一个人正在吃拉面。")
+        assertFalse(assertNotNull(ConversationActivity.current(alone, "s", now)).shared)
+    }
+
+    @Test fun endingAnActivityDoesNotInventASubsequentChat() {
+        val endedAt = now + 60000L
+        val rows = pair("我们正在吃拉面", "我们正在吃拉面") +
+            pair("怎么样", "刚刚吃完了。", at = endedAt)
+        assertNull(ConversationActivity.current(rows, "s", endedAt))
+        assertNull(ConversationActivity.current(rows, "s", endedAt + 60000L))
+        assertTrue("吃饭" in ConversationActivity.facts(rows, "s", endedAt))
+        val next = pair("怎么样", "吃完了，我们正在客厅聊天。", at = endedAt)
+        assertEquals("客厅 · 聊天", ConversationActivity.current(next, "s", endedAt)?.label)
+    }
+
+    @Test fun travelShowsAnExplicitVehicleButNotItsDestination() {
+        val present = pair("我们正在车里赶路", "我们正在车里赶路。")
+        assertEquals("车里 · 路上", ConversationActivity.current(present, "s", now)?.label)
+        val destination = pair("出发吧", "我们正在前往光映广场。")
+        assertEquals("路上", ConversationActivity.current(destination, "s", now)?.label)
+    }
+
     @Test fun arrivalSupersedesDifferentReservation() {
         val driver=NativeSqliteDriver(RhodesDatabase.Schema,"arrival",onConfiguration={it.copy(inMemory=true)})
         try {

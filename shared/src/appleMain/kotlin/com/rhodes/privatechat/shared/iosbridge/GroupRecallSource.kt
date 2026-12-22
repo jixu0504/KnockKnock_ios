@@ -57,7 +57,7 @@ internal class GroupRecallSource(
         val ids = bookIds(groupId).filter { settings.isKnowledgeBaseEnabledForBook(it, "group_chat") }.toSet()
         if (ids.isEmpty()) return ""
         if (block == GroupOptionalContext.KNOWLEDGE_BINDINGS) return "bound"
-        return knowledge.forOperatorRecall(
+        val recalled = knowledge.forOperatorRecall(
             operatorId = principal(groupId),
             query = requestText,
             maxEntries = 4,
@@ -66,6 +66,12 @@ internal class GroupRecallSource(
             perBookResults = 10,
             prioritizeGroupTerms = true,
         ).text
+        // The builder rechecks database assignments and the index signature. Surface
+        // permissions are settings, so discard the assembled block if one changed.
+        return recalled.takeIf {
+            settings.isKnowledgeBaseEnabled("group_chat") &&
+                ids.all { id -> settings.isKnowledgeBaseEnabledForBook(id, "group_chat") }
+        }.orEmpty()
     }
 
     private suspend fun memory(groupId: String, query: String): String {

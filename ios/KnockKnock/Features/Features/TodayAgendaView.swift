@@ -11,6 +11,7 @@ struct TodayAgendaView: View {
     @State private var search = ""
     @State private var refreshRevision = 0
     @State private var request = 0
+    @State private var nextBoundary: Date?
 
     var body: some View {
         ZStack {
@@ -19,19 +20,18 @@ struct TodayAgendaView: View {
                 KnockHeader(title: "今日日程", showsBack: true, onBack: { dismiss() })
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: KnockTokens.spacingM) {
-                        if refreshFailed {
-                            KnockText("刷新未成功，下拉重试。", role: .caption, color: KnockTokens.textSecondary)
-                        }
                         if let snapshot {
+                            if refreshFailed {
+                                KnockText("暂时无法刷新，以下为上次读取的日程。", role: .caption, color: KnockTokens.textSecondary)
+                                retryButton
+                            }
                             agenda(snapshot)
                         } else if loading {
                             ProgressView().frame(maxWidth: .infinity)
                                 .accessibilityLabel("正在读取日程")
                         } else {
                             KnockEmptyState(title: "暂时无法读取日程", message: "请重试读取今天的安排。", systemImage: "calendar")
-                            KnockDashedButton(title: "重新读取", systemImage: "arrow.clockwise") {
-                                refreshRevision += 1
-                            }
+                            retryButton
                         }
                     }
                     .padding(.horizontal, KnockTokens.screenPadding)
@@ -44,7 +44,16 @@ struct TodayAgendaView: View {
         }
         .knockHiddenNavigationBar()
         .task(id: refreshRevision) { await reload() }
+        .task(id: scenePhase == .active ? nextBoundary : nil) {
+            guard scenePhase == .active, let nextBoundary else { return }
+            // One wake-up at the next change. A failed read must not reschedule it.
+            let delay = max(0, nextBoundary.timeIntervalSinceNow) + 0.02
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            guard !Task.isCancelled else { return }
+            await reload()
+        }
         .onChange(of: scenePhase) { _, phase in
+            nextBoundary = nil
             if phase == .active { refreshRevision += 1 }
         }
         .onReceive(NotificationCenter.default.publisher(for: .knockSessionListNeedsRefresh)
@@ -60,6 +69,9 @@ struct TodayAgendaView: View {
     @ViewBuilder
     private func agenda(_ snapshot: TodayAgendaDto) -> some View {
         KnockText("\(snapshot.date) · 北京时间", role: .caption, color: KnockTokens.textSecondary)
+        if snapshot.enabled {
+            KnockText("这里只显示代理人的个人安排。与你的约定留在原会话。", role: .caption, color: KnockTokens.textSecondary)
+        }
         if !snapshot.enabled {
             KnockEmptyState(
                 title: "角色日程尚未开启",
@@ -70,9 +82,9 @@ struct TodayAgendaView: View {
             KnockEmptyState(title: "今天还没有安排", message: "角色的今日安排生成后会显示在这里，下拉可刷新。", systemImage: "calendar")
         } else {
             KnockSearchBar(placeholder: "搜索代理人", text: $search)
-            let roles = snapshot.roles.filter {
-                search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                $0.name.localizedStandardContains(search.trimmingCharacters(in: .whitespacesAndNewlines))
+            let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+            let roles = query.isEmpty ? snapshot.roles : snapshot.roles.filter {
+                $0.name.localizedStandardContains(query)
             }
             if roles.isEmpty {
                 KnockEmptyState(title: "没有找到代理人", message: "试试其他名字，或清空搜索。", systemImage: "magnifyingglass")
@@ -81,6 +93,13 @@ struct TodayAgendaView: View {
                 roleAgenda(role)
             }
         }
+    }
+
+    private var retryButton: some View {
+        KnockDashedButton(title: "重新读取", systemImage: "arrow.clockwise") {
+            refreshRevision += 1
+        }
+        .disabled(loading)
     }
 
     private func roleAgenda(_ role: TodayAgendaRole) -> some View {
@@ -121,6 +140,7 @@ struct TodayAgendaView: View {
     private func slots(_ slots: [TodayAgendaSlot], title: String) -> some View {
         VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
             KnockText(title, role: .captionStrong, color: KnockTokens.textSecondary)
+                .accessibilityAddTraits(.isHeader)
             ForEach(Array(slots.enumerated()), id: \.offset) { _, slot in
                 slotRow(slot)
             }
@@ -155,8 +175,32 @@ struct TodayAgendaView: View {
         }
     }
 
+    private func boundary(for snapshot: TodayAgendaDto, after readStartedAt: Date) -> Date? {
+        guard snapshot.enabled else { return nil }
+        // The shared agenda also uses the Beijing day; midnight can change an empty page.
+        guard let beijing = TimeZone(identifier: "Asia/Shanghai") else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = beijing
+        var next = calendar.dateInterval(of: .day, for: readStartedAt)?.end
+        for role in snapshot.roles {
+            for slot in role.slots {
+                let milliseconds: Int64
+                switch slot.phase {
+                case "PLANNED", "RESCHEDULED": milliseconds = slot.startAt
+                case "RUNNING": milliseconds = slot.endAt
+                default: continue
+                }
+                let date = Date(timeIntervalSince1970: Double(milliseconds) / 1_000)
+                if date > readStartedAt, next.map({ date < $0 }) ?? true { next = date }
+            }
+        }
+        return next
+    }
+
     @MainActor
     private func reload() async {
+        guard scenePhase == .active, !Task.isCancelled else { return }
+        let readStartedAt = Date()
         request += 1
         let current = request
         loading = true
@@ -179,8 +223,10 @@ struct TodayAgendaView: View {
             return await group.next() ?? nil
         }
         guard current == request, !Task.isCancelled else { return }
-        if let result { snapshot = result }
-        refreshFailed = result == nil
         loading = false
+        guard scenePhase == .active else { return }
+        if let result { snapshot = result }
+        nextBoundary = result.flatMap { boundary(for: $0, after: readStartedAt) }
+        refreshFailed = result == nil
     }
 }

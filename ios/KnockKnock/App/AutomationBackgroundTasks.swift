@@ -211,7 +211,7 @@ enum AutomationBackgroundTasks {
                     guard delta > 1000 else { continue }
                     let result = await PlatformNotifier.deliver(
                         identifier: OutingAlertDiff.prefix + String(fire),
-                        title: "敲敲 · 约定提醒", body: "约定将在 10 分钟后开始，打开今日行程查看。",
+                        title: "敲敲 · 约定提醒", body: "有一个约定将在 10 分钟后开始，详情请查看原会话。",
                         delay: Double(delta) / 1000)
                     if result != nil { NSLog("[KnockKnock][Auto] reminder enqueue failed") }
                 }
