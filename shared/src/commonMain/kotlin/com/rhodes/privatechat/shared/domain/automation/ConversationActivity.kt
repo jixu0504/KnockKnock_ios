@@ -37,6 +37,7 @@ internal object ConversationActivity {
     private val rooms=listOf("卧室","客厅","厨房","浴室","宿舍","家里","家中","公寓","办公室","训练场","健身房","图书馆","商场","餐厅","拉面店","咖啡店","咖啡馆","电影院","公园","便利店","车里","车内","汽车里","出租车里","车上","街上")
     private val uncertain=Regex("明天|昨天|上次|下次|待会|等会|一会儿|要不要|如果|打算|计划|约好|准备去|想去|想要|想和|想看|想吃|想睡|想亲|想抱|希望|想一起|要去|快到|还在路上去|假装|要是|说过|约在|不想|不打算|不吃|不看|不去|没去|没到|没睡|没吃|没看|还要|打算|计划|将要|可以|一起去|去不去|还没|没有|没在|别去|不在|不想|假如|曾经|回忆|[?？吗]|[「」“”]|\\d点")
     private val happening=Regex("正在|现在|正坐下|刚到|此刻|这会儿|我在|我和你在|我跟你在|我们在|咱俩在|两人在|两个人在|在家|在客厅|在卧室|在餐厅|带你来|带你到|跟着你|正坐在|我正|正在|我俩在|咱们在|已经|到了|抵达|走进|回到|睡着|入睡|抱住|吻住|出发|正和|正跟|正陪|正忙着|正吃|正看|正坐")
+    private val coPresence = Regex("我(?:正|就|一直)?(?:跟着你|跟上你|走在你身[边旁]|在你身[边旁]|在你旁边)|(?:我和你|我跟你|我俩|咱俩|咱们|我们)(?:都)?(?:到了|到达|抵达|走到|坐在|站在|走在)")
     private val observedPosition=Regex("走在|坐在|站在|待在|躺在|靠在|停在|身处|沿着")
     // 主语不是角色本人：第二/第三人称作主语时不得记为角色活动。
     // 前缀排除「和/跟/陪/带/着/与/同/我」，避免把「我和你在客厅」误判成他人主语。
@@ -54,7 +55,7 @@ internal object ConversationActivity {
     private fun kind(s:String)=Kind.entries.firstOrNull { k-> k.terms.any { it in s } }
     private val hardSentence = Regex("[^。！？!?；;\\n]+[。！？!?；;]?")
     private val conditional = Regex("如果|假如|假设|要是|倘若|只要|等到|假装")
-    private val scheduled = Regex("午后|稍后|等下|待会儿|等一会|接下来|之后|以后|原本|曾经|会去|随后去|再去|考虑(?:要不要|去|和你去)|琢磨去|(?:今天|这会儿)?(?:晚些|晚点|今晚).*(?:去|到)|(?:现在|这就)(?:一起|和你|跟你)?去")
+    private val scheduled = Regex("午后|稍后|等下|待会儿|等一会|接下来|之后|以后|原本|曾经|会去|随后去|再去|考虑(?:要不要|去|和你去)|琢磨去|(?:今天|这会儿)?(?:晚些|晚点|今晚).*(?:去|到)|(?:现在|这就)(?:一起|和你|跟你)?去|(?:去|到).{1,18}吧$|(?:接着|继续)?(?:往前)?(?:走|逛)吧$")
     private val laterTime = Regex("""(?:凌晨|早上|上午|中午|下午|傍晚|晚上|今晚)?(?:[零〇一二两三四五六七八九十]{1,3}点(?:半|[一二三四五六七八九十]{1,3}分)?|[0-9]{1,2}[:：][0-5][0-9])(?:钟)?(?:再|要|会|一起|我|我们|就|得|先){0,5}(?:去|到|见|出发|回)""")
     private val deniesPlace = Regex("没在|没有在|不在|没到|没有到|未到|没去|没有去|不曾到")
     private val alone = Regex("我自己|我一个人|我独自|独自一人|只有我")
@@ -118,12 +119,12 @@ internal object ConversationActivity {
                 clause.isNotBlank() && (!negated.containsMatchIn(clause) || clause.startsWith("不再")) &&
                     (!uncertain.containsMatchIn(clause) || clause=="可以") &&
                     !scheduled.containsMatchIn(clause) && !laterTime.containsMatchIn(clause) && !pendingEnd.containsMatchIn(clause) &&
-                    !otherSubject.containsMatchIn(clause)
+                    (!otherSubject.containsMatchIn(clause) || coPresence.containsMatchIn(clause))
             }
             clauses.joinToString("，").takeIf(String::isNotBlank)
         }.toList()
         return sentences.lastOrNull { text ->
-            currentEvidence(text) || ended.containsMatchIn(text)
+            currentEvidence(text) || coPresence.containsMatchIn(text) || ended.containsMatchIn(text)
         } ?: sentences.lastOrNull().orEmpty()
     }
 
@@ -232,6 +233,10 @@ internal object ConversationActivity {
             val metadata=kind(m.activity)
             val fromUser=if(userNow) kind(fb) ?: Kind.ARRIVED.takeIf { place(fb).isNotBlank() } else null
             val fromReply=kind(fa)
+            // Presence can be confirmed without repeating the place or activity.
+            val presentWithUser = userNow && joint.containsMatchIn(fb) &&
+                coPresence.containsMatchIn(fa) && !conditional.containsMatchIn(rawReply) &&
+                !nonConfirmation.containsMatchIn(rawReply) && !deniesPlace.containsMatchIn(rawReply)
             val confirmsShared=userNow && joint.containsMatchIn(fb) &&
                 !nonConfirmation.containsMatchIn(rawReply) && !uncertain.containsMatchIn(rawReply) &&
                 !scheduled.containsMatchIn(rawReply) && !laterTime.containsMatchIn(rawReply) &&
@@ -243,7 +248,7 @@ internal object ConversationActivity {
                 // An explicit current location takes priority over an earlier activity in the turn.
                 direct && place(fa).isNotBlank() -> Kind.ARRIVED
                 // An affirmative reply can corroborate current offline activity, never metadata alone.
-                confirmsShared && fromUser!=null && !fromUser.sensitive && fromReply==null -> fromUser
+                (confirmsShared || presentWithUser) && fromUser!=null && !fromUser.sensitive && fromReply==null -> fromUser
                 else -> continue
             }
             val replyPlace=place(fa)
@@ -256,7 +261,7 @@ internal object ConversationActivity {
             fun denied(place: String) = place.isNotBlank() && deniedPlaces.any { NewEridu.compatible(it,place) }
             val conflictingPlaces=userPlace.isNotBlank() &&
                 (denied(userPlace) || (replyPlace.isNotBlank() && !NewEridu.compatible(replyPlace,userPlace)))
-            val roleSaysJoint = joint.containsMatchIn(fa)
+            val roleSaysJoint = joint.containsMatchIn(fa) || presentWithUser
             // "We're doing A" doesn't confirm that the user's present for B when
             // the role only describes its own activity.
             val conflictingActivity = !roleSaysJoint && fromUser != null && fromUser != Kind.ARRIVED &&

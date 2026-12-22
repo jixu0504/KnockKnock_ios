@@ -198,11 +198,11 @@ internal class PrivatePromptWiring(
         assemblySink = promptAssemblySink,
     )
 
-    /** M2-E：Memory V2 复用（仅聚合为 PersonaContext 的记忆块/来源追溯；Prompt 仍走既有通道，不重复注入）。 */
-    fun updateAgenda(sessionId:String, users:Set<Long>, reply:Long) {
+    /** Reconcile the local schedule after the message is stored. */
+    internal fun updateAgenda(sessionId:String, users:Set<Long>, reply:Long, now:Long = Clock.System.now().toEpochMilliseconds()) {
         if (!settings.chatAgendaEnabled()) return
         if (com.rhodes.privatechat.shared.domain.automation.NewEriduAgenda(dbWrapper.database)
-            .afterReply(sessionId,users,reply,Clock.System.now().toEpochMilliseconds(),
+            .afterReply(sessionId,users,reply,now,
                 maintainLife = settings.independentLifeEnabled,
                 restart = settings.getSessionRestartAt(sessionId))) postScheduleChange()
     }

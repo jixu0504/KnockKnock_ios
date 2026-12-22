@@ -551,7 +551,7 @@ class DiaryAutoGlue internal constructor(
                         val yesterday = todayStart - DAY_MILLIS
                         val settledFirst = life.settled(operator.id, yesterday, now)?.diaryHint()
                         val settledSecond = IndependentLife(db, true).settled(operator.id, yesterday, now)?.diaryHint()
-                        val independent = settingsRepo.promptEngineV2Enabled && settingsRepo.independentLifeEnabled
+                        val independent = settingsRepo.independentLifeEnabled
                         // With an independent schedule, the diary consumes outcomes; the
                         // automation coordinator owns planning and settlement for both slots.
                         val legacy = if (!independent) {

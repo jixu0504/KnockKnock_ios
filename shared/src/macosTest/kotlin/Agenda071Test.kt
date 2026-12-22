@@ -9,13 +9,13 @@ import com.rhodes.privatechat.shared.settings.SettingsRepository
 import kotlin.test.*
 
 class Agenda071Test {
-    @Test fun maintenanceDoesNotDependOnAutomaticContent() {
+    @Test fun maintenanceDoesNotDependOnAutomaticContentOrV2() {
         val settings = SettingsRepository(PromptTestSettings())
         for (v2 in listOf(false, true)) for (automatic in listOf(false, true)) for (life in listOf(false, true)) {
             settings.promptEngineV2Enabled = v2
             settings.autoAiEnabled = automatic
             settings.independentLifeEnabled = life
-            assertEquals(v2 && (automatic || life), settings.chatAgendaEnabled())
+            assertEquals(life || (v2 && automatic), settings.chatAgendaEnabled())
         }
     }
 
@@ -73,6 +73,49 @@ class Agenda071Test {
             assertEquals(IndependentLife.Phase.CANCELLED,life.peek(role.id,day,now+1000L)?.phase)
             assertNull(life.settled(role.id,day,moved.end))
         } finally { driver.close() }
+    }
+
+    @Test fun committedOfflineReplyMovesThePlanWithLegacyAndNoAutomaticContent() {
+        val driver = NativeSqliteDriver(RhodesDatabase.Schema, "agenda-ios-wiring", onConfiguration = { it.copy(inMemory = true) })
+        try {
+            val db = RhodesDatabase(driver)
+            val settings = SettingsRepository(PromptTestSettings())
+            settings.promptEngineV2Enabled = false
+            settings.autoAiEnabled = false
+            settings.independentLifeEnabled = true
+            val wrapper = com.rhodes.privatechat.shared.db.DatabaseWrapper().also { it.injectForTest(db) }
+            val repo = com.rhodes.privatechat.shared.data.ChatRepository(wrapper, settings)
+            val wiring = PrivatePromptWiring(repo, wrapper, settings)
+            val role = Operator("rin", "铃", location = "六分街")
+            val other = Operator("other", "其他角色")
+            val now = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
+            val planner = NewEriduAgenda(db)
+            val day = planner.day(now)
+            val life = IndependentLife(db)
+            val first = assertNotNull(life.plan(role, day, day, 0.1, 0.4, 0.4))
+            val otherPlan = assertNotNull(life.plan(other, day, day, 0.1, 0.4, 0.4))
+            val at = first.start + 1000L
+            driver.execute(null, "INSERT INTO chat_sessions(id,operatorId,operatorName) VALUES ('wiring','rin','test')", 0)
+            fun insert(id: Long, content: String, isMe: Long, time: Long, type: String = "text") {
+                db.chatMessagesQueries.insertMessage(id, "wiring", "", "test", content, type, "offline",
+                    "", "", "", "", "", 0L, time, isMe)
+            }
+            insert(1L, "我们现在在外环散步。", 1L, at - 1)
+            insert(2L, """{"segments":[{"type":"narration","content":"外环的风扬起了尘土。"},{"type":"dialogue","content":"我就在你旁边。接着往前走吧！"}]}""", 0L, at, "ai_json")
+            // A synthetic time avoids calendar-dependent failures while using the same production wiring.
+            wiring.updateAgenda("wiring", setOf(1L), 2L, now = at)
+            assertEquals("外环 · 散步", ActivityReader(db).header("wiring", at, 0)?.first)
+            val moved = assertNotNull(life.peek(role.id, day, at))
+            assertTrue(moved.rescheduled)
+            assertTrue(moved.start >= at + 40 * 60000L)
+            assertEquals(otherPlan.start, life.peek(other.id, day, at)?.start)
+            val row = TodayAgenda(db).snapshot(at, true, listOf(role)).roles.single().slots.single()
+            assertEquals("RESCHEDULED", row.phase)
+            assertEquals("六分街", row.place)
+            assertFalse(settings.promptEngineV2Enabled)
+        } finally {
+            driver.close()
+        }
     }
 
     @Test fun roleReportedSoloActivityDoesNotRewritePersonalPlan() {

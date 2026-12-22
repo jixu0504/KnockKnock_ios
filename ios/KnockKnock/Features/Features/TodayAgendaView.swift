@@ -70,12 +70,12 @@ struct TodayAgendaView: View {
     private func agenda(_ snapshot: TodayAgendaDto) -> some View {
         KnockText("\(snapshot.date) · 北京时间", role: .caption, color: KnockTokens.textSecondary)
         if snapshot.enabled {
-            KnockText("这里只显示代理人的个人安排。与你的约定留在原会话。", role: .caption, color: KnockTokens.textSecondary)
+            KnockText("这里显示代理人的个人安排和改期结果。共同活动的地点只在原私聊显示。", role: .caption, color: KnockTokens.textSecondary)
         }
         if !snapshot.enabled {
             KnockEmptyState(
                 title: "角色日程尚未开启",
-                message: "请开启「设置 → 自动内容 → 维护角色日程」，并确认设置中的「提示词引擎 V2」已启用。",
+                message: "请开启「设置 → 自动内容 → 维护角色日程」。",
                 systemImage: "calendar"
             )
         } else if snapshot.roles.isEmpty {

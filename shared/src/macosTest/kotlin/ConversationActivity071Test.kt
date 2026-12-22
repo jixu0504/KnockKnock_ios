@@ -29,6 +29,23 @@ class ConversationActivity071Test {
         assertEquals(ConversationActivity.Kind.MEAL,
             ConversationActivity.current(pair("我们正在吃拉面。你今天顺利吗？", "嗯。"), "s", now)?.kind)
     }
+    @Test fun currentPresenceCanCorroborateAnOfflineSceneWithoutRepeatingIt() {
+        val user = "我们现在在外环散步。"
+        val reply = "我就在你旁边。接着往前走吧！"
+        val rows = pair(user, reply)
+        val scene = assertNotNull(ConversationActivity.current(rows, "s", now))
+        assertEquals("外环 · 散步", scene.label)
+        assertTrue(scene.shared)
+        assertEquals("", scene.bookingPlace)
+        assertNull(ConversationActivity.current(rows, "other", now))
+        assertNull(ConversationActivity.current(pair(user, reply, "online"), "s", now))
+        assertNull(ConversationActivity.current(pair("明天我们去外环散步。", reply), "s", now))
+        assertNull(ConversationActivity.current(pair("我正在外环散步。", reply), "s", now))
+        assertNull(ConversationActivity.current(pair(user, "如果我就在你旁边。"), "s", now))
+        assertNull(ConversationActivity.current(pair(user, "我不在你旁边。"), "s", now))
+        assertFalse(ConversationActivity.current(pair(user, "我就在你旁边。但我没到外环。"), "s", now)?.shared == true)
+    }
+
     @Test fun actualSceneDoesNotBorrowAPlannedLocation() {
         val scene=assertNotNull(ConversationActivity.current(
             pair("你在做什么", "我正在吃饭，午后去瀑汤谷拉面店。你下午有空吗？"),"s",now))

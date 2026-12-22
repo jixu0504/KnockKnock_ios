@@ -3,6 +3,7 @@ package com.rhodes.privatechat.shared.iosbridge
 import com.rhodes.privatechat.shared.data.ChatRepository
 import com.rhodes.privatechat.shared.domain.automation.AutomationDiagnostics
 import com.rhodes.privatechat.shared.domain.automation.DailyContentPlanner
+import com.rhodes.privatechat.shared.domain.automation.chatAgendaEnabled
 import com.rhodes.privatechat.shared.domain.automation.DailyContentPlanner.DailyPlanSettings
 import com.rhodes.privatechat.shared.domain.automation.DeliveryOutcome
 import com.rhodes.privatechat.shared.domain.automation.ProactiveDeliveryService
@@ -109,7 +110,7 @@ class AutomationBridge internal constructor(
         workScope.launch {
             val result = try {
                 activityDb?.let { db ->
-                    val enabled = settings.independentLifeEnabled && settings.promptEngineV2Enabled
+                    val enabled = settings.independentLifeEnabled
                     val operators = if (enabled) chatRepo.getAllOperatorsSync() else emptyList()
                     com.rhodes.privatechat.shared.domain.automation.TodayAgenda(db).snapshot(clock(),enabled,operators)
                 }
@@ -120,10 +121,10 @@ class AutomationBridge internal constructor(
     }
 
     private fun advanceLife(op: Operator, now: Long, dispatched: Boolean = false, independent: Boolean = false): String? {
-        if (life == null || !settings.promptEngineV2Enabled) return null
+        if (life == null) return null
         if (independent) {
             if (!settings.independentLifeEnabled) return null
-        } else if (!settings.autoAiEnabled || !settings.idleProactiveChatEnabled ||
+        } else if (!settings.promptEngineV2Enabled || !settings.autoAiEnabled || !settings.idleProactiveChatEnabled ||
             !settings.getOperatorMsgPermission(op.id) ||
             (settings.autoContentTargetMode == "selected" && op.id !in settings.autoContentTargetOperators)) return null
         return try {
@@ -134,7 +135,7 @@ class AutomationBridge internal constructor(
     }
 
     private suspend fun advanceIndependentLife(operators: List<Operator>, nowMs: Long) {
-        if (!settings.independentLifeEnabled || !settings.promptEngineV2Enabled || life == null) return
+        if (!settings.independentLifeEnabled || life == null) return
         val dispatched=chatRepo.getActiveDispatches()
             .flatMap { it.operatorIds.split(",") }
             .map(String::trim)
@@ -186,7 +187,7 @@ class AutomationBridge internal constructor(
                 // 已发生的对话活动与 V2 开关无关：角色正与用户共处时，任何情况下都不该安排
                 // 主动消息去打断或自相矛盾（原先 V2 关闭时整段短路，observed 活动被忽略）。
                 if (com.rhodes.privatechat.shared.domain.automation.ActivityReader(db).occupied(id,now)) "busy"
-                else if (!settings.promptEngineV2Enabled) null
+                else if (!settings.chatAgendaEnabled()) null
                 else {
                     val day = com.rhodes.privatechat.shared.domain.automation.NewEriduAgenda(db).day(now)
                     val row = db.characterStateEventsQueries.latestOuting(id,day.toString()).executeAsOneOrNull()
@@ -413,7 +414,7 @@ class AutomationBridge internal constructor(
     // 开关
     // ------------------------------------------------------------------
 
-    fun isEnabled(): Boolean = settings.autoAiEnabled || (settings.promptEngineV2Enabled && settings.independentLifeEnabled)
+    fun isEnabled(): Boolean = settings.autoAiEnabled || settings.independentLifeEnabled
 
     fun enable() {
         settings.autoAiEnabled = true
