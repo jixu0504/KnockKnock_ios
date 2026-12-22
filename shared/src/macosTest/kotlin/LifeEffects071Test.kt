@@ -82,6 +82,11 @@ class LifeEffects071Test {
             val slot = assertNotNull(IndependentLife(db).plan(op,day,day+21*hour,1.0,0.5,0.5))
             assertEquals(IndependentLife.Activity.PRACTICE,slot.activity)
             assertNull(state.getStateRow(op.id))
+            val reader = IndependentLife(db)
+            assertEquals(IndependentLife.Phase.DONE,reader.peek(op.id,day,now)?.phase)
+            assertNull(reader.settled(op.id,day,now))
+            assertNull(reader.recentSettled(op.id,now))
+            assertEquals(1L,state.countEvents(op.id,"life"))
 
             LifeCoordinator(db,memory).advance(op,now,true)
             val settled = assertNotNull(state.getStateRow(op.id))
@@ -90,6 +95,11 @@ class LifeEffects071Test {
             assertEquals(MemorySourceKind.SELF_ACTIVITY,item.sourceKind)
             assertEquals("private", item.privacy)
             assertNotNull(IndependentLife(db).yesterdayReflection(op.id,now,now))
+            assertEquals(slot.start,reader.settled(op.id,day,now)?.start)
+            assertEquals(slot.start,reader.recentSettled(op.id,now)?.start)
+            assertNull(reader.recentSettled(op.id,slot.end+4*hour+1))
+            assertNull(reader.recentSettled("other",now))
+            assertNull(reader.settled(op.id,day,slot.end))
 
             LifeCoordinator(db,memory).advance(op,now,true)
             assertEquals(settled.revision,state.getStateRow(op.id)?.revision)
@@ -102,6 +112,7 @@ class LifeEffects071Test {
             LifeCoordinator(db,memory).advance(interrupted,now,true)
             assertNull(state.getStateRow(interrupted.id))
             assertNull(IndependentLife(db).yesterdayReflection(interrupted.id,now,now))
+            assertNull(reader.recentSettled(interrupted.id,now))
 
             val stale = op.copy(id="stale")
             IndependentLife(db).plan(stale,day,day,1.0,0.5,0.5)
@@ -130,6 +141,7 @@ class LifeEffects071Test {
             assertNull(life.advance(op,a.start,true))
             driver.execute(null,"CREATE TRIGGER reject_solo BEFORE INSERT ON memory_items BEGIN SELECT RAISE(ABORT, 'test'); END",0)
             assertFails { life.advance(op,a.end,true) }
+            assertNull(IndependentLife(db).recentSettled(op.id,a.end))
             assertNull(state.getStateRow(op.id))
             assertEquals(2L,state.countEvents(op.id,"life"))
             driver.execute(null,"DROP TRIGGER reject_solo",0)

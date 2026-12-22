@@ -548,12 +548,18 @@ class DiaryAutoGlue internal constructor(
                         // Check opt-in again inside the write transaction so disabling can cancel any prior plan.
                         if (!isOperatorAuto(operator.id) || !settingsRepo.getBoolean(DiaryAutoKeys.MASTER,false) || !allowed("DIARY"))
                             return@transactionWithResult null
-                        val reflection = life.yesterdayReflection(operator.id,todayStart,now)
-                        val later = if (settingsRepo.promptEngineV2Enabled && settingsRepo.autoAiEnabled &&
-                            settingsRepo.idleProactiveChatEnabled && settingsRepo.getOperatorMsgPermission(operator.id))
-                            IndependentLife(db,true).yesterdayReflection(operator.id,todayStart,now) else null
-                        life.plan(operator,todayStart,now,persona.runtimeGlobal?.energy ?: 0.8,trait("curiosity"),trait("reserve"))
-                        listOfNotNull(reflection,later).joinToString("\n")
+                        val yesterday = todayStart - DAY_MILLIS
+                        val settledFirst = life.settled(operator.id, yesterday, now)?.diaryHint()
+                        val settledSecond = IndependentLife(db, true).settled(operator.id, yesterday, now)?.diaryHint()
+                        val independent = settingsRepo.promptEngineV2Enabled && settingsRepo.independentLifeEnabled
+                        // With an independent schedule, the diary consumes outcomes; the
+                        // automation coordinator owns planning and settlement for both slots.
+                        val legacy = if (!independent) {
+                            val hint = if (settledFirst == null) life.yesterdayReflection(operator.id, todayStart, now) else null
+                            life.plan(operator,todayStart,now,persona.runtimeGlobal?.energy ?: 0.8,trait("curiosity"),trait("reserve"))
+                            hint
+                        } else null
+                        listOfNotNull(settledFirst ?: legacy, settledSecond).joinToString("\n")
                     }?.let { personal += it }
                 }
             } catch (cancelled: CancellationException) {

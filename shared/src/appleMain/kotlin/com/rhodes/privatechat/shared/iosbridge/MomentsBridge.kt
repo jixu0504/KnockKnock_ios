@@ -252,10 +252,8 @@ class MomentsBridge internal constructor(
                     settingsRepo.getOperatorMsgPermission(operator.id)) {
                     // Only a generic style cue can leave this boundary. Never pass appointments or private memory.
                     val now = Clock.System.now().toEpochMilliseconds()
-                    val day = com.rhodes.privatechat.shared.domain.automation.NewEriduAgenda(db).day(now)
-                    val completed = listOf(false,true).mapNotNull {
-                        com.rhodes.privatechat.shared.domain.automation.IndependentLife(db,it).peek(operator.id,day,now)
-                    }.filter { it.phase.name == "DONE" && now-it.end in 0..14400000L }.maxByOrNull { it.end }
+                    val completed = com.rhodes.privatechat.shared.domain.automation.IndependentLife(db)
+                        .recentSettled(operator.id,now)
                     when (completed?.activity?.name) {
                         "REST","STRETCH" -> "语气放松，随手记录一个小感受。不要提及私聊或约定。"
                         "PRACTICE","SORT" -> "语气专注，聊一点做事的心得。不要提及私聊或约定。"

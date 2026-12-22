@@ -21,6 +21,27 @@ internal class IndependentLife(private val db: RhodesDatabase, private val secon
         fun diaryHint(): String? = if (phase != Phase.DONE) null else
             "昨天的个人活动（仅角色独处，不涉及绳匠或其他人）：${activity.outcome}。可选反思，不能当作已发生的事实：${activity.reflection}"
     }
+    /** Read-only proof that this slot's state and optional memory committed together. */
+    fun settled(id: String, day: Long, now: Long): Slot? {
+        val slot = peek(id,day,now)?.takeIf { it.phase == Phase.DONE } ?: return null
+        val token = "solo-${slot.start}"
+        val receipt = states.findEventByDedupeKey("solo-result:$id:${slot.start}") ?: return null
+        return slot.takeIf {
+            receipt.characterId == id && receipt.scope == "life" && receipt.kind == "life_result" &&
+                receipt.turnId == token && receipt.cause == slot.activity.name &&
+                receipt.createdAt in slot.end..now
+        }
+    }
+
+    /** At most four existing slots across midnight. Never creates or settles plans. */
+    fun recentSettled(id: String, now: Long): Slot? {
+        val today = NewEriduAgenda(db).day(now)
+        val dates = if (now-today < 240*MIN) listOf(today-DAY,today) else listOf(today)
+        val later = IndependentLife(db,true)
+        return dates.flatMap { date ->
+            listOfNotNull(settled(id,date,now),later.settled(id,date,now))
+        }.filter { now-it.end in 0..240*MIN }.maxByOrNull { it.end }
+    }
     fun yesterdayReflection(id: String, today: Long, now: Long): String? {
         if (now !in today until today+DAY) return null
         val yesterday = read(id,today-DAY,now) ?: return null
