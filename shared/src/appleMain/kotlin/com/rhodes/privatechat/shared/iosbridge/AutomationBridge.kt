@@ -104,6 +104,21 @@ class AutomationBridge internal constructor(
         }
     }
 
+    /** Standalone view of stored solo plans; opening the view never creates or settles them. */
+    fun todayAgenda(onDone: (com.rhodes.privatechat.shared.domain.automation.TodayAgendaDto?) -> Unit) {
+        workScope.launch {
+            val result = try {
+                activityDb?.let { db ->
+                    val enabled = settings.independentLifeEnabled && settings.promptEngineV2Enabled
+                    val operators = if (enabled) chatRepo.getAllOperatorsSync() else emptyList()
+                    com.rhodes.privatechat.shared.domain.automation.TodayAgenda(db).snapshot(clock(),enabled,operators)
+                }
+            } catch (e: CancellationException) { throw e }
+              catch (_: Exception) { null }
+            mainScope.launch { onDone(result) }
+        }
+    }
+
     private fun advanceLife(op: Operator, now: Long, dispatched: Boolean = false, independent: Boolean = false): String? {
         if (life == null || !settings.promptEngineV2Enabled) return null
         if (independent) {

@@ -67,6 +67,13 @@ struct FeaturesView: View {
                         ) {
                             router.openFeature(.diary)
                         }
+                        navigationCard(
+                            title: "今日日程",
+                            subtitle: "查看代理人今天的个人安排",
+                            systemImage: "calendar.badge.clock"
+                        ) {
+                            TodayAgendaView()
+                        }
                         featureCard(
                             title: "大家的印象",
                             subtitle: "代理人对你的长期印象总结",

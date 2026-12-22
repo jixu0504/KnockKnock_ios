@@ -7,6 +7,30 @@ import com.rhodes.privatechat.shared.model.Operator
 import kotlin.test.*
 
 class Agenda071Test {
+    @Test fun todayAgendaOnlyShowsExistingSoloSlotsAndNeverSettlesThem() {
+        val driver=NativeSqliteDriver(RhodesDatabase.Schema,"today-agenda",onConfiguration={it.copy(inMemory=true)})
+        try {
+            val db=RhodesDatabase(driver)
+            val day=NewEriduAgenda(db).day(1728000000000L)
+            val role=Operator("rin","铃",location="六分街")
+            val other=Operator("other","其他角色")
+            val life=IndependentLife(db)
+            val plan=assertNotNull(life.plan(role,day,day,0.8,0.4,0.4))
+            life.reserve(other.id,day,day+12*3600000L,"光映广场",day)
+            val agenda=TodayAgenda(db)
+            val count=db.characterStateEventsQueries.countEventsForScope(role.id,"life","").executeAsOne()
+            assertTrue(agenda.snapshot(day,false,listOf(role,other)).roles.isEmpty())
+            assertFalse(agenda.snapshot(day,false,listOf(role,other)).enabled)
+            val active=agenda.snapshot(plan.start,true,listOf(role,other)).roles.single()
+            assertEquals("rin",active.operatorId)
+            assertEquals("铃",active.name)
+            assertEquals("六分街",active.slots.single().place)
+            assertEquals("RUNNING",active.slots.single().phase)
+            assertEquals("ENDED",agenda.snapshot(plan.end,true,listOf(role,other)).roles.single().slots.single().phase)
+            assertEquals(count,db.characterStateEventsQueries.countEventsForScope(role.id,"life","").executeAsOne())
+        } finally { driver.close() }
+    }
+
     @Test fun timedRemindersFollowCurrentDecisionOnly() {
         val driver = NativeSqliteDriver(RhodesDatabase.Schema,"alerts",onConfiguration={it.copy(inMemory=true)})
         try {

@@ -98,4 +98,45 @@ class PublicCard071Test {
             assertEquals("",ops.getOperator(id).executeAsOne().privatePrompt)
         } finally { driver.close() }
     }
+    @Test fun versionAndSchemaFailClosedBeforeImport() {
+        val driver = NativeSqliteDriver(RhodesDatabase.Schema,"card-validation",onConfiguration={it.copy(inMemory=true)})
+        try {
+            val db = RhodesDatabase(driver)
+            val cards = PublicPersonaCard(db)
+            val fixture = """{"format":"knockknock.persona","version":1,"name":"合成角色","title":"","profile":{"schema_version":1,"identity":{"role":"修理师"}}}"""
+            assertContains(cards.preview(fixture),"修理师")
+            for (invalid in listOf(
+                fixture.replace("\"version\":1","\"version\":2"),
+                fixture.replace("\"schema_version\":1","\"schema_version\":2"),
+                fixture.replace("\"identity\":{","\"identity\":{\"private_memory\":\"不应导入\","),
+                fixture.dropLast(1),
+            )) {
+                assertFails { cards.preview(invalid) }
+                assertFails { cards.importNew(invalid,10) }
+            }
+            assertEquals(0L,db.operatorsQueries.getCount().executeAsOne())
+        } finally { driver.close() }
+    }
+
+    @Test fun repeatImportCreatesSeparateRolesAndFailedDefinitionRollsBackRole() {
+        val driver = NativeSqliteDriver(RhodesDatabase.Schema,"card-rollback",onConfiguration={it.copy(inMemory=true)})
+        try {
+            val db = RhodesDatabase(driver)
+            val cards = PublicPersonaCard(db)
+            val fixture = """{"format":"knockknock.persona","version":1,"name":"合成角色","title":"","profile":{"schema_version":1,"identity":{"role":"修理师"}}}"""
+            val preview = cards.preview(fixture)
+            val first = cards.importNew(preview,10)
+            driver.execute(null,"CREATE TRIGGER reject_card_profile BEFORE INSERT ON character_definitions BEGIN SELECT RAISE(ABORT, 'synthetic insertion failure'); END",0)
+            assertFails { cards.importNew(preview,20) }
+            assertEquals(1L,db.operatorsQueries.getCount().executeAsOne())
+            assertEquals(preview,cards.exportPreview(first))
+            driver.execute(null,"DROP TRIGGER reject_card_profile",0)
+            val second = cards.importNew(preview,30)
+            assertNotEquals(first,second)
+            assertEquals(2L,db.operatorsQueries.getCount().executeAsOne())
+            assertEquals(preview,cards.exportPreview(first))
+            assertEquals(preview,cards.exportPreview(second))
+        } finally { driver.close() }
+    }
+
 }
