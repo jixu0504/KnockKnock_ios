@@ -33,3 +33,18 @@ for pattern in (r"blind071 hybrid=(?:false|true) top4=\d+/12 false_hits=\d+/8", 
     if len(rows) != (2 if pattern.startswith("blind") else 1):
         raise SystemExit("Incomplete blind or private benchmark")
     print(*rows, sep="\n")
+
+# Freeze the current floor separately from the release target. A ranker change
+# must not trade away accuracy or inject more irrelevant context to beat it.
+floors = (
+    (r"new071 hybrid=true top4=(\d+)/12 false_hits=(\d+)/8", 5, 0),
+    (r"blind071 hybrid=true top4=(\d+)/12 false_hits=(\d+)/8", 6, 1),
+    (r"private071 top3=(\d+)/12 false_hits=(\d+)/8", 6, 1),
+)
+for pattern, minimum_hits, maximum_noise in floors:
+    matches = re.findall(pattern, run.stdout)
+    if len(matches) != 1:
+        raise SystemExit("Missing or duplicate semantic regression sample")
+    hits, noise = map(int, matches[0])
+    if not minimum_hits <= hits <= 12 or not 0 <= noise <= maximum_noise:
+        raise SystemExit(f"Semantic regression: hits={hits}/12 false_hits={noise}/8")
