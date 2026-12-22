@@ -96,7 +96,9 @@ interface ProactiveDeliveryStore {
     suspend fun getLongTermImpression(operatorId: String): String?
     suspend fun getActiveDispatchOperatorIds(): Set<String>
     suspend fun hasCommittedPrivateDelivery(cycle: String, operatorId: String): Boolean
-    /** Writes the message, unread count and delivery receipt in one transaction. */
+    /** Daily total and role total of committed messages, including legacy count baselines. */
+    suspend fun committedPrivateCounts(cycle: String, operatorId: String): Pair<Int, Int>
+    /** Writes the message, unread count, quota and delivery receipt in one transaction. */
     suspend fun commitAiJsonDelivery(
         deliveryId: String,
         claimedAt: Long,
@@ -185,6 +187,12 @@ class ProactiveDeliveryService(
         val last = messages.lastOrNull()
 
         val isFollowUp = entry.kind == DailyContentPlanner.KIND_FOLLOW_UP
+        suspend fun effectiveCounts(): Pair<Int, Int> {
+            val (total, role) = store.committedPrivateCounts(cycle, op.id)
+            return maxOf(total, DailyContentPlanner.sentToday(settings, cycle)) to
+                maxOf(role, DailyContentPlanner.perOperatorSentToday(settings, cycle, op.id))
+        }
+        val (sentToday, roleSentToday) = effectiveCounts()
 
         if (isFollowUp) {
             // 补一句：用户一旦回复就作废；且只在原消息 30 分钟窗口内有效。
@@ -217,15 +225,14 @@ class ProactiveDeliveryService(
                 return DeliveryOutcome.Skipped("dispatched", "角色正在派遣中")
             }
             // 8) 单角色当日额度
-            if (DailyContentPlanner.perOperatorSentToday(settings, cycle, op.id) >=
-                settings.proactivePerOperatorDailyMax
+            if (roleSentToday >= settings.proactivePerOperatorDailyMax
             ) {
                 return DeliveryOutcome.Skipped("per_operator_quota", "该角色今日已达上限")
             }
         }
 
         // 9) 当日总量额度（补句也计入总量）
-        if (DailyContentPlanner.sentToday(settings, cycle) >= settings.dailyProactiveMax) {
+        if (sentToday >= settings.dailyProactiveMax) {
             return DeliveryOutcome.Skipped("daily_quota", "已达当日上限")
         }
 
@@ -253,7 +260,7 @@ class ProactiveDeliveryService(
                 nowLabel = PromptClock.beijingPromptTime(timestamp = Instant.fromEpochMilliseconds(if (preparing) entry.at else nowMs)),
                 kind = if (isFollowUp) ProactiveMessageComposer.KIND_FOLLOW_UP else ProactiveMessageComposer.KIND_PRIVATE,
                 previousProactiveText = previousProactiveText,
-                soloActivity = if (!isFollowUp && DailyContentPlanner.perOperatorSentToday(settings,cycle,op.id) == 0 &&
+                soloActivity = if (!isFollowUp && roleSentToday == 0 &&
                     !store.hasCommittedPrivateDelivery(cycle,op.id))
                     recentSoloActivity?.invoke(op,nowMs) else null,
                 styleKey = com.rhodes.privatechat.shared.prompt.AutoContentStyles.proactiveStyleKey(settings),
@@ -289,14 +296,15 @@ class ProactiveDeliveryService(
             return when (generated) {
                 is ProactiveGenerationResult.Success -> {
                     val finished = deliveryClock?.invoke() ?: nowMs
+                    val (finalTotal, finalRole) = effectiveCounts()
                     if (finished < nowMs || AutomationTiming.stale(entry,finished) ||
                         DailyContentPlanner.cycleId(finished,timeZone) != cycle ||
                         !settings.autoAiEnabled || !settings.idleProactiveChatEnabled ||
                         !settings.getOperatorMsgPermission(op.id) ||
                         (settings.autoContentTargetMode == "selected" && op.id !in settings.autoContentTargetOperators) ||
                         DailyContentPlanner.isQuietHour(finished,quietSettings(),timeZone) ||
-                        DailyContentPlanner.sentToday(settings,cycle) >= settings.dailyProactiveMax ||
-                        (!isFollowUp && DailyContentPlanner.perOperatorSentToday(settings,cycle,op.id) >= settings.proactivePerOperatorDailyMax) ||
+                        finalTotal >= settings.dailyProactiveMax ||
+                        (!isFollowUp && finalRole >= settings.proactivePerOperatorDailyMax) ||
                         (isFollowUp && last != null && finished-last.timestamp >= DailyContentPlanner.FOLLOW_UP_WINDOW_MS) ||
                         store.getSession(op.id)?.id != session.id || store.getOperator(op.id) != op ||
                         op.id in store.getActiveDispatchOperatorIds() ||
@@ -318,7 +326,16 @@ class ProactiveDeliveryService(
                         location = generated.location,
                         timestamp = finished,
                     )
-                    DailyContentPlanner.recordSent(settings, cycle, op.id)
+                    // The database transaction is authoritative. The compatibility mirror must
+                    // not turn a committed message into a failed delivery.
+                    try {
+                        settings.putInt(DailyContentPlanner.sentCountKey(cycle), finalTotal + 1)
+                        settings.putInt(DailyContentPlanner.perOperatorSentKey(cycle, op.id), finalRole + 1)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // Future sends still read the committed SQLite quota.
+                    }
                     DeliveryOutcome.Delivered(messageId, ProactiveMessageComposer.visibleText(generated.json).take(120))
                 }
                 is ProactiveGenerationResult.Retryable -> {

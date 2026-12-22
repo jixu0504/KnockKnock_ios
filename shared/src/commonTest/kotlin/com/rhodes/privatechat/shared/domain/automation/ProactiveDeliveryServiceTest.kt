@@ -6,6 +6,8 @@ import com.rhodes.privatechat.shared.model.Operator
 import com.rhodes.privatechat.shared.prompt.PromptTestSettings
 import com.rhodes.privatechat.shared.settings.SettingsRepository
 import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -90,6 +92,25 @@ class ProactiveDeliveryServiceTest {
         assertEquals(null, grounding("$cycle:private:op1:0"))
         assertEquals("independent activity", grounding("$cycle:private:other:0"))
         assertEquals("independent activity", grounding("2000-01-01:private:op1:0"))
+    }
+
+    @Test
+    fun committedQuotaSurvivesMissingLegacyCounters() {
+        for ((counts, expected) in listOf((1 to 0) to "daily_quota", (1 to 1) to "per_operator_quota")) {
+            val store = FakeStore().apply { quotaCounts = counts }
+            val settings = newSettings().apply {
+                dailyProactiveMax = 1
+                proactivePerOperatorDailyMax = 1
+            }
+            var generated = false
+            val service = ProactiveDeliveryService(store, settings, ProactiveReplyGenerator {
+                generated = true
+                ProactiveGenerationResult.Success("{}", "synthetic")
+            })
+            val result = assertIs<DeliveryOutcome.Skipped>(runDeliver(service, privateEntry()))
+            assertEquals(expected, result.code)
+            assertFalse(generated)
+        }
     }
 
     @Test
@@ -311,6 +332,11 @@ class ProactiveDeliveryServiceTest {
         override suspend fun hasCommittedPrivateDelivery(cycle: String, operatorId: String): Boolean =
             listOf("$cycle:private:$operatorId:0", "$cycle:private:$operatorId:1", "$cycle:followUp:$operatorId")
                 .any { it in committed }
+
+        var quotaCounts = 0 to 0
+
+        override suspend fun committedPrivateCounts(cycle: String, operatorId: String): Pair<Int, Int> =
+            quotaCounts
 
         override suspend fun commitAiJsonDelivery(
             deliveryId: String,

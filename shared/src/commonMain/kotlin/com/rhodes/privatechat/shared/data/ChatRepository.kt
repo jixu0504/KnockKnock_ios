@@ -83,6 +83,9 @@ class ChatRepository(private val wrapper: DatabaseWrapper, settings: SettingsRep
             ).executeAsOne()
         }
 
+    internal suspend fun committedPrivateCounts(cycle: String, operatorId: String): Pair<Int, Int> =
+        messages.committedPrivateCounts(cycle, operatorId)
+
     suspend fun completeDailyDelivery(deliveryId: String, now: Long) = withContext(Dispatchers.Default) {
         wrapper.database.dailyDeliveriesQueries.markDeliverySucceeded(now, deliveryId)
     }

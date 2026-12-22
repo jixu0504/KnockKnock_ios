@@ -3,6 +3,7 @@ package com.rhodes.privatechat.shared.data
 import com.rhodes.privatechat.shared.db.DatabaseWrapper
 import com.rhodes.privatechat.shared.db.DatabaseDispatcher
 import com.rhodes.privatechat.shared.db.RhodesDatabase
+import com.rhodes.privatechat.shared.domain.automation.DailyContentPlanner
 import com.rhodes.privatechat.shared.domain.data.DatabaseMessageMaxIdSource
 import com.rhodes.privatechat.shared.domain.data.MessageIdAllocator
 import com.rhodes.privatechat.shared.model.*
@@ -192,6 +193,16 @@ class MessageRepository(
         insertMessageAndUpdatePreview(sessionId, message)
     } }
 
+    private fun dailyQuotaKey(cycle: String) = "private-quota:daily:$cycle"
+    private fun operatorQuotaKey(cycle: String, operatorId: String) = "private-quota:operator:$cycle:$operatorId"
+
+    internal suspend fun committedPrivateCounts(cycle: String, operatorId: String): Pair<Int, Int> =
+        withContext(DatabaseDispatcher.dispatcher) {
+            val queries = db.dailyDeliveriesQueries
+            fun count(key: String) = queries.privateQuotaCount(key).executeAsOneOrNull()?.toInt() ?: 0
+            count(dailyQuotaKey(cycle)) to count(operatorQuotaKey(cycle, operatorId))
+        }
+
     suspend fun commitProactiveMessage(deliveryId: String, claimedAt: Long, sessionId: String, message: ChatMessage) =
         idMutex.withLock {
             withContext(DatabaseDispatcher.dispatcher) {
@@ -199,6 +210,16 @@ class MessageRepository(
                 db.transaction {
                     val claim = db.dailyDeliveriesQueries.getDelivery(deliveryId).executeAsOneOrNull()
                     check(claim?.status == "running" && claim.updatedAt == claimedAt)
+                    val cycle = deliveryId.substringBefore(':')
+                    val operatorId = db.chatSessionsQueries.getSession(sessionId).executeAsOne().operatorId
+                    val queries = db.dailyDeliveriesQueries
+                    fun increment(key: String, legacy: Int) {
+                        val prior = queries.privateQuotaCount(key).executeAsOneOrNull() ?: 0L
+                        queries.writePrivateQuotaCount(key, (maxOf(prior, legacy.toLong()) + 1).coerceAtMost(Int.MAX_VALUE.toLong()))
+                    }
+                    increment(dailyQuotaKey(cycle), settings?.let { DailyContentPlanner.sentToday(it, cycle) } ?: 0)
+                    increment(operatorQuotaKey(cycle, operatorId),
+                        settings?.let { DailyContentPlanner.perOperatorSentToday(it, cycle, operatorId) } ?: 0)
                     insertMessageAndUpdatePreview(sessionId, message)
                     db.chatSessionsQueries.incrementUnread(1L, sessionId)
                     db.dailyDeliveriesQueries.markDeliverySucceeded(message.timestamp, deliveryId)

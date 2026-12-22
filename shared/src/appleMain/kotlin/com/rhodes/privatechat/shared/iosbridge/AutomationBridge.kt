@@ -462,6 +462,9 @@ internal class ChatRepositoryProactiveStore(
     override suspend fun hasCommittedPrivateDelivery(cycle: String, operatorId: String): Boolean =
         repo.hasCommittedPrivateDelivery(cycle, operatorId)
 
+    override suspend fun committedPrivateCounts(cycle: String, operatorId: String): Pair<Int, Int> =
+        repo.committedPrivateCounts(cycle, operatorId)
+
     override suspend fun commitAiJsonDelivery(
         deliveryId: String,
         claimedAt: Long,

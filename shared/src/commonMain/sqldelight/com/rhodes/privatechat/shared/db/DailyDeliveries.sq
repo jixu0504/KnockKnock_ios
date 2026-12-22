@@ -27,5 +27,12 @@ INSERT OR IGNORE INTO daily_deliveries(deliveryId, status, updatedAt) VALUES (?,
 hasPrivateMessageCommit:
 SELECT EXISTS(SELECT 1 FROM daily_deliveries WHERE deliveryId IN (?, ?, ?));
 
+-- Reserved quota keys use updatedAt as an integer count, never as a lease timestamp.
+privateQuotaCount:
+SELECT updatedAt FROM daily_deliveries WHERE deliveryId = ? AND status = 'private_quota';
+
+writePrivateQuotaCount:
+INSERT OR REPLACE INTO daily_deliveries(deliveryId, status, updatedAt) VALUES (?, 'private_quota', ?);
+
 deleteAllDailyDeliveries:
 DELETE FROM daily_deliveries;
