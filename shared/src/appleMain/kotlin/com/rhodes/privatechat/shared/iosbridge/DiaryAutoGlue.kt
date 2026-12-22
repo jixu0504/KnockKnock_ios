@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.first
 import com.rhodes.privatechat.shared.domain.automation.PlainCommentContentNormalizer
 import com.rhodes.privatechat.shared.domain.automation.DiaryGrounding
 import com.rhodes.privatechat.shared.domain.automation.IndependentLife
+import com.rhodes.privatechat.shared.domain.automation.chatAgendaEnabled
 import com.rhodes.privatechat.shared.files.FileIo
 import com.rhodes.privatechat.shared.files.MediaDirectory
 import com.rhodes.privatechat.shared.model.AiMessage
@@ -554,7 +555,7 @@ class DiaryAutoGlue internal constructor(
                         val independent = settingsRepo.independentLifeEnabled
                         // With an independent schedule, the diary consumes outcomes; the
                         // automation coordinator owns planning and settlement for both slots.
-                        val legacy = if (!independent) {
+                        val legacy = if (!independent && settingsRepo.chatAgendaEnabled()) {
                             val hint = if (settledFirst == null) life.yesterdayReflection(operator.id, todayStart, now) else null
                             life.plan(operator,todayStart,now,persona.runtimeGlobal?.energy ?: 0.8,trait("curiosity"),trait("reserve"))
                             hint
