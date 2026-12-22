@@ -222,7 +222,12 @@ class ImpressionsBridge internal constructor(
         val aggregate = ImpressionNarrative.aggregate(row.factKey, row.value)
         val missing = ((row.factKey.startsWith("fact:") || row.factKey.startsWith("legacy:")) && row.evidenceCount > 0) && texts.isEmpty() && !edited && row.status == "active"
         val original = if (aggregate) ImpressionNarrative.resolve(row.value, edited, row.status == "frozen", texts) else impressionContent(row, edited)
-        val content = if (missing) ImpressionNarrative.unavailable else reading?.text ?: original
+        val content = when {
+            missing -> ImpressionNarrative.unavailable
+            reading != null -> reading.text
+            edited || aggregate -> original
+            else -> ImpressionNarrative.withConditions(original, row.factKey)
+        }
         return ImpressionEntryDto(
             id = row.id,
             impressionId = row.id,

@@ -299,12 +299,18 @@ internal class MemoryParseRules(
             .filter { it.content.isNotBlank() && it.importance >= 20 }
             .groupBy { consolidationKeyOf(it.topicKey.ifBlank { topicKey(it.memoryType, it.content) }) }
             .mapValues { (_, values) -> values.sortedByDescending { promotionItemScore(it) } }
-            .filterValues { values -> values.size >= requiredGroupSize(threshold, values) }
+            .filterValues { values ->
+                values.size >= requiredGroupSize(threshold, values) &&
+                    (!requireStable || isStableEnoughForL3(values.take(12)))
+            }
         if (grouped.isEmpty()) return null
         val picked = grouped.maxByOrNull { (_, values) -> values.sumOf { it.importance } + values.size * 10 } ?: return null
         val selected = picked.value.take(12)
-        if (requireStable && !isStableEnoughForL3(selected)) return null
-        return PromotionTopic(picked.key, selected)
+        // Keep the whole fact only when every parent agrees, including conditions
+        // and modifiers in the object. A common object head is not a common fact.
+        val exactKeys = selected.map { it.topicKey.trim() }.distinct()
+        val topicKey = exactKeys.singleOrNull()?.takeIf { it.isNotBlank() } ?: picked.key
+        return PromotionTopic(topicKey, selected)
     }
 
     /**
@@ -451,12 +457,12 @@ internal class MemoryParseRules(
          * 动机：事实键为了精确召回会带上宾语（`user|prefer|铃身上的香气` / `user|prefer|铃的身体`），
          * 逐条几乎不会重复，旧口径下同组永远攒不满，整合永不触发。
          * 但单值谓语（居住地/工作/生日/年龄）换值代表「事实变了」而不是「同类认知更多」，
-         * 因此这些谓语仍保留宾语，避免把「住杭州」「住上海」并成一条。
+         * 因此这些谓语要求完整键一致，避免合并不同宾语或把条件适用的事实当成无条件事实。
          */
         internal fun consolidationKeyOf(topicKey: String): String {
             val parts = parseTopicKey(topicKey) ?: return topicKey
             return if (MemoryRelationRules.isFunctional(parts.predicate)) {
-                parts.groupKey
+                topicKey
             } else {
                 // 宾语位置写「汇总」：保持三段式键格式，下游 parseTopicKey / 关系判定仍可解析。
                 "$STRUCTURED_TOPIC_PREFIX${parts.polarity}:${parts.subject}|${parts.predicate}|$CONSOLIDATION_OBJECT"

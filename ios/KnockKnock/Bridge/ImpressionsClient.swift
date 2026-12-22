@@ -20,41 +20,73 @@ enum ImpressionCopy {
         "not_like":"不喜欢", "need":"需要", "enjoy":"喜欢", "can":"会"
     ]
 
+    static let unavailable = "暂时没有足够的记录说明这条印象。"
+    private static let uncertain = "这条印象还需要确认。"
+    private static let aggregateSubjects = ["你", "用户", "绳匠", "user", "relationship"]
+    private static let aggregateActions = Set(verbs.values).union(["计划", "学习", "工作于", "约定"])
+
+    static func paragraphs(_ text: String) -> [String] {
+        text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+    }
+
+    private static func contextual(_ text: String, qualifiers: [String]) -> String {
+        let circumstances = Array(qualifiers.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }.prefix(4))
+        guard !circumstances.isEmpty else { return text }
+        return text + "（条件：\(circumstances.joined(separator: "、"))）"
+    }
+
     static func render(_ content: String, raw: String, predicate: String) -> String {
         let line = content.trimmingCharacters(in: .whitespacesAndNewlines)
         let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if line == "汇总" || (line.hasSuffix("汇总") && ["你", "用户", "绳匠", "relationship"].contains { subject in
-            verbs.values.contains { line == subject + $0 + "汇总" }
-        })
-            || (line.hasPrefix("fact:") && line.hasSuffix("|汇总")) {
-            return "暂时没有足够的记录说明这条印象。"
+        guard !line.isEmpty else { return unavailable }
+        let isAggregatePlaceholder = line == "汇总" || aggregateSubjects.contains { subject in
+            aggregateActions.contains { action in
+                line.caseInsensitiveCompare(subject + action + "汇总") == .orderedSame
+            }
         }
+        if isAggregatePlaceholder { return unavailable }
         if line.hasPrefix("fact:") {
             let fields = line.split(separator: ":", maxSplits: 2)
-            if fields.count == 3 {
-                let parts = fields[2].split(separator: "|", omittingEmptySubsequences: false)
-                if parts.count >= 3 {
-                    let key = String(parts[1])
-                    if fields[1] == "negative" && key != "dislike" && key != "not_like" {
-                        return "有一条关于「\(parts[2])」的否定记录，具体含义待确认。"
-                    }
-                    return sentence(String(parts[0]), key, String(parts[2]))
-                }
+            guard fields.count == 3 else { return uncertain }
+            let parts = fields[2].split(separator: "|", omittingEmptySubsequences: false)
+            guard parts.count >= 3, !parts[0].isEmpty, !parts[1].isEmpty, !parts[2].isEmpty else {
+                return uncertain
             }
-            return "这条印象还需要确认。"
+            let key = String(parts[1])
+            let objectValue = String(parts[2])
+            if objectValue == "汇总" { return unavailable }
+            let wording = fields[1] == "negative" && key != "dislike" && key != "not_like"
+                ? "关于「\(objectValue)」，我记得有过否定的说法，还得再确认。"
+                : sentence(String(parts[0]), key, objectValue)
+            let qualifiers = parts.dropFirst(3).first { $0.hasPrefix("q=") }?.dropFirst(2)
+                .split(separator: ",").map(String.init) ?? []
+            return contextual(wording, qualifiers: qualifiers)
         }
-        if line.hasPrefix("{"), let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] {
+        if line.hasPrefix("{") {
+            guard let record = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else {
+                return uncertain
+            }
+            if let subject = record["subject"] as? String, let verb = record["predicate"] as? String,
+               let objectValue = (record["object"] ?? record["value"]) as? String {
+                if objectValue == "汇总" { return unavailable }
+                let wording = record["polarity"] as? String == "negative" && verb != "dislike" && verb != "not_like"
+                    ? "关于「\(objectValue)」，我记得有过否定的说法，还得再确认。"
+                    : sentence(subject, verb, objectValue)
+                let qualifiers = record["qualifiers"] as? [String] ?? []
+                return contextual(wording, qualifiers: qualifiers)
+            }
+            // A backup can wrap a structured record in a summary field. Keep it out of display.
             for key in ["summary", "content", "text"] {
-                if let text = object[key] as? String, !text.isEmpty { return text }
-            }
-            if let subject = object["subject"] as? String, let verb = object["predicate"] as? String,
-               let objectValue = (object["object"] ?? object["value"]) as? String {
-                if object["polarity"] as? String == "negative" && verb != "dislike" && verb != "not_like" {
-                    return "有一条关于「\(objectValue)」的否定记录，具体含义待确认。"
+                if let text = record[key] as? String {
+                    let summary = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !summary.isEmpty, !summary.hasPrefix("{") {
+                        return render(summary, raw: "", predicate: predicate)
+                    }
                 }
-                return sentence(subject, verb, objectValue)
             }
-            return "这条印象还需要确认。"
+            return uncertain
         }
         if value.isEmpty || line == value {
             let parts = line.split(separator: " ", maxSplits: 2)
@@ -74,7 +106,7 @@ enum ImpressionCopy {
     }
 
     private static func sentence(_ subject: String, _ verb: String, _ value: String) -> String {
-        if value == "汇总" { return "暂时没有足够的记录说明这条印象。" }
+        if value == "汇总" { return unavailable }
         if subject.lowercased() == "relationship" {
             return (verb == "promise" ? "关于你们的约定：" : "关于你们的相处：") + value
         }
@@ -149,6 +181,9 @@ struct ImpressionEntryItem: Identifiable, Hashable {
     var hasImpressionRow: Bool { impressionId > 0 }
 
     var readable: String { ImpressionCopy.render(content, raw: rawValue, predicate: memoryType) }
+
+    var headline: String { ImpressionCopy.paragraphs(readable).first ?? ImpressionCopy.unavailable }
+    var details: [String] { Array(ImpressionCopy.paragraphs(readable).dropFirst()) }
 
     var isFrozen: Bool { status == "frozen" }
 

@@ -53,12 +53,47 @@ internal object ConversationActivity {
     private val conditional = Regex("如果|假如|假设|要是|倘若|只要|等到|假装")
     private val scheduled = Regex("午后|稍后|等下|待会儿|等一会|接下来|之后|以后|原本|曾经|会去|随后去|再去|考虑(?:要不要|去|和你去)|琢磨去|(?:今天|这会儿)?(?:晚些|晚点|今晚).*(?:去|到)|(?:现在|这就)(?:一起|和你|跟你)?去")
     private val laterTime = Regex("""(?:凌晨|早上|上午|中午|下午|傍晚|晚上|今晚)?(?:[零〇一二两三四五六七八九十]{1,3}点(?:半|[一二三四五六七八九十]{1,3}分)?|[0-9]{1,2}[:：][0-5][0-9])(?:钟)?(?:再|要|会|一起|我|我们|就|得|先){0,5}(?:去|到|见|出发|回)""")
+    private val deniesPlace = Regex("没在|没有在|不在|没到|没有到|未到|没去|没有去|不曾到")
     private val alone = Regex("我自己|我一个人|我独自|独自一人|只有我")
     private val fullQuotation = Regex("[「『“][^」』”]*[」』”]")
     private val quoted = Regex("[「」『』“”\"‘’]")
     private val explicitArrival = Regex("^(?:现在)?(?:我们|我俩|咱俩|咱们|我和你|我跟你)(?:现在|已经)?到[^，。]{1,30}了$")
     private val strictAffirmation = Regex("^(对|是啊|是的|确实|嗯|嗯嗯)([，。,.！!]|$)")
     private val nonConfirmation = Regex("不过|但是|不是|没有|可能|也许|恐怕|改天|不行|不去|不想|不吃|不看|不愿意|没空|算了|取消")
+
+    private val departure = Regex("离开了|分开了|散场")
+    private val genericCompletion = Regex("结束了|停下了|完事了|搞定")
+    private val completionKinds = mapOf(
+        Kind.MEAL to Regex("吃完"),
+        Kind.COFFEE to Regex("喝完"),
+        Kind.SLEEP to Regex("睡醒|醒来|起床了"),
+        Kind.TV to Regex("看完(?!电影|影片|录像)"),
+        Kind.MOVIE to Regex("看完(?!电视|剧|综艺)"),
+        Kind.GAME to Regex("玩完|打完(?:游戏|电玩)"),
+        Kind.COOK to Regex("做完(?:饭|菜)"),
+        Kind.WASH to Regex("洗完"),
+        Kind.SHOP to Regex("逛完|买完"),
+        Kind.WALK to Regex("散完步"),
+        Kind.TRAIN to Regex("跑完|锻炼完|训练完"),
+        Kind.WORK to Regex("工作完|上完班|开完会|收工"),
+        Kind.READ to Regex("读完|学完|下课"),
+        Kind.TALK to Regex("聊完"),
+        Kind.HUG to Regex("松开了"),
+    )
+
+    private fun matchesCurrentEnding(text:String, scene:Scene, requireJoint:Boolean):Boolean =
+        text.split(clauseSplit).any { clause ->
+            if(requireJoint && !joint.containsMatchIn(clause)) return@any false
+            if(departure.containsMatchIn(clause)){
+                val venue=place(clause)
+                return@any venue.isBlank() || scene.place.isBlank() || NewEridu.compatible(venue,scene.place)
+            }
+            val namedActivity = kind(clause)
+            if(namedActivity!=null && namedActivity!=scene.kind) return@any false
+            completionKinds[scene.kind]?.containsMatchIn(clause)==true ||
+                (namedActivity==scene.kind && genericCompletion.containsMatchIn(clause)) ||
+                (clause.startsWith("不再") && namedActivity==scene.kind)
+        }
 
     /** Hard punctuation keeps questions and hypotheticals from lending evidence to another sentence. */
     private fun focus(s:String):String {
@@ -152,6 +187,8 @@ internal object ConversationActivity {
         var user:ChatMessage?=null
         for(m in messages) {
             if(m.sessionId!=session || m.timestamp>now || m.mode=="director") continue
+            // Returning to offline chat must establish a new location after any online turn.
+            if(m.mode=="online" && prior?.shared==true) prior=null
             if(m.isMe){ user=m;continue }
             val u=user ?: continue
             user=null
@@ -162,13 +199,27 @@ internal object ConversationActivity {
             val lastEnd=ended.findAll(reply).lastOrNull()
             val fa=if(lastEnd==null) reply else reply.substring(lastEnd.range.last+1).trimStart('，')
             val together=m.mode=="offline" && u.mode=="offline"
-            if(lastEnd!=null){
+            // An explicit offline ending may be stated by the user and corroborated
+            // by the role. A question, proposal or disputed ending is not evidence.
+            val active=prior?.takeIf { m.timestamp<it.until }
+            val clearReply =
+                !nonConfirmation.containsMatchIn(rawReply) && !uncertain.containsMatchIn(rawReply) &&
+                !scheduled.containsMatchIn(rawReply) && !laterTime.containsMatchIn(rawReply) &&
+                !conditional.containsMatchIn(rawReply)
+            val validEndReply=lastEnd!=null && active!=null && (!active.shared || together) &&
+                matchesCurrentEnding(reply,active,false) && clearReply
+            val confirmsEnd=lastEnd==null && together && active?.shared==true &&
+                matchesCurrentEnding(fb,active,true) && strictAffirmation.containsMatchIn(rawReply) && clearReply
+            if(validEndReply || confirmsEnd){
                 prior=null
                 scenes.add(Scene(Kind.TALK,"",m.timestamp,false,replyId=m.id,endedOnly=true))
             }
             if(fa.isBlank()) continue
             val direct=happening.containsMatchIn(fa) || explicitArrival.matches(fa)
-            val userNow=together && (happening.containsMatchIn(fb) || explicitArrival.matches(fb))
+            // An ended clause can contain both a current-time marker and the old venue.
+            // It is not arrival evidence, even if the role affirms it.
+            val userNow=together && !ended.containsMatchIn(fb) &&
+                (happening.containsMatchIn(fb) || explicitArrival.matches(fb))
             val metadata=kind(m.activity)
             val fromUser=if(userNow) kind(fb) ?: Kind.ARRIVED.takeIf { place(fb).isNotBlank() } else null
             val fromReply=kind(fa)
@@ -188,10 +239,21 @@ internal object ConversationActivity {
             }
             val replyPlace=place(fa)
             val userPlace=if(userNow && joint.containsMatchIn(fb)) place(fb) else ""
-            val conflictingPlaces=replyPlace.isNotBlank() && userPlace.isNotBlank() &&
-                !NewEridu.compatible(replyPlace,userPlace)
-            val shared=together && !conflictingPlaces && !alone.containsMatchIn(fa) &&
-                (userNow || joint.containsMatchIn(fa)) && (joint.containsMatchIn(fa) || joint.containsMatchIn(fb))
+            // Keep explicitly denied places out of inherited scene context.
+            val deniedPlaces by lazy {
+                rawReply.split(clauseSplit).filter(deniesPlace::containsMatchIn)
+                    .map(::place).filter(String::isNotBlank)
+            }
+            fun denied(place: String) = place.isNotBlank() && deniedPlaces.any { NewEridu.compatible(it,place) }
+            val conflictingPlaces=userPlace.isNotBlank() &&
+                (denied(userPlace) || (replyPlace.isNotBlank() && !NewEridu.compatible(replyPlace,userPlace)))
+            val roleSaysJoint = joint.containsMatchIn(fa)
+            // "We're doing A" doesn't confirm that the user's present for B when
+            // the role only describes its own activity.
+            val conflictingActivity = !roleSaysJoint && fromUser != null && fromUser != Kind.ARRIVED &&
+                fromReply != null && fromUser != fromReply
+            val shared=together && !conflictingPlaces && !conflictingActivity && !alone.containsMatchIn(fa) &&
+                (userNow || roleSaysJoint) && (roleSaysJoint || joint.containsMatchIn(fb))
             if(action.sensitive && !shared) continue
             if(!together && joint.containsMatchIn(fa) && action !in listOf(Kind.TV,Kind.GAME,Kind.TALK)) continue
             val confirmed=when {
@@ -208,7 +270,7 @@ internal object ConversationActivity {
                     mentioned.isNotBlank() && NewEridu.compatible(mentioned,it)
                 } }.orEmpty()
             }
-                .ifEmpty { if(action==Kind.ARRIVED) "" else prev?.place.orEmpty() }
+                .ifEmpty { if(action==Kind.ARRIVED) "" else prev?.place.orEmpty().takeUnless(::denied).orEmpty() }
             val explicitBookingPlace=if(shared && !action.sensitive) bookingPlace(fa) else ""
             val scene=Scene(action,location.takeIf { compatible(action,it) }.orEmpty(),m.timestamp,shared,
                 explicitBookingPlace.takeIf { compatible(action,it) }.orEmpty(),m.id)
@@ -220,7 +282,8 @@ internal object ConversationActivity {
     fun current(messages:List<ChatMessage>,session:String,now:Long):Scene? {
         val scene=timeline(messages,session,now).lastOrNull() ?: return null
         if(scene.endedOnly || now>=scene.until || messages.any { it.sessionId==session && it.timestamp>scene.at &&
-            (scene.kind==Kind.SLEEP || (scene.kind.sensitive && it.mode!="offline")) }) return null
+            (scene.kind==Kind.SLEEP || (scene.shared && it.mode=="online") ||
+                (scene.kind.sensitive && it.mode!="offline")) }) return null
         return scene
     }
     fun facts(messages:List<ChatMessage>,session:String,now:Long):String =

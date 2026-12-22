@@ -27,6 +27,26 @@ internal object GroupKnowledgeQuery {
         indexed.lineSequence().take(12).map { it.trim().trimStart('-', '*', ' ') }
             .filter { it.startsWith("章节：") || it.startsWith("关键词：") || it.startsWith("别名：") || it.startsWith("俗称：") }
             .flatMap { it.substringAfter('：').split(delimiters).asSequence() }
-            .map { it.trim() }.filter { it.length in 2..64 && it !in greetings && query.contains(it, ignoreCase = true) }
+            .map { it.trim() }.filter { it.length in 2..64 && it !in greetings && query.containsRecallTerm(it) }
             .maxOfOrNull { it.length } ?: 0
+}
+
+// An ASCII alias can be adjacent to Chinese prose, but cannot be a fragment of
+// another identifier: for example the “AT” transit stop is not the “CAT” shop.
+internal fun Char.isRecallIdentifierChar(): Boolean =
+    this in 'a'..'z' || this in 'A'..'Z' || this in '0'..'9' || this == '_'
+
+internal fun String.recallTermHasBoundaries(start: Int, size: Int): Boolean {
+    val end = start + size
+    return (!this[start].isRecallIdentifierChar() || getOrNull(start - 1)?.isRecallIdentifierChar() != true) &&
+        (!this[end - 1].isRecallIdentifierChar() || getOrNull(end)?.isRecallIdentifierChar() != true)
+}
+
+private fun String.containsRecallTerm(term: String): Boolean {
+    var index = indexOf(term, ignoreCase = true)
+    while (index >= 0) {
+        if (recallTermHasBoundaries(index, term.length)) return true
+        index = indexOf(term, index + 1, ignoreCase = true)
+    }
+    return false
 }

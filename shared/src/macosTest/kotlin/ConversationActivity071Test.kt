@@ -108,6 +108,11 @@ class ConversationActivity071Test {
         assertFalse("双方在场" in ConversationActivity.facts(rows, "s", now))
         val alone = pair("我们正在吃饭", "我一个人正在吃拉面。")
         assertFalse(assertNotNull(ConversationActivity.current(alone, "s", now)).shared)
+        val differingActivity = pair("我们正在吃饭", "我正在看电视。")
+        val ownScene = assertNotNull(ConversationActivity.current(differingActivity, "s", now))
+        assertEquals("看电视", ownScene.label)
+        assertFalse(ownScene.shared)
+        assertFalse("双方在场" in ConversationActivity.facts(differingActivity, "s", now))
     }
 
     @Test fun endingAnActivityDoesNotInventASubsequentChat() {
@@ -119,6 +124,55 @@ class ConversationActivity071Test {
         assertTrue("吃饭" in ConversationActivity.facts(rows, "s", endedAt))
         val next = pair("怎么样", "吃完了，我们正在客厅聊天。", at = endedAt)
         assertEquals("客厅 · 聊天", ConversationActivity.current(next, "s", endedAt)?.label)
+    }
+
+    @Test fun roleConfirmationEndsTheUsersExplicitSharedActivity() {
+        val start = pair("我们正在餐厅吃饭", "我们正在餐厅吃饭")
+        val endedAt = now + 60000L
+        fun after(user: String, answer: String) = start + pair(user, answer, at = endedAt)
+        assertNull(ConversationActivity.current(after("我们已经吃完饭了", "嗯。"), "s", endedAt))
+        assertEquals("餐厅 · 吃饭",
+            ConversationActivity.current(after("我们已经吃完饭了吗？", "嗯。"), "s", endedAt)?.label)
+        assertEquals("餐厅 · 吃饭",
+            ConversationActivity.current(after("我们已经吃完饭了", "嗯，不过我还没吃完。"), "s", endedAt)?.label)
+        assertEquals("餐厅 · 吃饭",
+            ConversationActivity.current(after("我已经吃完饭了", "嗯。"), "s", endedAt)?.label)
+        assertEquals("餐厅 · 吃饭",
+            ConversationActivity.current(after("我们已经聊完了", "嗯。"), "s", endedAt)?.label)
+        assertEquals("餐厅 · 吃饭",
+            ConversationActivity.current(after("我们已经吃完饭了", "嗯，我们已经聊完了。"), "s", endedAt)?.label)
+        assertNull(ConversationActivity.current(after("我们已经离开了餐厅", "对。"), "s", endedAt))
+        assertEquals("餐厅 · 吃饭",
+            ConversationActivity.current(after("我们已经离开了电影院", "嗯。"), "s", endedAt)?.label)
+        val changed = after("我们已经吃完饭了", "嗯，现在我们在客厅看电视。")
+        assertEquals("客厅 · 看电视", ConversationActivity.current(changed, "s", endedAt)?.label)
+        assertTrue("餐厅 · 吃饭" in ConversationActivity.facts(changed, "s", endedAt))
+    }
+
+    @Test fun returningToOnlineChatDoesNotKeepAPhysicalSharedLocation() {
+        val start = pair("我们正在餐厅吃饭", "我们正在餐厅吃饭")
+        val at = now + 60000L
+        val remote = start + pair("到家了吗", "刚好有空聊几句。", mode = "online", at = at)
+        assertNull(ConversationActivity.current(remote, "s", at))
+        assertTrue("双方在场（餐厅 · 吃饭）" in ConversationActivity.facts(remote, "s", at))
+        val ownActivity = start + pair("现在在做什么", "我正在办公室工作。", mode = "online", at = at)
+        val scene = assertNotNull(ConversationActivity.current(ownActivity, "s", at))
+        assertEquals("办公室 · 工作", scene.label)
+        assertFalse(scene.shared)
+        assertEquals("餐厅 · 吃饭", ConversationActivity.current(
+            start + pair("好吃吗", "味道不错。", at = at), "s", at)?.label)
+    }
+
+    @Test fun offlineReentryAfterOnlineDoesNotInheritTheOldLocation() {
+        val start = pair("我们正在咖啡店喝咖啡", "我们正在咖啡店喝咖啡")
+        val online = start + pair("到家了吗", "刚好有空聊几句。", mode = "online", at = now + 60000L)
+        val next = now + 120000L
+        val reentry = online + pair("说说今天的事吧", "我们正在喝茶。", at = next)
+        val scene = assertNotNull(ConversationActivity.current(reentry, "s", next))
+        assertTrue(scene.shared)
+        assertEquals("", scene.place)
+        assertEquals("双方在场（咖啡店 · 喝咖啡）；双方在场（喝咖啡）",
+            ConversationActivity.facts(reentry, "s", next))
     }
 
     @Test fun travelShowsAnExplicitVehicleButNotItsDestination() {
@@ -325,5 +379,13 @@ class ConversationActivity071Test {
         assertNull(ConversationActivity.current(pair("今天怎么样","我听他说他正在训练场训练","online"),"s",now))
         val together=pair("我们到客厅了","我和你在客厅看电视")
         assertEquals("客厅 · 看电视",ConversationActivity.current(together,"s",now)?.label)
+    }
+
+    @Test fun explicitlyDeniedPlaceNeverBecomesJointScene() {
+        val rows = pair("我们正在咖啡店喝咖啡。", "我没有在咖啡店，我正在喝咖啡。")
+        val scene = assertNotNull(ConversationActivity.current(rows, "s", now))
+        assertFalse(scene.shared)
+        assertEquals("喝咖啡", scene.label)
+        assertFalse("咖啡店" in ConversationActivity.facts(rows, "s", now))
     }
 }

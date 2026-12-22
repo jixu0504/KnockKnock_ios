@@ -43,6 +43,7 @@ struct ImpressionsView: View {
     @State private var evidenceByEntry: [Int64: [ImpressionEvidenceItem]] = [:]
     /// 正在读取证据的 impressionId。
     @State private var evidenceLoading: Set<Int64> = []
+    @State private var expandedDetails: Set<String> = []
     /// T82 分页：正在加载下一页（滚动到底 / 筛选未命中时自动续翻）。
     @State private var isLoadingMore = false
     /// T83 编辑弹窗目标（nil = 不展示）。
@@ -276,7 +277,7 @@ struct ImpressionsView: View {
         ForEach(groups) { group in
             VStack(alignment: .leading, spacing: KnockTokens.spacingS) {
                 let open = expandedRoles.contains(group.id)
-                KnockListRow(title: group.operatorName, subtitle: open ? "收起印象" : group.entries.first?.readable,
+                KnockListRow(title: group.operatorName, subtitle: open ? "收起印象" : group.entries.first?.headline,
                              lineLimit: 1, action: {
                     if open { expandedRoles.remove(group.id) } else { expandedRoles.insert(group.id) }
                 }) {
@@ -320,6 +321,9 @@ struct ImpressionsView: View {
                     }
                 }
 
+                if !entry.details.isEmpty {
+                    detailsToggle(entry)
+                }
                 if entry.hasImpressionRow && entry.evidenceCount > 0 {
                     evidenceToggle(entry)
                 }
@@ -336,7 +340,7 @@ struct ImpressionsView: View {
                 Spacer(minLength: 0)
                 KnockText(entry.dateText, role: .caption, color: KnockTokens.timestampText)
             }
-            KnockText(entry.readable, role: .body, lineSpacing: 4)
+            KnockText(entry.headline, role: .body, lineSpacing: 4)
                 .fixedSize(horizontal: false, vertical: true)
             if !entry.sourceLabel.isEmpty {
                 KnockText(entry.sourceLabel, role: .caption, color: KnockTokens.textSecondary)
@@ -344,6 +348,27 @@ struct ImpressionsView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityHint("查看代理人资料")
+    }
+
+    private func detailsToggle(_ entry: ImpressionEntryItem) -> some View {
+        let expanded = expandedDetails.contains(entry.id)
+        return VStack(alignment: .leading, spacing: KnockTokens.spacingXS) {
+            Button {
+                if expanded { expandedDetails.remove(entry.id) } else { expandedDetails.insert(entry.id) }
+            } label: {
+                Label(expanded ? "收起补充说明" : "展开补充说明",
+                      systemImage: expanded ? "chevron.up" : "chevron.down")
+                    .knockFont(.captionStrong)
+                    .foregroundStyle(KnockTokens.textSecondary)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if expanded {
+                KnockText(entry.details.joined(separator: "\n"), role: .caption, lineSpacing: 3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     /// 行尾 ⋮：敲敲自绘菜单（替代系统 Menu），actions 按状态切换解冻/冻结。

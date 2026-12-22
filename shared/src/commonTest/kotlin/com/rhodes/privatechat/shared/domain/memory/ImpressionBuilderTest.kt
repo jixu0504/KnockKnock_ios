@@ -20,6 +20,19 @@ class ImpressionBuilderTest {
     }
 
     @Test
+    fun conditionsStayAttachedToIndividualObservations() {
+        val like = "我记得，你喜欢咖啡"
+        val unsure = "关于这项习惯还得确认"
+        assertEquals("$like（条件：早餐、不加糖）",
+            ImpressionNarrative.withConditions(like, "fact:positive:user|prefer|咖啡|q=早餐,不加糖,早餐"))
+        assertEquals("$unsure（条件：睡前）",
+            ImpressionNarrative.withConditions(unsure, "fact:negative:user|prefer|咖啡|q=睡前"))
+        assertEquals(like, ImpressionNarrative.withConditions(like, "legacy:咖啡|q=睡前"))
+        assertEquals("你喜欢不加糖的咖啡", ImpressionNarrative.withConditions(
+            "你喜欢不加糖的咖啡", "fact:positive:user|prefer|咖啡|q=不加糖"))
+    }
+
+    @Test
     fun aggregateShowsSpecificMemories() {
         for ((key, text) in listOf("用户|prefer" to "你喜欢冰美式。", "relationship|promise" to "你们约好周末去看电影。")) {
             val topic = "fact:positive:$key|汇总"

@@ -75,6 +75,38 @@ class Agenda071Test {
         } finally { driver.close() }
     }
 
+    @Test fun roleReportedSoloActivityDoesNotRewritePersonalPlan() {
+        val driver = NativeSqliteDriver(RhodesDatabase.Schema, "agenda-solo-report", onConfiguration = { it.copy(inMemory = true) })
+        try {
+            val db = RhodesDatabase(driver)
+            val agenda = NewEriduAgenda(db)
+            val life = IndependentLife(db)
+            val day = agenda.day(1728000000000L)
+            val role = Operator("rin", "铃", location = "六分街")
+            val plan = assertNotNull(life.plan(role, day, day, 0.8, 0.4, 0.4))
+            driver.execute(null, "INSERT INTO chat_sessions(id,operatorId,operatorName) VALUES ('s','rin','test')", 0)
+            val now = plan.start - 40 * 60_000L
+            fun write(id: Long, text: String, isMe: Long, at: Long, mode: String = "online") =
+                db.chatMessagesQueries.insertMessage(id, "s", "", "", text, "text", mode,
+                    "", "", "", "", "", 0, at, isMe)
+            write(1, "你在做什么？", 1, now - 1001L)
+            write(2, "我打算去办公室工作。", 0, now - 1000L)
+            assertFalse(agenda.afterReply("s", setOf(1L), 2, now - 1000L, maintainLife = true))
+            assertEquals(plan, life.peek(role.id, day, now))
+            write(3, "你现在在哪里？", 1, now - 1L)
+            write(4, "我正在办公室工作。", 0, now)
+            assertFalse(agenda.afterReply("s", setOf(3L), 4, now, maintainLife = true))
+            assertEquals("办公室 · 工作", ActivityReader(db).header("s", now, 0)?.first)
+            assertEquals(plan, life.peek(role.id, day, now))
+            write(5, "我们正在咖啡店喝咖啡。", 1, now + 2000L, "offline")
+            write(6, "我没有在咖啡店，我正在喝咖啡。", 0, now + 3000L, "offline")
+            assertFalse(agenda.afterReply("s", setOf(5L), 6, now + 3000L, maintainLife = true))
+            assertEquals(plan, life.peek(role.id, day, now + 3000L))
+        } finally {
+            driver.close()
+        }
+    }
+
     @Test fun todayAgendaOnlyShowsExistingSoloSlotsAndNeverSettlesThem() {
         val driver=NativeSqliteDriver(RhodesDatabase.Schema,"today-agenda",onConfiguration={it.copy(inMemory=true)})
         try {

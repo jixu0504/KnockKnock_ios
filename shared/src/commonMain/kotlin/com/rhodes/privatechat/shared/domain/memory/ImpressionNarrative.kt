@@ -9,6 +9,18 @@ internal object ImpressionNarrative {
         if ((edited || frozen) && value.isNotBlank() && value.trim() != MemoryParseRules.CONSOLIDATION_OBJECT) value
         else fromEvidence(texts)
 
+    // For the UI only: keep source conditions attached to their own observation.
+    fun withConditions(text: String, key: String): String {
+        val parts = key.split('|')
+        if (MemoryParseRules.parseTopicKey(key) == null || parts.size != 4 || !parts[3].startsWith("q="))
+            return text
+        val qualifiers = parts[3].substringAfter("q=").split(',')
+            .map(String::trim).filter { it.isNotBlank() && it.length <= 40 && it.none(Char::isISOControl) }
+            .distinct().filterNot { it in text }.take(4)
+        if (qualifiers.isEmpty()) return text
+        return "$text（条件：${qualifiers.joinToString("、")}）"
+    }
+
     // Conservative paraphrases, never infer motives or turn a promise into an event.
     fun perspective(subject: String, predicate: String, value: String, polarity: String, tentative: Boolean): String? {
         if (value.isBlank() || value == "汇总") return null

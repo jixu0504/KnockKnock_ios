@@ -6,14 +6,15 @@ internal expect fun expandChinese(query: String): Map<String, List<String>>
 internal class LocalGroupRanker(query: String) {
     private val stop = setOf("周末","平时","明年","今年","昨天","晚上","早上","上午","下午","中午","今晚","怎么","如何","什么","这个","那个","哪里","可以","时候","怎样","有没有","为什么","一下","这里","那里","我们","你们","哪些","还是","现在","知道","请问","需要","能不能","最近","能否","多少","几个","哪个","之前","以后","今天","明天","已经","应该","里面","时间","地方")
     private val terms = mutableMapOf<String, Pair<Int,Double>>()
+    private val literal = query.recallSuffix(128)
     // Match split compounds within a short window. Ignore question and function characters.
-    private val anchors = query.takeLast(128).filter {
+    private val anchors = literal.filter {
         it in '一'..'鿿' && it !in "我你他她它们的了在与和呢吗啊有没不想能可去来过着要需要会能找让请问谁哪怎什为么何时这那里几多大少好很是把到最比还以得一下上个前后从再都给人看帮知道做就用能向处于"
     }.takeLast(24)
-    private val literal = query.takeLast(128)
     private val prefixes: Map<Char, List<Int>>
     private companion object {
         // Small, inspectable vocabulary for urban life. No book IDs, questions or answers.
+        val asciiTerms = Regex("[a-z0-9_]+")
         val concepts = listOf(
             "钱包 皮夹 皮包 钱夹", "摩托 机车 电单车", "自行车 脚踏车 单车",
             "轮渡 渡轮 渡船 客轮 上船", "铁路 列车 火车 地铁 轨道交通",
@@ -29,7 +30,7 @@ internal class LocalGroupRanker(query: String) {
         ).map { it.split(' ') }
     }
     init {
-        val text = query.takeLast(128).lowercase()
+        val text = literal.lowercase()
         val expanded = expandChinese(text)
         fun put(word: String, id: Int, weight: Double) {
             if (word.length !in 2..12 || word in stop || !word.all { it.isLetterOrDigit() }) return
@@ -41,7 +42,11 @@ internal class LocalGroupRanker(query: String) {
                 neighbours.forEachIndexed { i, other -> put(other,id,1.25 / (1 + i * 0.045)) }
             }
         }
-        text.windowed(2).forEachIndexed { i, gram -> put(gram, expanded.size+i, 1.5) }
+        text.windowed(2).forEachIndexed { i, gram ->
+            // Chinese bigrams can be words. Substrings of an ASCII identifier cannot.
+            if (text.recallTermHasBoundaries(i, gram.length)) put(gram, expanded.size+i, 1.5)
+        }
+        asciiTerms.findAll(text).forEach { term -> put(term.value, expanded.size + term.range.first, 2.0) }
         concepts.forEachIndexed { id, cluster ->
             if (cluster.any { it in text }) cluster.forEach { put(it,-id-1,1.35) }
         }
@@ -49,10 +54,13 @@ internal class LocalGroupRanker(query: String) {
     }
 
     fun score(body: String): Double {
-        val text = body.take(640).lowercase()
+        // The index repeats a book title on every row. Do not use that title
+        // alone as proof that a specific excerpt answers the question.
+        val excerpt = if (body.startsWith("知识库：")) body.substringAfter('\n', "") else body
+        val text = excerpt.recallPrefix(640).lowercase()
         val best = mutableMapOf<Int,Double>()
         for (i in text.indices) for (size in prefixes[text[i]].orEmpty()) {
-            if (i+size > text.length) continue
+            if (i+size > text.length || !text.recallTermHasBoundaries(i,size)) continue
             val (id,weight) = terms[text.substring(i,i+size)] ?: continue
             if (weight > (best[id] ?: 0.0)) best[id] = weight
         }
@@ -78,4 +86,21 @@ internal class LocalGroupRanker(query: String) {
         if (weights.isEmpty() || (weights.size == 1 && weights.first() < 1.3)) return 0.0
         return weights.take(5).sum() / (1.0 + text.length / 400.0)
     }
+}
+
+// A size limit must not turn part of an ASCII identifier into a complete term.
+private fun String.recallSuffix(limit: Int): String {
+    var start = (length - limit).coerceAtLeast(0)
+    if (start > 0 && this[start - 1].isRecallIdentifierChar()) {
+        while (start < length && this[start].isRecallIdentifierChar()) start++
+    }
+    return substring(start)
+}
+
+private fun String.recallPrefix(limit: Int): String {
+    var end = length.coerceAtMost(limit)
+    if (end < length && this[end].isRecallIdentifierChar()) {
+        while (end > 0 && this[end - 1].isRecallIdentifierChar()) end--
+    }
+    return substring(0, end)
 }
