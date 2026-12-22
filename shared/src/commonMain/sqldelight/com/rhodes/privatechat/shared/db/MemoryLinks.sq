@@ -16,7 +16,7 @@ getChildMemoryIds:
 SELECT childMemoryId FROM memory_links WHERE parentMemoryId = ?;
 
 getPromotionParentScopes:
-SELECT l.childMemoryId, l.parentMemoryId, p.ownerType, p.ownerId, p.memoryLevel, p.sourceKind, p.sessionId
+SELECT l.childMemoryId, l.parentMemoryId, p.ownerType, p.ownerId, p.memoryLevel, p.sourceKind, p.sessionId, p.rawJson
 FROM memory_links AS l
 LEFT JOIN memory_items AS p ON p.id = l.parentMemoryId
 WHERE l.childMemoryId IN ?;

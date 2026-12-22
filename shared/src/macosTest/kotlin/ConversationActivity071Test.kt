@@ -391,6 +391,40 @@ class ConversationActivity071Test {
         assertEquals("",mismatch.place)
     }
 
+    @Test fun committedOuterRingSceneOverridesRunningHomePlan() {
+        val driver = NativeSqliteDriver(RhodesDatabase.Schema, "outer-ring-header", onConfiguration = { it.copy(inMemory = true) })
+        try {
+            val db = RhodesDatabase(driver)
+            driver.execute(null, "INSERT INTO chat_sessions(id,operatorId,operatorName) VALUES ('s','op','合成角色')", 0)
+            val day = NewEriduAgenda(db).day(now)
+            val slot = assertNotNull(IndependentLife(db).plan(Operator("op", "合成角色", location = "六分街"), day, day, 0.1, 0.2, 0.5))
+            val at = slot.start + 3000
+            val reader = ActivityReader(db)
+            assertTrue(assertNotNull(reader.header("s", at, 0)?.first).startsWith("六分街"))
+            val rows = pair("咱俩在外环散步。", "两个人在外环的街上散步。", at = at).let {
+                listOf(it.first(), it.last().copy(content = it.last().content.replace("dialogue", "narration")))
+            }
+            fun insert(m: ChatMessage) = db.chatMessagesQueries.insertMessage(m.id, "s", "", m.senderName, m.content,
+                m.type, m.mode, "", "", "", "", "", 0, m.timestamp, if (m.isMe) 1 else 0)
+            insert(rows.first())
+            assertFalse(assertNotNull(reader.header("s", at, 0)?.first).contains("外环"))
+            insert(rows.last())
+            assertEquals("外环 · 街上 · 散步", reader.header("s", at, 0)?.first)
+            assertNull(ConversationActivity.current(pair("要不要去外环散步？", "好啊，待会去。"), "s", now))
+            assertNull(ConversationActivity.current(pair("我们在外环。", "我们没在外环。"), "s", now))
+            assertNull(ConversationActivity.current(pair("我们在外环。", "两个人在外环散步。", mode = "online"), "s", now))
+        } finally { driver.close() }
+    }
+
+    @Test fun observedOuterRingLocationDoesNotReuseOperatorHomeArea() {
+        val scene = assertNotNull(ConversationActivity.current(
+            pair("今天怎么样", "风沙有点大。我现在走在外环的公路上，准备去处理委托。", mode = "online"),
+            "s", now))
+        assertEquals(ConversationActivity.Kind.ARRIVED, scene.kind)
+        assertEquals("外环", scene.place)
+        assertEquals("外环 · 停留", scene.label)
+    }
+
     // 主体歧义：他人主语不得记为角色活动；共同在场的主语不得被误判。
     @Test fun thirdPersonActivityIsNotAttributed() {
         assertNull(ConversationActivity.current(pair("今天怎么样","我听他说他正在训练场训练","online"),"s",now))

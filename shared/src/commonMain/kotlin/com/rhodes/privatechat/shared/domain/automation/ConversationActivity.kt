@@ -36,11 +36,12 @@ internal object ConversationActivity {
 
     private val rooms=listOf("卧室","客厅","厨房","浴室","宿舍","家里","家中","公寓","办公室","训练场","健身房","图书馆","商场","餐厅","拉面店","咖啡店","咖啡馆","电影院","公园","便利店","车里","车内","汽车里","出租车里","车上","街上")
     private val uncertain=Regex("明天|昨天|上次|下次|待会|等会|一会儿|要不要|如果|打算|计划|约好|准备去|想去|想要|想和|想看|想吃|想睡|想亲|想抱|希望|想一起|要去|快到|还在路上去|假装|要是|说过|约在|不想|不打算|不吃|不看|不去|没去|没到|没睡|没吃|没看|还要|打算|计划|将要|可以|一起去|去不去|还没|没有|没在|别去|不在|不想|假如|曾经|回忆|[?？吗]|[「」“”]|\\d点")
-    private val happening=Regex("正在|现在|正坐下|刚到|我在|我和你在|我跟你在|我们在|在家|在客厅|在卧室|在餐厅|带你来|带你到|跟着你|正坐在|我正|正在|我俩在|咱们在|已经|到了|抵达|走进|回到|睡着|入睡|抱住|吻住|出发|正和|正跟|正陪|正忙着|正吃|正看|正坐")
+    private val happening=Regex("正在|现在|正坐下|刚到|此刻|这会儿|我在|我和你在|我跟你在|我们在|咱俩在|两人在|两个人在|在家|在客厅|在卧室|在餐厅|带你来|带你到|跟着你|正坐在|我正|正在|我俩在|咱们在|已经|到了|抵达|走进|回到|睡着|入睡|抱住|吻住|出发|正和|正跟|正陪|正忙着|正吃|正看|正坐")
+    private val observedPosition=Regex("走在|坐在|站在|待在|躺在|靠在|停在|身处|沿着")
     // 主语不是角色本人：第二/第三人称作主语时不得记为角色活动。
     // 前缀排除「和/跟/陪/带/着/与/同/我」，避免把「我和你在客厅」误判成他人主语。
     private val otherSubject=Regex("(^|[^和跟陪带着与同我])(你|他|她|他们|她们)[^，。,.]{0,6}(正|现在|已经)?在")
-    private val joint=Regex("我们|我俩|咱俩|咱们|一起|两人|和你|跟你|陪你|带你|跟着你|抱住你|亲吻你")
+    private val joint=Regex("我们|我俩|咱俩|咱们|一起|两人|两个人|和你|跟你|陪你|带你|跟着你|抱住你|亲吻你")
     private val confirmedResponse=Regex("^(嗯|好|好啊|好呀|行|可以|没问题|当然|对|是啊|收到|我陪你|我在你旁边|这就来|走吧|一起吧)")
     // 隐含转场：更多「做完了」的写法（原先只认 8 种，漏掉大量「洗完/逛完/忙完」）。
     private val ended=Regex("吃完|看完|睡醒|醒来|结束了|离开了|不再|停下了|起床了|分开了|松开了|洗完|逛完|喝完|玩完|跑完|读完|做完|工作完|打完|聊完|买完|散完|锻炼完|训练完|学完|上完班|开完会|忙完|忙完了|完事了|搞定|收工|下课|散场")
@@ -62,6 +63,9 @@ internal object ConversationActivity {
     private val explicitArrival = Regex("^(?:现在)?(?:我们|我俩|咱俩|咱们|我和你|我跟你)(?:现在|已经)?到[^，。]{1,30}了$")
     private val strictAffirmation = Regex("^(对|是啊|是的|确实|嗯|嗯嗯)([，。,.！!]|$)")
     private val nonConfirmation = Regex("不过|但是|不是|没有|可能|也许|恐怕|改天|不行|不去|不想|不吃|不看|不愿意|没空|算了|取消")
+
+    private fun currentEvidence(text:String):Boolean = happening.containsMatchIn(text) ||
+        explicitArrival.matches(text) || (observedPosition.containsMatchIn(text) && place(text).isNotBlank())
 
     private val departure = Regex("离开了|分开了|散场")
     private val genericCompletion = Regex("结束了|停下了|完事了|搞定")
@@ -119,18 +123,21 @@ internal object ConversationActivity {
             clauses.joinToString("，").takeIf(String::isNotBlank)
         }.toList()
         return sentences.lastOrNull { text ->
-            happening.containsMatchIn(text) || ended.containsMatchIn(text) || explicitArrival.matches(text)
+            currentEvidence(text) || ended.containsMatchIn(text)
         } ?: sentences.lastOrNull().orEmpty()
     }
 
     private fun place(s:String):String {
-        val area=NewEridu.matches(s).singleOrNull()
+        // 外环是可直接观察的地区，不据此推断任何尚未提及的城镇或店铺。
+        val areas=NewEridu.matches(s)
+        val area=areas.singleOrNull() ?: "外环".takeIf { it in s }
+        if(areas.size>1 || ("外环" in s && areas.any { it!="野火镇" })) return ""
         val specific=NewEridu.destination(s)
         if(specific!=null && (" · " in specific || area==null)) return specific
         if(area!=null && specific==area) return area
         val room=rooms.firstOrNull { it in s }
         return when {
-            area!=null && room!=null -> "$area·$room"
+            area!=null && room!=null -> "$area · $room"
             area!=null -> area
             "回家了" in s -> "家里"
             else -> room.orEmpty()
@@ -217,11 +224,11 @@ internal object ConversationActivity {
                 scenes.add(Scene(Kind.TALK,"",m.timestamp,false,replyId=m.id,endedOnly=true))
             }
             if(fa.isBlank()) continue
-            val direct=happening.containsMatchIn(fa) || explicitArrival.matches(fa)
+            val direct=currentEvidence(fa)
             // An ended clause can contain both a current-time marker and the old venue.
             // It is not arrival evidence, even if the role affirms it.
             val userNow=together && !ended.containsMatchIn(fb) &&
-                (happening.containsMatchIn(fb) || explicitArrival.matches(fb))
+                currentEvidence(fb)
             val metadata=kind(m.activity)
             val fromUser=if(userNow) kind(fb) ?: Kind.ARRIVED.takeIf { place(fb).isNotBlank() } else null
             val fromReply=kind(fa)

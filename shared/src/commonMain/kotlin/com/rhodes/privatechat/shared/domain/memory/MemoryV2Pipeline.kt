@@ -760,10 +760,11 @@ class MemoryV2Pipeline(
 
     suspend fun buildPrivateStableImpression(operatorId: String, limit: Int = 3, sessionId: String? = null): String {
         if (!settings.memoryV2Enabled) return ""
+        if (sessionId.isNullOrBlank()) return ""
         val items = repository.getActiveMemoryItemsByLevel("operator", operatorId, MemoryLevel.L3, nowMillis())
-            .filter { it.sourceKind == MemorySourceKind.PRIVATE_CHAT && (sessionId == null || it.sessionId == sessionId) }
-            .take(limit)
-        return recallEngine.buildStableImpressionText(items)
+            .filter { it.sourceKind == MemorySourceKind.PRIVATE_CHAT && it.sessionId == sessionId }
+        val verified = repository.memoryV2.verifiedPrivateRecallIds(items, operatorId, sessionId, parseRules::evidenceIdsFrom)
+        return recallEngine.buildStableImpressionText(items.filter { it.id in verified }.take(limit))
     }
 
     /** Private chat prioritizes recent facts without letting long-term memories fill the candidate pool. */
@@ -785,13 +786,16 @@ class MemoryV2Pipeline(
                     repository.getSession(scopedSession)?.let {
                         it.operatorId == operatorId && it.members.isBlank() && !it.id.startsWith("group") && !it.id.startsWith("tmpgroup")
                     } == true
-                items.filter { item ->
+                val scoped = items.filter { item ->
                     item.ownerType == "operator" && item.ownerId == operatorId && item.sourceKind.name in scopedSources &&
                         if (item.sourceKind == MemorySourceKind.SELF_ACTIVITY) ownPrivate && item.sessionId.isBlank() &&
                             item.privacy == "private" && settings.isMemoryInjectionAllowed("private_chat","SELF_ACTIVITY")
                         else item.sessionId == scopedSession
                 }
-                    .mapTo(mutableSetOf()) { it.id }
+                val derived = scoped.filter { it.sourceKind == MemorySourceKind.PRIVATE_CHAT && it.memoryLevel != MemoryLevel.L1 }
+                val verified = repository.memoryV2.verifiedPrivateRecallIds(derived, operatorId, scopedSession, parseRules::evidenceIdsFrom)
+                val derivedIds = derived.mapTo(mutableSetOf()) { it.id }
+                scoped.mapTo(mutableSetOf()) { it.id }.apply { removeAll(derivedIds - verified) }
             }
         }
         return recallEngine.buildPrivateChatMemoryContext(operatorId, query, scopedSources, allowPrivateVisualRecall, filter)

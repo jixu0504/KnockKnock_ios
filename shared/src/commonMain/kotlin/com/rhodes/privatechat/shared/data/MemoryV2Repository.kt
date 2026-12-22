@@ -44,6 +44,48 @@ class MemoryV2Repository(private val wrapper: DatabaseWrapper) {
         }.toSet()
     }
 
+    /** A derived private memory is eligible only when all recorded evidence belongs to this chat. */
+    internal suspend fun verifiedPrivateRecallIds(
+        items: List<MemoryItem>, operatorId: String, sessionId: String,
+        evidenceIdsFrom: (String) -> List<Long>,
+    ): Set<Long> = withContext(DatabaseDispatcher.dispatcher) {
+        if (items.isEmpty() || sessionId.isBlank()) return@withContext emptySet()
+        db.transactionWithResult {
+            val cache = mutableMapOf<Long, Boolean>()
+            fun parents(ids: Collection<Long>) = ids.chunked(100).flatMap {
+                db.memoryLinksQueries.getPromotionParentScopes(it).executeAsList()
+            }.groupBy { it.childMemoryId }
+
+            val roots = parents(items.map { it.id })
+            val intermediateIds = items.filter { it.memoryLevel == MemoryLevel.L3 }
+                .flatMap { roots[it.id].orEmpty() }.filter { it.memoryLevel == MemoryLevel.L2.name }
+                .map { it.parentMemoryId }.distinct()
+            val intermediate = parents(intermediateIds)
+
+            fun valid(row: MemoryItem, level: MemoryLevel): Boolean {
+                val links = roots[row.id].orEmpty()
+                val evidenceIds = evidenceIdsFrom(row.rawJson).toSet()
+                val expected = if (level == MemoryLevel.L3) MemoryLevel.L2 else MemoryLevel.L1
+                return evidenceIds.isNotEmpty() && links.map { it.parentMemoryId }.toSet() == evidenceIds &&
+                    links.all { link ->
+                        link.ownerType == "operator" && link.ownerId == operatorId && link.sessionId == sessionId &&
+                            link.sourceKind == MemorySourceKind.PRIVATE_CHAT.name && link.memoryLevel == expected.name &&
+                            (expected == MemoryLevel.L1 || cache.getOrPut(link.parentMemoryId) {
+                                val l1 = intermediate[link.parentMemoryId].orEmpty()
+                                val declared = evidenceIdsFrom(link.rawJson.orEmpty()).toSet()
+                                declared.isNotEmpty() && l1.map { it.parentMemoryId }.toSet() == declared &&
+                                    l1.all { it.ownerType == "operator" && it.ownerId == operatorId &&
+                                        it.sessionId == sessionId && it.sourceKind == MemorySourceKind.PRIVATE_CHAT.name &&
+                                        it.memoryLevel == MemoryLevel.L1.name }
+                            })
+                    }
+            }
+            items.filter { it.ownerType == "operator" && it.ownerId == operatorId && it.sessionId == sessionId &&
+                it.sourceKind == MemorySourceKind.PRIVATE_CHAT && it.memoryLevel != MemoryLevel.L1 &&
+                valid(it, it.memoryLevel) }.mapTo(mutableSetOf()) { it.id }
+        }
+    }
+
     /** Link new conclusions only if every parent is still the same evidence we summarised. */
     suspend fun finishPromotion(children: List<MemoryItem>, parents: List<MemoryItem>, links: List<MemoryLink>, signature: String, now: Long) =
         withContext(DatabaseDispatcher.dispatcher) {

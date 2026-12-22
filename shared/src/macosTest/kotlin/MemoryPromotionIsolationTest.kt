@@ -13,6 +13,9 @@ import com.rhodes.privatechat.shared.network.AIService
 import com.rhodes.privatechat.shared.prompt.PromptTestSettings
 import com.rhodes.privatechat.shared.settings.SettingsRepository
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -80,6 +83,34 @@ class MemoryPromotionIsolationTest {
         assertEquals(child.id, repo.memoryV2.getMemoryLinksByParent(firstId).single().childMemoryId)
         repo.memoryV2.invalidateDerivedBySession(first)
         assertTrue(repo.memoryV2.getActiveMemoryItemsByLevel("operator", role, MemoryLevel.L2, 1_700_000_000_001L).isEmpty())
+    }
+
+    @Test fun historicalDerivedRecallRejectsMixedIncompleteAndUnlinkedEvidence() = fixture { repo, pipeline ->
+        val local = repo.memoryV2.insertMemoryItem(evidence(first, "LOCAL_ARCHIVED", status = "archived"))
+        val foreign = repo.memoryV2.insertMemoryItem(evidence(second, "FOREIGN_ARCHIVED", status = "archived"))
+        suspend fun record(marker: String, level: MemoryLevel, cited: List<Long>, linked: List<Long> = cited): MemoryItem {
+            val row = evidence(first, marker, level, rawJson = """{"evidence_ids":"${cited.joinToString(",")}"}""")
+            val id = repo.memoryV2.insertMemoryItem(row)
+            linked.forEach { repo.memoryV2.insertMemoryLink(MemoryLink(parentMemoryId = it, childMemoryId = id)) }
+            return row.copy(id = id)
+        }
+        val l2 = record("VALID_L2", MemoryLevel.L2, listOf(local))
+        val mixed = record("MIXED_L2", MemoryLevel.L2, listOf(local, foreign))
+        val partial = record("PARTIAL_L2", MemoryLevel.L2, listOf(local, foreign), listOf(local))
+        val unlinked = record("UNLINKED_L2", MemoryLevel.L2, listOf(local), emptyList())
+        val l3 = record("VALID_L3", MemoryLevel.L3, listOf(l2.id))
+        val mixedL3 = record("MIXED_L3", MemoryLevel.L3, listOf(l2.id, mixed.id))
+        val missing = record("MISSING_L3", MemoryLevel.L3, listOf(999_999L))
+        val candidates = listOf(l2, mixed, partial, unlinked, l3, mixedL3, missing)
+        val ids = repo.memoryV2.verifiedPrivateRecallIds(candidates, role, first) {
+            Json.parseToJsonElement(it).jsonObject.getValue("evidence_ids").jsonPrimitive.content
+                .split(',').mapNotNull(String::toLongOrNull)
+        }
+        assertEquals(setOf(l2.id, l3.id), ids)
+        val text = pipeline.buildPrivateStableImpression(role, sessionId = first)
+        assertTrue("VALID_L3" in text)
+        assertFalse("MIXED_L3" in text || "MISSING_L3" in text)
+        assertTrue(pipeline.buildPrivateStableImpression(role, sessionId = second).isEmpty())
     }
 
     @Test fun longTermPromotionVerifiesHistoricalParentsIncludingArchivedRows() = fixture { repo, pipeline ->

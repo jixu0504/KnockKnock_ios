@@ -5,6 +5,7 @@ import com.rhodes.privatechat.shared.data.KnowledgeBaseRepository
 import com.rhodes.privatechat.shared.db.DatabaseWrapper
 import com.rhodes.privatechat.shared.db.RhodesDatabase
 import com.rhodes.privatechat.shared.knowledge.KnowledgeBaseContextBuilder
+import com.rhodes.privatechat.shared.knowledge.LocalGroupRanker
 import com.rhodes.privatechat.shared.model.KnowledgeBase
 import com.rhodes.privatechat.shared.model.OperatorKnowledgeBaseAssignment
 import com.rhodes.privatechat.shared.settings.SettingsRepository
@@ -17,6 +18,14 @@ import kotlin.test.*
 import kotlin.time.TimeSource
 
 class SemanticRecallAuditTest {
+    @Test fun paraphraseCanMatchRelevantEvidenceNearEndOfLongExcerpt() {
+        val ranker = LocalGroupRanker("机车抛锚找谁")
+        val filler = "甲。".repeat(390)
+        assertEquals(0.0, ranker.rank("知识库：机车抛锚\n" + filler).score)
+        assertTrue(ranker.rank(filler + "摩托发生故障，由值班修理员接手。").let { it.score > 0.0 && "值班修理员" in it.excerpt })
+        assertEquals(0.0, LocalGroupRanker("net").rank(filler + "internet").score)
+    }
+
     @Test fun localParaphraseRecall() = runBlocking {
         val driver = NativeSqliteDriver(RhodesDatabase.Schema, "semantic-qa", onConfiguration = { it.copy(inMemory = true) })
         val suite = "test.semantic." + NSUUID().UUIDString

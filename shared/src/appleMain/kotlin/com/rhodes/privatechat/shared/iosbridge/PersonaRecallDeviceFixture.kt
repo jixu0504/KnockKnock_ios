@@ -102,13 +102,12 @@ internal object PersonaRecallDeviceFixture {
                     )
                     check(wiring.knowledgeBase.indexBook(id).succeeded == 1) { "INDEX" }
                 }
-                suspend fun memory(ownerType: String, owner: String, session: String, kind: MemorySourceKind, marker: String) {
+                suspend fun memory(ownerType: String, owner: String, session: String, kind: MemorySourceKind, marker: String): Long =
                     repo.memoryV2.insertMemoryItem(MemoryItem(
                         ownerType = ownerType, ownerId = owner, sessionId = session, memoryLevel = MemoryLevel.L1,
                         memoryType = "event", sourceKind = kind, sourceRefId = session, content = "$query $marker",
                         importance = 90, privacy = "private", createdAt = now, updatedAt = now,
                     ))
-                }
                 for ((suffix, privateSession, group) in listOf(Triple("A", privateA, groupA), Triple("B", privateB, groupB))) {
                     book("private_$suffix", "QA_PK_$suffix", "ART4")
                     book("group_$suffix", "QA_GK_$suffix", "ART4")
@@ -119,7 +118,24 @@ internal object PersonaRecallDeviceFixture {
                     memory("operator", privateSession.operatorId, privateSession.id, MemorySourceKind.PRIVATE_CHAT, "QA_PM_$suffix")
                     memory("group", group, group, MemorySourceKind.GROUP_CHAT, "QA_GM_$suffix")
                 }
-                memory("operator", privateA.operatorId, privateB.id, MemorySourceKind.PRIVATE_CHAT, "QA_WRONG_PRIVATE")
+                val foreign = memory("operator", privateA.operatorId, privateB.id, MemorySourceKind.PRIVATE_CHAT, "QA_WRONG_PRIVATE")
+                val local = memory("operator", privateA.operatorId, privateA.id, MemorySourceKind.PRIVATE_CHAT, "QA_PM_A")
+                val mixedL2 = repo.memoryV2.insertMemoryItem(MemoryItem(
+                    ownerType = "operator", ownerId = privateA.operatorId, sessionId = privateA.id, memoryLevel = MemoryLevel.L2,
+                    memoryType = "event", sourceKind = MemorySourceKind.PRIVATE_CHAT, sourceRefId = privateA.id,
+                    content = "$query QA_WRONG_OLD_L2", importance = 90, privacy = "private", createdAt = now, updatedAt = now,
+                    rawJson = """{"evidence_ids":"$local,$foreign"}""",
+                ))
+                for (parent in listOf(local, foreign)) {
+                    repo.memoryV2.insertMemoryLink(MemoryLink(parentMemoryId = parent, childMemoryId = mixedL2))
+                }
+                val mixedL3 = repo.memoryV2.insertMemoryItem(MemoryItem(
+                    ownerType = "operator", ownerId = privateA.operatorId, sessionId = privateA.id, memoryLevel = MemoryLevel.L3,
+                    memoryType = "event", sourceKind = MemorySourceKind.PRIVATE_CHAT, sourceRefId = privateA.id,
+                    content = "$query QA_WRONG_OLD_L3", importance = 90, privacy = "private", createdAt = now, updatedAt = now,
+                    rawJson = """{"evidence_ids":"$mixedL2"}""",
+                ))
+                repo.memoryV2.insertMemoryLink(MemoryLink(parentMemoryId = mixedL2, childMemoryId = mixedL3))
                 memory("group", groupA, groupB, MemorySourceKind.GROUP_CHAT, "QA_WRONG_GROUP")
                 check(wiring.memoryV2.repairMemoryIndex().repaired >= 6) { "MEMORY_INDEX" }
 
@@ -130,7 +146,7 @@ internal object PersonaRecallDeviceFixture {
                 suspend fun privateMessages(session: ChatSession, text: String) = wiring.promptAssembler.build(
                     PromptBuildRequest(session, text, mode = "online"),
                 )
-                val markers = Regex("QA_(?:PK_[AB]|GK_[AB]|PM_[AB]|GM_[AB]|WRONG_PRIVATE|WRONG_GROUP)")
+                val markers = Regex("QA_(?:PK_[AB]|GK_[AB]|PM_[AB]|GM_[AB]|WRONG_PRIVATE|WRONG_GROUP|WRONG_OLD_L[23])")
                 fun gate(messages: List<AiMessage>, own: Set<String>, tag: String): Int {
                     val seen = messages.flatMap { markers.findAll(it.content).map { match -> match.value }.toList() }.toSet()
                     check(own.containsAll(seen)) { "SCOPE_$tag" }

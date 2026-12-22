@@ -53,11 +53,33 @@ internal class LocalGroupRanker(query: String) {
         prefixes = terms.keys.groupBy { it.first() }.mapValues { (_,keys) -> keys.map { it.length }.distinct() }
     }
 
-    fun score(body: String): Double {
-        // The index repeats a book title on every row. Do not use that title
-        // alone as proof that a specific excerpt answers the question.
+    data class Match(val score: Double, val excerpt: String)
+
+    fun rank(body: String): Match {
+        // Repeated book titles are metadata, not evidence that an excerpt answers the question.
         val excerpt = if (body.startsWith("知识库：")) body.substringAfter('\n', "") else body
-        val text = excerpt.recallPrefix(640).lowercase()
+        val bounded = excerpt.recallPrefix(1120)
+        if (bounded.length <= 640) return Match(scoreWindow(bounded.lowercase()), bodyText(bounded))
+        // Imported chunks can be 1,000 characters; check the trailing evidence
+        // and use the matching excerpt as the start of the prompt reference.
+        fun window(start: Int): Match {
+            var offset = start
+            if (offset > 0 && bounded[offset - 1].isRecallIdentifierChar()) {
+                while (offset < bounded.length && bounded[offset].isRecallIdentifierChar()) offset++
+            }
+            val text = bounded.substring(offset).recallPrefix(640).trim()
+            return Match(scoreWindow(text.lowercase()), bodyText(text))
+        }
+        val head = window(0)
+        val tail = window(bounded.length - 640)
+        return if (tail.score > head.score) tail else head
+    }
+
+    fun score(body: String): Double = rank(body).score
+
+    private fun bodyText(text: String) = text.substringAfter("正文：", text).trim()
+
+    private fun scoreWindow(text: String): Double {
         val best = mutableMapOf<Int,Double>()
         for (i in text.indices) for (size in prefixes[text[i]].orEmpty()) {
             if (i+size > text.length || !text.recallTermHasBoundaries(i,size)) continue

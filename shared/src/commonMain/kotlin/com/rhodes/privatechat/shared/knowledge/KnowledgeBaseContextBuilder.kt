@@ -133,12 +133,12 @@ class KnowledgeBaseContextBuilder(
                         do {
                             val rows = repository.groupTerms(ids, activeSignature, Clock.System.now().toEpochMilliseconds(), cursor)
                             val page = rows.mapNotNull { row ->
-                                val score = ranker.score(row.text)
-                                if (score <= 0.0) return@mapNotNull null
-                                val text = row.text.substringAfter("正文：", row.text).trim().escapeReservedMarkers()
+                                val match = ranker.rank(row.text)
+                                if (match.score <= 0.0) return@mapNotNull null
+                                val text = match.excerpt.escapeReservedMarkers()
                                 if (text.isBlank()) return@mapNotNull null
                                 KnowledgeBaseRecallPolicy.Candidate(books.getValue(row.book).name.escapeReservedMarkers(),
-                                    text, score, order.getValue(row.book))
+                                    text, match.score, order.getValue(row.book))
                             }
                             best = KnowledgeBaseRecallPolicy.selectTop((best + page).sortedByDescending { it.score }, maxEntries)
                             cursor = rows.lastOrNull()?.id.orEmpty()
