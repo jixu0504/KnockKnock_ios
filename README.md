@@ -1,16 +1,47 @@
-# 敲敲 · KnockKnock iOS
+<div align="center">
 
-受《绝区零》启发的非官方同人聊天应用。你可以和代理人私聊、组织群聊，翻看他们的日记和绳网动态，也可以带着自己的角色卡和知识库开始新的故事。
+# 敲敲 · KnockKnock
 
-[下载与版本说明](https://github.com/jixu0504/KnockKnock_ios/releases) · [报告问题](https://github.com/jixu0504/KnockKnock_ios/issues) · [0.7.1 开发与验收记录](https://github.com/jixu0504/KnockKnock_ios/blob/codex/interknot-ui/docs/0.7.1.md)
+### 把新艾利都，装进口袋。
 
-<p align="center">
-  <img src="docs/assets/emoji-chat.png" width="210" alt="代理人私聊" />
-  <img src="docs/assets/memory-clean.png" width="210" alt="记忆管理" />
-  <img src="docs/assets/impressions-clean.png" width="210" alt="大家的印象" />
+为 iPhone 打造的同人聊天应用<br />
+和代理人聊天，了解他们的性格、记忆与日常生活。
+
+<p>
+  <img alt="iOS 18+" src="https://img.shields.io/badge/iOS-18%2B-111111?style=flat-square&logo=apple&logoColor=white" />
+  <img alt="SwiftUI" src="https://img.shields.io/badge/UI-SwiftUI-F2C94C?style=flat-square" />
+  <img alt="Kotlin Multiplatform" src="https://img.shields.io/badge/Core-Kotlin%20Multiplatform-7F52FF?style=flat-square" />
+  <img alt="0.7.1 Preview" src="https://img.shields.io/badge/0.7.1-Preview-F2C94C?style=flat-square" />
 </p>
 
-<p align="center"><sub>界面示意来自历史构建，实际入口和样式以所装版本为准。</sub></p>
+**[下载预览版](https://github.com/jixu0504/KnockKnock_ios/releases/tag/v0.7.1-preview.38)** · **[所有版本](https://github.com/jixu0504/KnockKnock_ios/releases)** · **[反馈问题](https://github.com/jixu0504/KnockKnock_ios/issues)**
+
+[功能](#071-有什么) · [开始使用](#从这里开始) · [开发](#为开发者) · [许可](#致谢与许可)
+
+</div>
+
+---
+
+<table>
+<tr><th align="center">与代理人聊天</th><th align="center">留下长期记忆</th><th align="center">了解角色的印象</th></tr>
+<tr>
+<td align="center"><img src="docs/assets/emoji-chat.png" width="230" alt="私聊界面" /></td>
+<td align="center"><img src="docs/assets/memory-clean.png" width="230" alt="记忆管理界面" /></td>
+<td align="center"><img src="docs/assets/impressions-clean.png" width="230" alt="印象管理界面" /></td>
+</tr>
+</table>
+
+<p align="center"><sub>界面示意来自历史构建，入口和样式以安装版本为准。</sub></p>
+
+## 聊天之外，也有生活
+
+**有性格，也有边界。** 人格档案把角色的性格倾向、价值观和原作设定接入对话，可编辑、预览并恢复历史版本。
+
+**有记忆，也会形成印象。** 长期记忆、知识库与印象提供延续对话的上下文，资料可以查看、纠正和管理。
+
+**有约定，也有自己的安排。** 在绳网看动态，在日记里了解心事，在今日日程查看个人活动。对话确认的共同活动可调整冲突安排。
+
+> **当前为 0.7.1 测试候选。** 离线验证已完成本轮回归；长期运行、真实模型表现与耗电仍待验收。升级前请备份。
 
 ## 0.7.1 有什么
 
@@ -54,3 +85,10 @@ gradle :shared:macosArm64Test
 ## 致谢与许可
 
 iOS 版沿用 RhodesLink（罗德岛通讯端）作者的原始工作；本移植的维护和版本记录见 [项目仓库](https://github.com/jixu0504/KnockKnock_ios)。绝区零及相关角色与美术版权归各权利人所有；本项目与游戏官方无关。源代码使用与分发条件见 [LICENSE](LICENSE)。
+
+<details>
+<summary>主页排版参考</summary>
+
+参考 [LobeHub](https://github.com/lobehub/lobehub)、[NextChat](https://github.com/ChatGPTNextWeb/NextChat) 和 [SillyTavern](https://github.com/SillyTavern/SillyTavern) 的品牌区、导航、界面展示与安装说明组织方式。
+
+</details>
