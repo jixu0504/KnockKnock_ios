@@ -402,23 +402,9 @@ struct ChatView: View {
     }
 
     private var backButton: some View {
-        Button {
+        KnockExitKey(accessibilityLabel: "返回") {
             dismiss()
-        } label: {
-            Image(systemName: "chevron.left")
-                .font(.system(size: 13, weight: .heavy))
-                .foregroundStyle(KnockTokens.textPrimary)
-                .frame(width: 30, height: 30)
-                .background(Capsule(style: .continuous).fill(KnockTokens.panel))
-                .overlay {
-                    Capsule(style: .continuous)
-                        .strokeBorder(KnockTokens.stroke, lineWidth: KnockTokens.strokeWidth)
-                }
-                .frame(minWidth: 44, minHeight: 44)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("返回")
     }
 
     private var modeChip: some View {

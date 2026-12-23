@@ -75,24 +75,9 @@ struct KnockRoleHeader<Trailing: View>: View {
     var body: some View {
         HStack(spacing: KnockTokens.spacingM) {
             if showsBack {
-                Button {
+                KnockExitKey(accessibilityLabel: "返回") {
                     onBack?()
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 13, weight: .heavy))
-                        .foregroundStyle(KnockTokens.textPrimary)
-                        .frame(width: 34, height: 26)
-                        .background(Capsule(style: .continuous).fill(KnockTokens.panel))
-                        .overlay {
-                            Capsule(style: .continuous)
-                                .strokeBorder(KnockTokens.stroke, lineWidth: KnockTokens.strokeWidth)
-                        }
-                        // 视觉 26pt，命中区补到 44pt（HIG）
-                        .frame(minWidth: 44, minHeight: 44)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("返回")
             }
 
             VStack(alignment: .leading, spacing: 0) {

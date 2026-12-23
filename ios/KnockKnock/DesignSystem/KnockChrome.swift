@@ -65,29 +65,18 @@ struct KnockBrandMark: View {
     }
 }
 
-// MARK: - 红色 X 结束键（参考图实测样式 · 胶囊样式）
+// MARK: - 红色 X 结束键（参考图绘制资源）
 
-/// 红色 X「结束/关闭」键（用户参考图实测还原）：
-/// - **胶囊**（与全局按钮同一语言）：圆角 = 半高；
-/// - 结构：红色填充 `#C02207` + 一圈内缩细描边 `#7A1404`（1.2pt），浅色模式额外 1pt 中性描边；
-/// - 黑色粗 X（≈5pt 圆头，长度约 60% 宽）居中；
-/// - 尺寸 ≈46×30pt（胶囊），命名命中区 ≥44pt；
-/// - 轻微暗色投影；**无发光、无渐变**。
+/// 红色 X「结束/关闭」键：使用透明绘制资源保留参考图的
+/// 不规则轮廓、内圈黑边、纹理和粗叉叉。视觉尺寸约 46×30pt，
+/// 外层命中区保持至少 44pt。
 struct KnockExitKey: View {
     /// 键帽尺寸（默认 46×30pt，宽高比 ≈1.53）。
     var size: CGSize
     var accessibilityLabelText: String
     var action: () -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    // 参考图实测色值
-    private static let fillColor = Color(hex: 0xC02207)
-    private static let innerStrokeColor = Color(hex: 0x7A1404)
-    private static let outerStrokeColor = Color(hex: 0x0B0B0C)
-    private static let crossColor = Color(hex: 0x0B0B0C)
-    private static let highlightColor = Color(hex: 0xFF7A66)
 
     init(
         size: CGSize = CGSize(width: 46, height: 30),
@@ -114,55 +103,10 @@ struct KnockExitKey: View {
     }
 
     private var capsuleArtwork: some View {
-        ZStack {
-            // 红色胶囊本体（与全局按钮同一「胶囊」语言）
-            Capsule(style: .continuous)
-                .fill(Self.fillColor)
-            // 内圈暗红细描边：只做一圈收边，不改变胶囊形状
-            Capsule(style: .continuous)
-                .strokeBorder(Self.innerStrokeColor, lineWidth: 1.2)
-            // 浅色主题：最外补 1pt 中性描边，避免红键糊在浅底
-            if colorScheme == .light {
-                Capsule(style: .continuous)
-                    .strokeBorder(KnockTokens.stroke, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-            // 黑色粗 X（居中）
-            crossShape
-        }
-        .shadow(
-            color: Color.black.opacity(colorScheme == .light ? 0.18 : 0.35),
-            radius: 2,
-            x: 0,
-            y: 1.5
-        )
-        .accessibilityHidden(true)
-    }
-
-    /// 黑色粗 X：≈5pt 线宽、圆头、长度约 60% 宽（自定义 Path，不依赖 SF Symbol 字形）。
-    private var crossShape: some View {
-        GeometryReader { proxy in
-            let width = proxy.size.width
-            let height = proxy.size.height
-            let xLength = width * 0.55
-            let yLength = height * 0.60
-            let lineWidth = max(3.5, height * 0.165)
-            let startX = (width - xLength) / 2
-            let endX = startX + xLength
-            let startY = (height - yLength) / 2
-            let endY = startY + yLength
-
-            Path { path in
-                path.move(to: CGPoint(x: startX, y: startY))
-                path.addLine(to: CGPoint(x: endX, y: endY))
-                path.move(to: CGPoint(x: endX, y: startY))
-                path.addLine(to: CGPoint(x: startX, y: endY))
-            }
-            .stroke(
-                Self.crossColor,
-                style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round)
-            )
-        }
+        Image("KnockExitKeyArtwork")
+            .resizable()
+            .scaledToFit()
+            .accessibilityHidden(true)
     }
 
     /// 按下反馈：轻微缩小 + 压暗（减弱动态效果时只压暗，不缩放）。
@@ -344,28 +288,9 @@ struct KnockHeader<Trailing: View, UnderTitle: View>: View {
 
     /// 返回胶囊（左侧操作槽；不参与标题居中计算）。
     private var backButton: some View {
-        Button {
+        KnockExitKey(accessibilityLabel: "返回") {
             onBack?()
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 13, weight: .heavy))
-                KnockText("返回", role: .captionStrong, lineLimit: 1)
-            }
-            .foregroundStyle(KnockTokens.textPrimary)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 30)
-            .background(Capsule(style: .continuous).fill(KnockTokens.panel))
-            .overlay {
-                Capsule(style: .continuous)
-                    .strokeBorder(KnockTokens.stroke, lineWidth: KnockTokens.strokeWidth)
-            }
-            // 视觉 30pt、命中区补齐到 44pt
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("返回")
     }
 }
 

@@ -733,6 +733,27 @@ struct KnockChromeProofView: View {
     }
 }
 
+private struct KnockSubpageHeaderDemo: View {
+    let title: String
+    let subtitle: String
+    let trailing: [String]
+
+    var body: some View {
+        HStack(spacing: 12) {
+            KnockExitKey(accessibilityLabel: "返回") {}
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline).lineLimit(1)
+                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer()
+            Text(trailing.joined(separator: " · "))
+                .font(.caption).padding(.horizontal, 8).padding(.vertical, 6)
+                .background(Color.yellow)
+                .opacity(trailing.isEmpty ? 0 : 1)
+        }
+    }
+}
+
 // MARK: - 红色 X 结束键专项验收页（--knock-exit-key）
 
 /// 红 X 键专项截图页：黑/白主题、不同尺寸、面板底与画布底对照。
@@ -741,7 +762,7 @@ struct KnockExitKeySpecView: View {
         VStack(spacing: 0) {
             KnockHeader(
                 title: "红色 X 结束键",
-                subtitle: "KnockExitKey · 胶囊样式",
+                subtitle: "KnockExitKey · 绘制资源",
                 showsBrand: true,
                 sideReserve: 104,
                 trailing: {
@@ -768,7 +789,35 @@ struct KnockExitKeySpecView: View {
                         }
                     }
 
-                    specSection("3 · 顶栏右上角实际用法（KnockHeader + KnockCloseButton）") {
+                    specSection("3 · 二级页返回键 Demo（红色实体 X）") {
+                        VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
+                            KnockText(
+                                "先用于二级页视觉确认，暂不替换全站返回按钮",
+                                role: .caption,
+                                color: KnockTokens.textSecondary
+                            )
+
+                            KnockSubpageHeaderDemo(
+                                title: "人格档案",
+                                subtitle: "角色设定 · 版本 3",
+                                trailing: ["编辑"]
+                            )
+
+                            KnockSubpageHeaderDemo(
+                                title: "知识库管理",
+                                subtitle: "内置资料 · 12 个索引",
+                                trailing: ["搜索", "更多"]
+                            )
+
+                            KnockSubpageHeaderDemo(
+                                title: "代理人日记：今日记录",
+                                subtitle: "长标题与副标题布局",
+                                trailing: []
+                            )
+                        }
+                    }
+
+                    specSection("4 · 顶栏右上角实际用法（KnockHeader + KnockCloseButton）") {
                         KnockHeader(
                             title: "阿米娅",
                             subtitle: "私聊 · 演示",
@@ -785,15 +834,14 @@ struct KnockExitKeySpecView: View {
                         }
                     }
 
-                    specSection("4 · 规格（胶囊样式）") {
+                    specSection("5 · 规格（透明资源）") {
                         VStack(alignment: .leading, spacing: KnockTokens.spacingXS) {
-                            specLine("填充", "#C02207（红胶囊）")
-                            specLine("X 图标", "#0B0B0C（黑 · 粗 5pt · 圆头 · 长≈60% 宽）")
-                            specLine("形状", "胶囊：圆角 = 半高（与全局按钮同一语言）")
-                            specLine("内描边", "#7A1404 1.2pt（贴边收边）")
-                            specLine("投影", "黑色 2pt / y+1.5（浅色 18%、深色 35%）· 无发光 · 无渐变")
-                            specLine("浅色模式", "额外 1pt 中性描边（#E2E2DD）防糊底")
-                            specLine("尺寸", "46×30pt 胶囊 · 命中 ≥44pt")
+                            specLine("资源", "KnockExitKeyArtwork · 透明 PNG")
+                            specLine("主体", "红色实体键 + 黑色外壳 + 内圈黑边")
+                            specLine("图案", "细密纹理 + 粗圆头黑色 X")
+                            specLine("形状", "不规则斜切轮廓，右上收尖")
+                            specLine("缩放", "SwiftUI scaledToFit · 保持比例")
+                            specLine("尺寸", "46×30pt 视觉尺寸 · 命中 ≥44pt")
                         }
                         .padding(KnockTokens.spacingL)
                         .frame(maxWidth: .infinity, alignment: .leading)

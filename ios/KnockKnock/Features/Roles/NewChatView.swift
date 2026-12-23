@@ -97,27 +97,9 @@ struct NewChatView: View {
 
     /// 返回胶囊（左侧操作槽；不参与标题居中计算）。
     private var backButton: some View {
-        Button {
+        KnockExitKey(accessibilityLabel: "返回") {
             dismiss()
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 13, weight: .heavy))
-                KnockText("返回", role: .captionStrong, lineLimit: 1)
-            }
-            .foregroundStyle(KnockTokens.textPrimary)
-            .padding(.horizontal, 12)
-            .frame(minHeight: 30)
-            .background(Capsule(style: .continuous).fill(KnockTokens.panel))
-            .overlay {
-                Capsule(style: .continuous)
-                    .strokeBorder(KnockTokens.stroke, lineWidth: KnockTokens.strokeWidth)
-            }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("返回")
     }
 
     // MARK: - 说明面板
