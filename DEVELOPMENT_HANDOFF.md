@@ -162,3 +162,9 @@
 - 已覆盖安装到 UDID `00008150-001055D23EF3401C` 的 iPhone 17；安装后设备报告为正式版 `0.7.1 (43)`。
 - 安装后只读导出 appDataContainer 并与备份比较：`user_version=39`、`integrity_check=ok`；核心表数量一致（chat_sessions 54、chat_messages 5105、character_definitions 67、operators 70、character_state 70、character_state_events 4152、diaries 55、impressions 30、knowledge_bases 1、knowledge_base_chunks 34）。
 - 当前分支仍为 `codex/interknot-ui`；本文件及工作区历史修改尚未提交，提交前需排除构建产物、备份和私密数据。
+
+## 15. 提交状态
+
+- 已创建本地提交 `b1a8b8c`（`Ship 0.7.1 prompt stability and production build`），包含源码、测试、设计/审计文档及本次正式构建号调整；未包含 IPA、备份或 UI 演示构建产物。
+- 当前工作区只剩未跟踪的 `artifacts/KnockKnock-UI-Demo-20261222/` 构建产物目录，未纳入提交。
+- `git push origin codex/interknot-ui` 因当前环境无法读取 GitHub 凭据而失败（`could not read Username ... Device not configured`）；代码已安全保留在本地提交，待 GitHub 凭据/连接恢复后重试。
