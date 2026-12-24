@@ -168,3 +168,4 @@
 - 已创建本地提交 `b1a8b8c`（`Ship 0.7.1 prompt stability and production build`），包含源码、测试、设计/审计文档及本次正式构建号调整；未包含 IPA、备份或 UI 演示构建产物。
 - 当前工作区只剩未跟踪的 `artifacts/KnockKnock-UI-Demo-20261222/` 构建产物目录，未纳入提交。
 - `git push origin codex/interknot-ui` 因当前环境无法读取 GitHub 凭据而失败（`could not read Username ... Device not configured`）；代码已安全保留在本地提交，待 GitHub 凭据/连接恢复后重试。
+- 2026-12-24 重试已定位为双重环境阻塞：`~/.config/gh/hosts.yml` 存在 GitHub 登录配置，但 macOS Keychain 没有可返回给 Git 的 github.com 凭据；随后 `git ls-remote` 又返回 `Could not resolve host: github.com`。因此当前无法安全推送，不能把失败伪装成成功。恢复 GitHub 网络/DNS 与凭据后，执行 `git push origin codex/interknot-ui` 即可推送本地提交 `4683597`。
