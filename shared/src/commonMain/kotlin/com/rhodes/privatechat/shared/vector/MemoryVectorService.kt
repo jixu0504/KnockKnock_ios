@@ -37,12 +37,22 @@ class MemoryVectorService(
     )
 
     suspend fun saveMemory(memory: VectorMemory) {
+        commitPreparedMemory(prepareMemory(memory))
+    }
+
+    /** Compute embeddings without holding a database or conversation lock. */
+    internal suspend fun prepareMemory(memory: VectorMemory): VectorMemory {
         val signature = currentEmbeddingSignature()
         check(memory.embeddingSignature.isBlank() || memory.embeddingSignature == signature) { "向量模型配置已变化，请重试" }
         val embedding = embedCached(memory.content)
         check(signature == currentEmbeddingSignature()) { "向量配置已变化，请重试；旧索引未覆盖" }
         require(embedding.isUsableEmbedding()) { "Embedding 服务没有返回有效向量" }
-        vectorStoreGateway.upsert(memory.copy(embedding = embedding, embeddingSignature = signature))
+        return memory.copy(embedding = embedding, embeddingSignature = signature)
+    }
+
+    internal suspend fun commitPreparedMemory(memory: VectorMemory) {
+        check(memory.embeddingSignature == currentEmbeddingSignature()) { "向量配置已变化，请重试；旧索引未覆盖" }
+        saveMemoryWithEmbedding(memory)
     }
 
     suspend fun saveMemoryWithEmbedding(memory: VectorMemory) {

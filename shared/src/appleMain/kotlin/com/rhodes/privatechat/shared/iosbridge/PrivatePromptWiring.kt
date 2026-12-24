@@ -181,6 +181,17 @@ internal class PrivatePromptWiring(
                 client = com.rhodes.privatechat.shared.domain.persona.context.SemanticSignalClient { _, prompt ->
                     classifier.complete(listOf(com.rhodes.privatechat.shared.model.AiMessage("user", prompt)), "persona_semantic")
                 },
+                recentContext = history@ { event ->
+                    if (settings.historyMessages <= 0) return@history emptyList()
+                    val session = repo.getSession(event.sessionId) ?: return@history emptyList()
+                    if (session.operatorId != event.characterId || session.members.isNotBlank()) return@history emptyList()
+                    val source = event.persistedMessageId.toLongOrNull()?.let { repo.getMessageById(it) }
+                        ?: return@history emptyList()
+                    val rows = repo.getMessagesBefore(session.id, source.timestamp, source.id, 16)
+                    com.rhodes.privatechat.shared.domain.persona.context.ScopedSemanticHistory.build(
+                        event, session, source, rows, settings.getSessionRestartAt(session.id), codec,
+                    ).takeLast(settings.historyMessages.coerceIn(0, 2) * 2)
+                },
             ),
         )
     }.getOrNull()
@@ -376,6 +387,7 @@ internal class PrivatePromptWiring(
         if (!settings.memoryV2Enabled || !settings.privateMemoryGenerationEnabled) return false
         val session = repo.sessions.getSession(sessionId) ?: return false
         if (session.operatorId.startsWith("group_")) return false
+        val timelineEpoch = settings.getMemoryTimelineEpoch(sessionId)
         val threshold = settings.privateMemoryExtractionThreshold.coerceAtLeast(1)
         val cursor = settings.getMemoryExtractionCursor(sessionId)
         val restartAt = settings.getSessionRestartAt(sessionId)
@@ -389,11 +401,12 @@ internal class PrivatePromptWiring(
             messages = batch,
             currentRound = settings.getSessionMessageCounter(sessionId),
         )
-        if (ok) {
+        if (!ok) return false
+        return com.rhodes.privatechat.shared.domain.chat.ConversationTimeline.ifCurrent(settings, sessionId, timelineEpoch) {
             batch.maxOfOrNull { it.id }?.let { settings.putMemoryExtractionCursor(sessionId, it) }
             settings.putBoolean("archive_private_recall_ready_$sessionId", true)
-        }
-        return ok
+            true
+        } ?: false
     }
 
     // ------------------------------------------------------------------

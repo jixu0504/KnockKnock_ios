@@ -27,11 +27,14 @@ class PrivatePromptEngineDualTest {
     fun measureLocalAssemblyAndEstimatedContentTokens() {
         val legacy = fixture(v2 = false)
         val v2 = fixture(v2 = true)
-        comparePromptAssembly(
-            "private-offline",
-            legacy = { build(legacy.assembler, "offline") },
-            v2 = { build(v2.assembler, "offline") },
-        )
+        val legacyMessages = build(legacy.assembler, "offline")
+        val v2Messages = build(v2.assembler, "offline")
+        // The engines intentionally have different output contracts now. Keep the benchmark
+        // useful by checking deterministic assembly and the shared message-role layout, while
+        // allowing the system prompt text itself to differ.
+        assertEquals(legacyMessages.map { it.role }, v2Messages.map { it.role })
+        assertTrue(legacyMessages.first().content.isNotBlank())
+        assertTrue(v2Messages.first().content.isNotBlank())
     }
 
     private val session = ChatSession(id = "s1", operatorId = "op1", operatorName = "金样演示员")
@@ -176,11 +179,12 @@ class PrivatePromptEngineDualTest {
             val sys = systemOf(v2)
             assertTrue(sys.contains("【私聊回复格式】"), "mode=$mode 缺统一协议标题")
             if (mode == "online") {
-                assertTrue(sys.contains("线上模式只能输出【台词】，不得输出【旁白】"))
+                assertTrue(sys.contains("线上模式仍然必须先输出上述字段，但禁止输出【旁白】"))
                 assertTrue(sys.contains("线上模式仍然必须先输出上述字段"))
             } else {
-                assertTrue(sys.contains("【段落数量、标签与编排规则】"))
-                assertTrue(sys.contains("段【旁白】") && sys.contains("段【台词】"))
+                assertTrue(sys.contains("【可见内容组织】"))
+                assertTrue(sys.contains("顺序与数量由当前互动决定"))
+                assertTrue(!sys.contains("本轮必须输出"))
             }
             // Legacy 仍为原样（4 字段默认协议 + 10 字段尾部）
             assertTrue(systemOf(legacy).contains("必须先依次输出【状态】【心情】【位置】【本轮简述】"))
@@ -343,7 +347,7 @@ class PrivatePromptEngineDualTest {
     }
 
     @Test
-    fun v2ContractTextReflectsSegmentCountSettings() {
+    fun v2ContractTextKeepsSegmentSettingsDiagnosticOnly() {
         val f = fixture(v2 = true) { h ->
             h.settingsRepository.narSegMin = 2
             h.settingsRepository.narSegMax = 4
@@ -355,9 +359,12 @@ class PrivatePromptEngineDualTest {
             h.settingsRepository.diaMax = 180
         }
         val system = systemOf(build(f.assembler, "offline"))
-        assertTrue(system.contains("本轮必须输出2~4段【旁白】，每段60~260字"))
-        assertTrue(system.contains("还必须输出1~2段【台词】，每段12~180字"))
+        assertTrue(system.contains("不设旁白/台词比例"))
+        assertTrue(system.contains("不要求末段必须是台词"))
+        assertTrue(!system.contains("本轮必须输出2~4段【旁白】"))
+        assertTrue(!system.contains("还必须输出1~2段【台词】"))
         val onlineSystem = systemOf(build(f.assembler, "online"))
-        assertTrue(onlineSystem.contains("本轮必须输出1~2段台词，每段12~180字"))
+        assertTrue(onlineSystem.contains("正文至少有一段【台词】"))
+        assertTrue(!onlineSystem.contains("1~2段台词"))
     }
 }

@@ -149,6 +149,8 @@ class ChatEngine(
     private val activeRequestBySession = mutableMapOf<String, Long>()
     private val chatAiMutexes = mutableMapOf<String, Mutex>()
     private val restartCleanupJobs = mutableMapOf<String, Job>()
+    private val sessionOperations = mutableMapOf<String, MutableSet<Job>>()
+    private val clearingSessions = mutableSetOf<String>()
     private var requestSequence = 0L
     private var leaseTokenCounter = 0L
 
@@ -157,6 +159,54 @@ class ChatEngine(
         "lease-${++leaseTokenCounter}-${clock.nowMillis()}-${Random.nextInt(0xFFFF).toString(16)}"
 
     private suspend fun <T> withState(block: () -> T): T = stateMutex.withLock { block() }
+
+    /** Also track preparation, before a model job or reply lease has been registered. */
+    private fun launchSessionOperation(
+        sessionId: String, generation: Long, onRejected: () -> Unit = {}, block: suspend () -> Unit,
+    ): Job = scope.launch {
+        val accepted = inSessionOperation(sessionId, generation, false) { block(); true }
+        if (!accepted) onRejected()
+    }
+
+    private suspend fun <T> inSessionOperation(sessionId: String, generation: Long, rejected: T, block: suspend () -> T): T {
+        val job = kotlinx.coroutines.currentCoroutineContext()[Job]!!
+        val accepted = withState {
+            if (sessionId in clearingSessions || generationOf(sessionId) != generation) false
+            else { sessionOperations.getOrPut(sessionId) { mutableSetOf() }.add(job); true }
+        }
+        if (!accepted) return rejected
+        try { return block() } finally {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                withState { sessionOperations[sessionId]?.let { it.remove(job); if (it.isEmpty()) sessionOperations.remove(sessionId) } }
+            }
+        }
+    }
+
+    /** Drain old send/image/mutation workers before deleting the conversation. */
+    suspend fun clearPrivateHistory(sessionId: String, clear: suspend () -> Unit) {
+        val jobs = withState {
+            check(clearingSessions.add(sessionId)) { "正在清空，请稍候" }
+            sessionGenerations[sessionId] = generationOf(sessionId) + 1L
+            (sessionOperations[sessionId].orEmpty() + listOfNotNull(chatAiJobs[sessionId], promptBuildJobs[sessionId]))
+                .toSet()
+        }
+        try {
+            jobs.forEach { it.cancel(CancellationException("private chat history cleared")) }
+            jobs.forEach { it.join() }
+            clear()
+        } finally {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                withState {
+                    sessionGenerations[sessionId] = generationOf(sessionId) + 1L
+                    clearingSessions.remove(sessionId)
+                    pendingUserMessageIds.remove(sessionId)
+                    activeReplySourceIds.remove(sessionId)
+                    activeRequestBySession.remove(sessionId)
+                    _loadingSessions.value = _loadingSessions.value - sessionId
+                }
+            }
+        }
+    }
 
     private fun generationOf(sessionId: String): Long = sessionGenerations[sessionId] ?: 0L
 
@@ -229,7 +279,7 @@ class ChatEngine(
         }
         val requestId = newRequestId()
         val generation = generationOf(session.id)
-        return scope.launch {
+        return launchSessionOperation(session.id, generation, { onResponseComplete(false) }) {
             runSendPipeline(
                 session = session,
                 text = text,
@@ -256,6 +306,12 @@ class ChatEngine(
         messageId: Long,
         replyTurnId: String? = null,
         replyLeaseToken: String? = null,
+    ): Boolean = inSessionOperation(sessionId, withState { generationOf(sessionId) }, false) {
+        resumePersistedReplyCurrent(sessionId, messageId, replyTurnId, replyLeaseToken)
+    }
+
+    private suspend fun resumePersistedReplyCurrent(
+        sessionId: String, messageId: Long, replyTurnId: String?, replyLeaseToken: String?,
     ): Boolean {
         val session = store.getSession(sessionId)
         val message = store.getMessageById(messageId)?.takeIf { it.sessionId == sessionId && it.isMe }
@@ -314,7 +370,12 @@ class ChatEngine(
     }
 
     /** 表情回复恢复：从 JSON 还原语义后重走 [sendEmojiMessage]。 */
-    suspend fun resumeEmojiReply(sessionId: String, messageId: Long, replyLeaseToken: String? = null): Boolean {
+    suspend fun resumeEmojiReply(sessionId: String, messageId: Long, replyLeaseToken: String? = null): Boolean =
+        inSessionOperation(sessionId, withState { generationOf(sessionId) }, false) {
+            resumeEmojiReplyCurrent(sessionId, messageId, replyLeaseToken)
+        }
+
+    private suspend fun resumeEmojiReplyCurrent(sessionId: String, messageId: Long, replyLeaseToken: String?): Boolean {
         val session = store.getSession(sessionId) ?: return false
         val message = store.getMessageById(messageId)
             ?.takeIf { it.sessionId == sessionId && it.isMe && it.type == EmojiCatalog.MESSAGE_TYPE }
@@ -338,7 +399,12 @@ class ChatEngine(
      * 图片回复恢复（oracle resumeImageReply :2742-2756）：从图片 JSON 还原 uri/caption 后
      * 重走 sendImageMessage(existingMessageId=…)。
      */
-    suspend fun resumeImageReply(sessionId: String, messageId: Long, replyLeaseToken: String? = null): Boolean {
+    suspend fun resumeImageReply(sessionId: String, messageId: Long, replyLeaseToken: String? = null): Boolean =
+        inSessionOperation(sessionId, withState { generationOf(sessionId) }, false) {
+            resumeImageReplyCurrent(sessionId, messageId, replyLeaseToken)
+        }
+
+    private suspend fun resumeImageReplyCurrent(sessionId: String, messageId: Long, replyLeaseToken: String?): Boolean {
         val session = store.getSession(sessionId)
         if (session == null) return false
         val message = store.getMessageById(messageId)?.takeIf { it.sessionId == sessionId && it.isMe && it.type == "image" }
@@ -561,14 +627,13 @@ class ChatEngine(
                     val parsed = generateCompleteReply(apiMessages, mode, remainingTurnBudget()) // oracle :1565
                     val protocolComplete = VisibleReplyContract.isCompletePrivateReply(parsed, mode)
                     val sanitizedParsed = VisibleReplyContract.sanitizePrivateResponse(parsed).let { response -> // oracle :1572-1576
-                        if (response.segments.orEmpty().any { it.content.isNotBlank() && !it.type.equals("narration", true) }) response
+                        if (VisibleReplyContract.isCompletePrivateReply(response, mode)) response
                         else response.copy(segments = listOf(Segment(type = "dialogue", content = VisibleReplyContract.replyPreview(response).ifBlank { "模型回复内容格式异常，请重试。" })))
                     }
                     val serializedJson = runCatching { engineJson.encodeToString(OfflineModeResponse.serializer(), sanitizedParsed) }
                         .getOrElse { sanitizedParsed.toString() }
                     val rawJson = codec.cleanJson(serializedJson)
-                    val hasVisibleReply = rawJson.isNotBlank() && sanitizedParsed.segments.orEmpty()
-                        .any { it.content.isNotBlank() && !it.type.equals("narration", true) } // oracle :1582-1584
+                    val hasVisibleReply = rawJson.isNotBlank() && VisibleReplyContract.isCompletePrivateReply(sanitizedParsed, mode)
                     val aiResponseCount = if (hasVisibleReply) VisibleReplyContract.visiblePrivateSegmentCount(sanitizedParsed, mode) else 0
                     if (hasVisibleReply) {
                         if (generationOf(session.id) != generation) return false // oracle :1592
@@ -599,6 +664,7 @@ class ChatEngine(
                             segmentCount = sanitizedParsed.segments.orEmpty().size,
                             visibleCount = aiResponseCount,
                             protocolComplete = protocolComplete,
+                            replyShape = VisibleReplyContract.privateReplyShape(sanitizedParsed, mode),
                         )
                         events.emit(EngineEvent.ReplyStored(session.id, batchIds, aiMsgId, diagnostics))
                         events.emit(EngineEvent.UnhideSession(session.id))
@@ -765,28 +831,9 @@ class ChatEngine(
         }.getOrNull()
 
         val firstRawText = request("model_primary_request", messages)
-        parseVisible(firstRawText)?.let { firstParsed ->
-            // 段数不符合设置时做一次有界纠错重试（原版只记日志；iOS 侧补强，保证「段数设置」真正生效）
-            val issues = VisibleReplyContract.privateReplyStructureIssues(
-                firstParsed, mode,
-                settings.diaSegMin, settings.diaSegMax,
-                settings.narSegMin, settings.narSegMax,
-            )
-            val countIssue = issues.any { it.startsWith("台词段数") || it.startsWith("旁白段数") }
-            if (!countIssue || remainingBudget(modelBudgetMs) < config.contentRetryMinRemainingMs) {
-                return firstParsed
-            }
-            val corrective = buildStructureRetryInstruction(mode)
-            val retryMessages = messages.mapIndexed { index, message ->
-                if (index == 0 && message.role == "system") {
-                    message.copy(content = message.content + "\n\n" + corrective)
-                } else message
-            }
-            val retryParsed = runCatching { request("model_structure_retry", retryMessages) }
-                .getOrNull()
-                ?.let { parseVisible(it) }
-            return retryParsed ?: firstParsed
-        }
+        // A valid visible reply is accepted in its original structure. Segment preferences must
+        // never cause a second generation that invents actions or fragments natural speech.
+        parseVisible(firstRawText)?.let { return it }
 
         // oracle :1186-1189 —— 剩余整轮预算不足 5s 跳过内容重试。
         if (remainingBudget(modelBudgetMs) < config.contentRetryMinRemainingMs) {
@@ -794,30 +841,13 @@ class ChatEngine(
         }
         val retryMessages = messages.mapIndexed { index, message -> // oracle :1190-1193
             if (index == 0 && message.role == "system") {
-                message.copy(content = message.content + "\n\n【重新生成要求】上一版无法展示。请至少输出一条角色台词；可使用【台词】标签或直接输出自然台词。不要输出 JSON、Markdown、工具调用、空内容或仅旁白。")
+                message.copy(content = message.content + "\n\n【重新生成要求】上一版没有可展示正文。" +
+                    if (mode == "online") "请输出非空角色台词，用【台词】标记。" else "请输出符合当前场景的非空正文，用【台词】或【旁白】标记实际内容；顺序和数量自由。")
             } else message
         }
         val retryRawText = request("model_content_retry", retryMessages)
         parseVisible(retryRawText)?.let { return it }
         throw InvalidModelResponseException() // oracle :1202
-    }
-
-    /** 段数纠错指令：把本轮实际设置写清楚，要求重写且只输出规定段数。 */
-    private fun buildStructureRetryInstruction(mode: String): String {
-        val diaMin = settings.diaSegMin
-        val diaMax = settings.diaSegMax
-        val narMin = settings.narSegMin
-        val narMax = settings.narSegMax
-        val diaChars = "${settings.diaMin}~${settings.diaMax}字"
-        val narChars = "${settings.narMin}~${settings.narMax}字"
-        return if (mode == "online") {
-            "【段数纠错要求】上一版台词段数不符合设置。本轮必须严格输出 $diaMin~$diaMax 段【台词】（每段 $diaChars），" +
-                "每段台词前单独写一次【台词】标签，一个标签只能写一段正文；不得用换行或空行伪造段数；线上模式禁止输出【旁白】。"
-        } else {
-            "【段数纠错要求】上一版段数不符合设置。本轮必须严格输出 $narMin~$narMax 段【旁白】（每段 $narChars）" +
-                "和 $diaMin~$diaMax 段【台词】（每段 $diaChars）；每段前单独写对应标签，一个标签只能写一段正文；" +
-                "第一段为【旁白】，最后一段为【台词】。"
-        }
     }
 
     /** oracle :1281-1296 —— 未送达标记（内存层由宿主 flow 同步，域层只落库 + 发事件）。 */
@@ -892,7 +922,7 @@ class ChatEngine(
         }
         val requestId = newRequestId()
         val generation = generationOf(session.id)
-        return scope.launch {
+        return launchSessionOperation(session.id, generation, { onReplyComplete(false) }) {
             runImagePipeline(
                 imageUri = imageUri,
                 imageForModel = imageForModel,
@@ -1037,6 +1067,7 @@ class ChatEngine(
                         segmentCount = parsed.segments.orEmpty().size,
                         visibleCount = VisibleReplyContract.visiblePrivateSegmentCount(parsed, mode),
                         protocolComplete = VisibleReplyContract.isCompletePrivateReply(parsed, mode),
+                        replyShape = VisibleReplyContract.privateReplyShape(parsed, mode),
                     ),
                 ))
                 events.emit(EngineEvent.UnhideSession(session.id))
@@ -1084,7 +1115,12 @@ class ChatEngine(
      * oracle retryFailedMessage :2150-2170 —— 仅 send_failed/gift_reply_failed，防抖去重。
      * 域层做成 suspend（iOS facade 直接 await；Android 迁移时映射回 VM 的 fire-and-forget）。
      */
-    suspend fun retryFailedMessage(sessionId: String, msgId: Long): Boolean {
+    suspend fun retryFailedMessage(sessionId: String, msgId: Long): Boolean =
+        inSessionOperation(sessionId, withState { generationOf(sessionId) }, false) {
+            retryFailedMessageCurrent(sessionId, msgId)
+        }
+
+    private suspend fun retryFailedMessageCurrent(sessionId: String, msgId: Long): Boolean {
         val acquired = withState {
             if (msgId in retryingMessageIds) false else {
                 retryingMessageIds.add(msgId)
@@ -1175,7 +1211,7 @@ class ChatEngine(
         if (!MutationTurnIdentity.isValidOperationId(opId)) return null
         val requestId = newRequestId()
         val generation = generationOf(sessionId)
-        return scope.launch { runRegenerateMutation(sessionId, msgId, opId, requestId, generation) }
+        return launchSessionOperation(sessionId, generation) { runRegenerateMutation(sessionId, msgId, opId, requestId, generation) }
     }
 
     /**
@@ -1187,7 +1223,7 @@ class ChatEngine(
         if (!MutationTurnIdentity.isValidOperationId(opId)) return null
         val requestId = newRequestId()
         val generation = generationOf(sessionId)
-        return scope.launch { runContinueMutation(sessionId, msgId, opId, requestId, generation) }
+        return launchSessionOperation(sessionId, generation) { runContinueMutation(sessionId, msgId, opId, requestId, generation) }
     }
 
     private fun mutationTurn(
@@ -1454,6 +1490,13 @@ class ChatEngine(
      * - 幂等：重复调用/与正常流程并发由 reply_turns lease/claim 保护。
      */
     suspend fun resumeMutationTurn(turnId: String): Boolean {
+        val sessionId = store.getTurn(turnId)?.sessionId ?: return false
+        val generation = withState { generationOf(sessionId) }
+        return inSessionOperation(sessionId, generation, false) { resumeMutationTurnCurrent(turnId, generation) }
+    }
+
+    private suspend fun resumeMutationTurnCurrent(turnId: String, generation: Long): Boolean {
+        // Re-read after registration: the timeline may have been cleared before this worker started.
         val turn = store.getTurn(turnId) ?: return false
         if (!MutationTurnIdentity.isMutationTrigger(turn.triggerKind)) return false
         val meta = MutationTurnIdentity.parseMetadata(turn.autoPlanToken) ?: return false
@@ -1461,7 +1504,6 @@ class ChatEngine(
         if (opType != meta.operationType) return false
         val session = store.getSession(turn.sessionId) ?: return false
         val mode = turn.mode
-        val generation = generationOf(turn.sessionId)
         val requestId = newRequestId()
         if (turn.status == ReplyTurnStatus.SUCCEEDED) {
             if (opType == MutationTurnIdentity.TYPE_REGENERATE) {

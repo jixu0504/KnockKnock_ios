@@ -91,7 +91,7 @@ class GroupPromptContractTextTest {
         assertTrue(text.contains("【心情】不计入台词段数和字数。"))
         assertTrue(text.contains("禁止使用“成员名：台词”的裸格式") || text.contains("- anby：台词"))
         assertTrue(text.contains("【不要使用的格式】"))
-        assertTrue(text.contains("【正确格式示例】"))
+        assertTrue(text.contains("【标签写法（不是完整回复模板）】"))
         // 成员心情聚合行也保留
         assertTrue(text.contains("【成员心情】写本轮已发言成员的心情，格式 `标识=心情`，用分号分隔，不超过 60 字"))
         // checklist 也保留成员格式与台词纯净
@@ -124,15 +124,16 @@ class GroupPromptContractTextTest {
         val online = GroupPromptContractText.unified("online", settings())
         val offline = GroupPromptContractText.unified("offline", settings())
         assertTrue(online.contains("- 线上模式禁止【旁白】；只输出成员台词。"))
-        assertTrue(!online.contains("【旁白】数量遵循当前设置"))
-        assertTrue(!online.contains("【旁白】\n场景描述"))
-        assertTrue(offline.contains("【旁白】数量遵循当前设置"))
-        assertTrue(offline.contains("【旁白】\n场景描述"))
+        assertTrue(!online.contains("旁白可选"))
+        assertTrue(online.contains("标签写法（不是完整回复模板）"))
+        assertTrue(offline.contains("线下与导演模式按当前场景决定是否需要【旁白】"))
+        assertTrue(offline.contains("不要求固定顺序、交叉或配对"))
+        assertTrue(offline.contains("不是完整回复模板"))
         assertTrue(!offline.contains("线上模式禁止【旁白】"))
         val onlineChecklist = GroupPromptContractText.checklist("online", settings())
         val offlineChecklist = GroupPromptContractText.checklist("offline", settings())
         assertTrue(onlineChecklist.contains("线上模式禁止旁白；每位成员必须发言"))
-        assertTrue(offlineChecklist.contains("线下/导演模式可输出【旁白】"))
+        assertTrue(offlineChecklist.contains("【旁白】可选"))
         assertNotEquals(online, offline)
     }
 
@@ -149,10 +150,10 @@ class GroupPromptContractTextTest {
         s.groupSpeechMax = 3
         s.groupSpeechMin = 2
         val offline = GroupPromptContractText.unified("offline", s)
-        assertTrue(offline.contains("【旁白】数量遵循当前设置：2 到 4 段，每段 30 到 120 字"))
+        assertTrue(offline.contains("旧旁白段数和字数设置不限制本轮正文"))
         assertTrue(offline.contains("各自输出 2 到 3 段台词，每段 8 到 60 字"))
         val offlineChecklist = GroupPromptContractText.checklist("offline", s)
-        assertTrue(offlineChecklist.contains("必须有2~4段、每段必须有30~120字"))
+        assertTrue(offlineChecklist.contains("旁白不受旧段数和字数设置约束"))
         assertTrue(offlineChecklist.contains("每位成员必须发言2~3段，每段必须有8~60字"))
         val onlineChecklist = GroupPromptContractText.checklist("online", s)
         assertTrue(onlineChecklist.contains("每位成员必须发言2~3段，每段必须有8~60字"))

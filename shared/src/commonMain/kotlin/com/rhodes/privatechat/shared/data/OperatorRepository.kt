@@ -84,6 +84,7 @@ class OperatorRepository(private val wrapper: DatabaseWrapper) {
                 definitions.createVersion(id, profile, source = CharacterDefinitionSource.BUILTIN, nowMs = nowMs, activate = true)
             }
         }
+        BuiltinPersona.upgradeRevisions(db, excludedIds, nowMs)
     }
 
     fun isPresetOperatorId(id: String): Boolean = presetOperators.any { it.id == id }

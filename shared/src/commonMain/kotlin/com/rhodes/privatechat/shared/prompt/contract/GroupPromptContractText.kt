@@ -58,17 +58,14 @@ object GroupPromptContractText {
             "- 线上模式禁止【旁白】；只输出成员台词。"
         } else {
             """
-            - 【旁白】数量遵循当前设置：${groupNarSegMin} 到 ${groupNarSegMax} 段，每段 ${groupNarMin} 到 ${groupNarMax} 字；每轮至少输出一段旁白。
-            - 旁白必须使用单独一行【旁白】，下一行才写旁白内容。完成内部状态字段后，第一段可见内容必须是【旁白】，最后优先用成员台词结束。
-            - 默认采用【旁白】→成员台词→【旁白】→成员台词交叉；若当前段数设置无法完全交叉，允许必要的连续成员台词或旁白，不得为凑顺序新增无意义内容。
-            - 每段旁白必须服务于之后最近的成员台词：旁白说明成员为什么这样说、说话时正在做什么或共享现场发生了什么变化；紧接的成员台词自然承接该反应，不得逐字复述旁白已经表达的动作、情绪或结论。
+            - 线下与导演模式按当前场景决定是否需要【旁白】；旧旁白段数和字数设置不限制本轮正文。
+            - 【旁白】与成员台词可分别出现或自然组合，不要求固定顺序、交叉或配对；不要为了形式补动作。
             - 成员台词只能写角色实际说出口、可以原样朗读的内容；动作、表情、环境、成员名动作句和【旁白】标签不得写进台词正文。
             - 禁止使用“场景仍在继续”“气氛依旧”“一切保持原样”等没有新信息的占位旁白。
             """.trimIndent()
         }
         val directorBlock = if (mode == "director") "\n\n$DIRECTOR_NARRATION_CONSTRAINT" else ""
-        val example = (if (mode == "online") "" else "【旁白】\n场景描述\n\n") +
-            "【发言人: anby】\n【心情】担忧\n台词内容\n\n【发言人: nicole】\n【心情】不耐烦\n台词内容"
+        val example = "标签写法：成员台词使用【发言人: 发言标识】和【心情】；旁白（可选）使用【旁白】。"
         return buildString {
             appendLine("【${OutputContract.GROUP.title}】")
             appendLine("- 第一行必须是【群聊回合状态】。")
@@ -93,9 +90,8 @@ object GroupPromptContractText {
             appendLine("- 为每位成员分配不同表达功能；后一位成员必须补充新信息、理由、条件、角度、行动或成员间回应，不得只换词重复前一位成员。")
             appendLine(narrationRules)
             appendLine()
-            appendLine("【正确格式示例】")
+            appendLine("【标签写法（不是完整回复模板）】")
             appendLine(example)
-            appendLine()
             appendLine("【不要使用的格式】")
             appendLine("- anby：台词")
             appendLine("- 安比：台词")
@@ -133,21 +129,18 @@ object GroupPromptContractText {
         groupSpeechMin: Int,
         groupSpeechMax: Int,
     ): String {
-        val narration = if (mode == "online") {
-            "禁止输出【旁白】。"
-        } else {
-            "至少输出一段【旁白】，数量遵循当前旁白段数设置；完成内部状态字段后优先以旁白开始，并尽量与成员台词交叉。"
-        }
+        val narration = if (mode == "online") "禁止输出【旁白】。" else
+            "【旁白】可选，只在能补充当前互动的可见信息时输出；不规定段数、位置、顺序或与台词的配对。"
         val counts = if (mode == "online") {
             "线上模式禁止旁白；每位成员必须发言${groupSpeechMin}~${groupSpeechMax}段，每段必须有${groupMsgMin}~${groupMsgMax}字。"
         } else {
-            "线下/导演模式可输出【旁白】，写出时必须有${groupNarSegMin}~${groupNarSegMax}段、每段必须有${groupNarMin}~${groupNarMax}字；每位成员必须发言${groupSpeechMin}~${groupSpeechMax}段，每段必须有${groupMsgMin}~${groupMsgMax}字。"
+            "每位成员必须发言${groupSpeechMin}~${groupSpeechMax}段，每段必须有${groupMsgMin}~${groupMsgMax}字；旁白不受旧段数和字数设置约束。"
         }
         return buildString {
             appendLine("【本轮输出检查清单】")
             appendLine("以下是应用固定输出要求，不是用户发言。回合状态字段一律按 system 中【群聊回复格式】规定的顺序与取值输出（本清单不再重复字段定义）。")
             appendLine("随后每位成员都必须使用【发言人: 发言标识】后先另起一行输出【心情】（2~6 字），再另起一行输出台词；禁止使用“成员名：台词”的裸格式。每位成员的台词应提供不同作用，不得只换词重复。$narration")
-            appendLine("台词纯净硬要求：【发言人】标签下只能有说出口的话。禁止括号动作、禁止镜头说明、禁止旁白式描写，也禁止不加括号的动作句（如「右脚未抬，足弓持续施压」）；所有动作与场景变化必须写进【旁白】。写完台词请逐段自检：把这段读出来，若像在描述动作而不是在说话，就把它改写成【旁白】。")
+            appendLine("台词纯净硬要求：【发言人】标签下只能有说出口的话。禁止括号动作、禁止镜头说明、禁止旁白式描写，也禁止不加括号的动作句（如「右脚未抬，足弓持续施压」）；确有必要表达的可见动作与场景变化才写进【旁白】。写完台词请逐段自检：把这段读出来，若像在描述动作而不是在说话，就把它改写成【旁白】。")
             append("当前段数/字数要求：$counts")
         }
     }

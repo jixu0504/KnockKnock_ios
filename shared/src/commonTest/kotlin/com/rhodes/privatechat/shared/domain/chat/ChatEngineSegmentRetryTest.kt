@@ -2,74 +2,124 @@ package com.rhodes.privatechat.shared.domain.chat
 
 import com.rhodes.privatechat.shared.model.ChatSession
 import com.rhodes.privatechat.shared.model.Operator
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** 段数设置纠错重试（T58 后修：设置不生效问题）。 */
+/** Private replies keep the model's natural visible structure; legacy segment settings are ignored. */
 class ChatEngineSegmentRetryTest {
 
     private fun session() = ChatSession(id = "s1", operatorId = "op1", operatorName = "测试干员")
 
-    private fun reply(vararg dialogue: String): String {
-        val segments = dialogue.joinToString(",") { "{\"type\":\"dialogue\",\"content\":\"$it\"}" }
-        return "{\"emotion\":\"平静\",\"state\":\"坐着\",\"location\":\"宿舍\",\"continuity\":\"继续\"," +
-            "\"segments\":[$segments]}"
+    private fun reply(vararg segments: String): String =
+        """{"emotion":"平静","state":"坐着","location":"宿舍","continuity":"继续","segments":[${segments.joinToString(",")}] }"""
+
+    private fun segment(type: String, text: String) = """{"type":"$type","content":"$text"}"""
+
+    private suspend fun send(harness: ChatEngineTestHarness, mode: String = "offline") {
+        harness.store.seedSession(session())
+        harness.store.seedOperator(Operator(id = "op1", name = "测试干员", privatePrompt = "测试人设"))
+        val completed = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        harness.engine().sendMessage("继续刚才的话题", session(), mode) { completed.complete(it) }
+        assertEquals(true, withTimeoutOrNull(15_000L) { completed.await() })
     }
 
     @Test
-    fun wrongSegmentCount_triggersOneStructureRetry_andUsesCorrectedReply() = runBlocking {
-        // 设置：本轮必须 2 段台词
+    fun legacyCountSettingsDoNotRetryOrRewriteMixedSegmentOrder() = runBlocking {
         val harness = ChatEngineTestHarness(config = ChatEngineConfig(debounceBeforeAiMillis = 10))
-        harness.settingsRepository.diaSegMin = 2
-        harness.settingsRepository.diaSegMax = 2
-        runBlocking {
-            harness.store.seedSession(session())
-            harness.store.seedOperator(Operator(id = "op1", name = "测试干员", privatePrompt = "测试人设"))
-        }
-        // 第一次 1 段（不符合设置）→ 纠错重试；第二次 2 段（符合）
-        harness.aiEngine = FakeAiEngine(listOf(reply("第一段"), reply("第一段", "第二段")))
-        val engine = harness.engine()
+        harness.settingsRepository.diaSegMin = 3
+        harness.settingsRepository.diaSegMax = 3
+        harness.settingsRepository.narSegMin = 1
+        harness.settingsRepository.narSegMax = 1
+        harness.aiEngine = FakeAiEngine(
+            listOf(
+                reply(
+                    segment("dialogue", "先说这句。"),
+                    segment("dialogue", "还有一件小事。"),
+                    segment("narration", "她把笔放到桌上。"),
+                ),
+            ),
+        )
 
-        engine.sendMessage("你好", session(), "online") {}
-        withTimeoutOrNull(15_000L) {
-            while (!harness.events.any { it is EngineEvent.ReplyStored }) kotlinx.coroutines.delay(10)
-        }
-        val stages = harness.aiEngine.requests.map { it.stage }
-        assertTrue(stages.contains("model_primary_request"), "缺首次请求: $stages")
-        assertTrue(stages.contains("model_structure_retry"), "段数不符应触发纠错重试: $stages")
+        send(harness)
 
-        // 纠错请求里包含段数要求
-        val retrySystem = harness.aiEngine.requests.first { it.stage == "model_structure_retry" }
-            .messages.first { it.role == "system" }.content
-        assertTrue(retrySystem.contains("段数纠错要求"), "纠错请求缺指令")
-
-        // 最终落库的是第二次（2 段台词）的回复
+        assertEquals(listOf("model_primary_request"), harness.aiEngine.requests.map { it.stage })
         val stored = harness.store.getMessagesSync("s1").last { !it.isMe && it.type == "ai_json" }
         val parsed = DefaultReplyCodec().normalize(stored.content)
-        val dialogueCount = parsed.segments.orEmpty().count { !it.type.equals("narration", true) && it.content.isNotBlank() }
-        assertEquals(2, dialogueCount, "应采用纠错后的回复（2 段台词），实际=$dialogueCount")
+        assertEquals(listOf("dialogue", "dialogue", "narration"), parsed.segments?.map { it.type })
+        val diagnostics = assertNotNull(harness.replyStored().single().diagnostics)
+        assertEquals(3, diagnostics.visibleCount)
     }
 
     @Test
-    fun correctSegmentCount_doesNotRetry() = runBlocking {
+    fun offlineNarrationOnlyIsAValidVisibleReply() = runBlocking {
         val harness = ChatEngineTestHarness(config = ChatEngineConfig(debounceBeforeAiMillis = 10))
-        harness.settingsRepository.diaSegMin = 2
-        harness.settingsRepository.diaSegMax = 2
-        runBlocking {
-            harness.store.seedSession(session())
-            harness.store.seedOperator(Operator(id = "op1", name = "测试干员", privatePrompt = "测试人设"))
-        }
-        harness.aiEngine = FakeAiEngine(listOf(reply("第一段", "第二段"), reply("多余的第二次")))
-        val engine = harness.engine()
-        engine.sendMessage("你好", session(), "online") {}
-        withTimeoutOrNull(15_000L) {
-            while (!harness.events.any { it is EngineEvent.ReplyStored }) kotlinx.coroutines.delay(10)
-        }
-        val stages = harness.aiEngine.requests.map { it.stage }
-        assertEquals(listOf("model_primary_request"), stages, "段数正确时不应重试")
+        harness.settingsRepository.diaSegMin = 3
+        harness.settingsRepository.diaSegMax = 3
+        harness.settingsRepository.narSegMin = 2
+        harness.settingsRepository.narSegMax = 2
+        harness.aiEngine = FakeAiEngine(listOf(reply(segment("narration", "她把窗户推开，晚风吹进房间。"))))
+
+        send(harness)
+
+        assertEquals(listOf("model_primary_request"), harness.aiEngine.requests.map { it.stage })
+        val stored = harness.store.getMessagesSync("s1").last { !it.isMe && it.type == "ai_json" }
+        val parsed = DefaultReplyCodec().normalize(stored.content)
+        assertEquals(listOf("narration"), parsed.segments?.map { it.type })
+        assertTrue(VisibleReplyContract.isCompletePrivateReply(parsed, "offline"))
+        assertEquals("她把窗户推开，晚风吹进房间。", VisibleReplyContract.replyPreview(parsed))
+        assertEquals(1, harness.settled().single().visibleCount)
+    }
+
+    @Test
+    fun directorDialogueOnlyReplyDoesNotTriggerStructureRetry() = runBlocking {
+        val harness = ChatEngineTestHarness(config = ChatEngineConfig(debounceBeforeAiMillis = 10))
+        harness.settingsRepository.narSegMin = 2
+        harness.settingsRepository.diaSegMin = 4
+        harness.aiEngine = FakeAiEngine(listOf(reply(segment("dialogue", "嗯，我在听。"))))
+
+        send(harness, mode = "director")
+
+        assertEquals(listOf("model_primary_request"), harness.aiEngine.requests.map { it.stage })
+        val stored = harness.store.getMessagesSync("s1").last { !it.isMe && it.type == "ai_json" }
+        assertEquals(listOf("dialogue"), DefaultReplyCodec().normalize(stored.content).segments?.map { it.type })
+    }
+
+    @Test
+    fun directorPreservesMultipleInterleavedSegmentsInStorageDiagnostics() = runBlocking {
+        val harness = ChatEngineTestHarness(config = ChatEngineConfig(debounceBeforeAiMillis = 10))
+        harness.aiEngine = FakeAiEngine(listOf(reply(
+            segment("dialogue", "先听我说。"),
+            segment("narration", "她把椅子往后挪了点。"),
+            segment("narration", "门外的脚步声停下。"),
+            segment("dialogue", "外面有人？"),
+            segment("dialogue", "我去看看。"),
+        )))
+
+        send(harness, mode = "director")
+
+        assertEquals(listOf("model_primary_request"), harness.aiEngine.requests.map { it.stage })
+        val stored = harness.store.getMessagesSync("s1").last { !it.isMe && it.type == "ai_json" }
+        val parsed = DefaultReplyCodec().normalize(stored.content)
+        assertEquals(listOf("dialogue", "narration", "narration", "dialogue", "dialogue"), parsed.segments?.map { it.type })
+        assertEquals(listOf("先听我说。", "她把椅子往后挪了点。", "门外的脚步声停下。", "外面有人？", "我去看看。"), parsed.segments?.map { it.content })
+        assertEquals("types=d,n,n,d,d;lengths=s,s,s,s,s;count=5", harness.replyStored().single().diagnostics?.replyShape)
+    }
+
+    @Test
+    fun onlineModeStillRequiresDialogueButDoesNotEnforceLegacyCount() = runBlocking {
+        val harness = ChatEngineTestHarness(config = ChatEngineConfig(debounceBeforeAiMillis = 10))
+        harness.settingsRepository.diaSegMin = 4
+        harness.settingsRepository.diaSegMax = 4
+        harness.aiEngine = FakeAiEngine(listOf(reply(segment("dialogue", "嗯，我记得。"))))
+
+        send(harness, mode = "online")
+
+        assertEquals(listOf("model_primary_request"), harness.aiEngine.requests.map { it.stage })
+        val stored = harness.store.getMessagesSync("s1").last { !it.isMe && it.type == "ai_json" }
+        assertEquals(listOf("dialogue"), DefaultReplyCodec().normalize(stored.content).segments?.map { it.type })
     }
 }

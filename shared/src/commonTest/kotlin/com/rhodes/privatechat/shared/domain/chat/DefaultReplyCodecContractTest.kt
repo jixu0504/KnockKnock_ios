@@ -98,4 +98,63 @@ class DefaultReplyCodecContractTest {
         assertEquals(1, r.segments?.size)
         assertEquals("你好呀", r.segments?.first()?.content)
     }
+
+    @Test
+    fun offlineReplyMayContainOnlyNarrationAndKeepsItVisible() {
+        val r = codec.normalize("""
+            【状态】走到窗边
+            【心情】安静
+            【位置】客厅
+            【旁白】她把窗帘拉开一条缝，外面的灯光落进来。
+        """.trimIndent())
+        assertTrue(VisibleReplyContract.isCompletePrivateReply(r, "offline"))
+        val ensured = VisibleReplyContract.ensureVisiblePrivateReply(r, "offline")
+        assertEquals(listOf("narration"), ensured.segments?.map { it.type })
+    }
+
+    @Test
+    fun offlineReplyKeepsArbitrarySegmentOrderWithoutRewrite() {
+        val r = codec.normalize("""
+            【状态】靠着桌边
+            【心情】平静
+            【位置】工作室
+            【台词】先听我说完。
+            【台词】然后你再决定要不要笑我。
+            【旁白】她把手里的笔转了一圈。
+        """.trimIndent())
+        assertEquals(listOf("dialogue", "dialogue", "narration"), r.segments?.map { it.type })
+        assertTrue(VisibleReplyContract.isCompletePrivateReply(r, "offline"))
+    }
+
+    @Test
+    fun directorReplySupportsRepeatedAndInterleavedSegments() {
+        val raw = """{"segments":[
+            {"type":"dialogue","content":"先等一下。"},
+            {"type":"narration","content":"她抬手挡住门。"},
+            {"type":"narration","content":"走廊灯闪了一下。"},
+            {"type":"dialogue","content":"外面好像有人。"},
+            {"type":"dialogue","content":"你先别出去。"}
+        ]}"""
+        val parsed = codec.normalize(raw)
+
+        assertEquals(
+            listOf("dialogue", "narration", "narration", "dialogue", "dialogue"),
+            parsed.segments?.map { it.type },
+        )
+        assertEquals(
+            listOf("先等一下。", "她抬手挡住门。", "走廊灯闪了一下。", "外面好像有人。", "你先别出去。"),
+            parsed.segments?.map { it.content },
+        )
+        assertTrue(VisibleReplyContract.isCompletePrivateReply(parsed, "director"))
+        assertEquals("types=d,n,n,d,d;lengths=s,s,s,s,s;count=5", VisibleReplyContract.privateReplyShape(parsed, "director"))
+    }
+
+    @Test
+    fun legacyJsonWithoutSegmentsPreservesRawDialogueNarrationKeyOrder() {
+        val dialogueFirst = codec.normalize("""{"dialogue":"我先听你说。","narration":"她把杯子放下。"}""")
+        val narrationFirst = codec.normalize("""{"narration":"她把杯子放下。","dialogue":"我先听你说。"}""")
+
+        assertEquals(listOf("dialogue", "narration"), dialogueFirst.segments?.map { it.type })
+        assertEquals(listOf("narration", "dialogue"), narrationFirst.segments?.map { it.type })
+    }
 }

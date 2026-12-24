@@ -33,13 +33,27 @@ internal object BuiltinPersona {
     fun profiles(db: RhodesDatabase): Map<String, String> {
         val samples = ZzzPersonaProfiles.byOperatorId
         // Older data may use this ID for a different role. Never match by display name alone.
-        return if (db.operatorsQueries.getOperator(BELLE).executeAsOneOrNull()?.name == "铃") {
+        val withBelle = if (db.operatorsQueries.getOperator(BELLE).executeAsOneOrNull()?.name == "铃") {
             samples + (BELLE to belle)
         } else samples
+        return if (db.operatorsQueries.getOperator(JiayinPersona.ID).executeAsOneOrNull()?.name == "耀嘉音") {
+            withBelle + (JiayinPersona.ID to JiayinPersona.json)
+        } else withBelle - JiayinPersona.ID
     }
 
     fun profile(db: RhodesDatabase, id: String): CharacterDefinitionProfile? {
-        val raw = if (id == BELLE) profiles(db)[id] else ZzzPersonaProfiles.byOperatorId[id]
+        val raw = profiles(db)[id]
         return raw?.let { CharacterDefinitionCodec.parse(it).profileOrNull }
+    }
+
+    fun upgradeRevisions(db: RhodesDatabase, excludedIds: Set<String>, nowMs: Long) {
+        if (JiayinPersona.ID in excludedIds) return
+        val preset = ZzzPresets.operators.single { it.id == JiayinPersona.ID }
+        val current = db.operatorsQueries.getOperator(JiayinPersona.ID).executeAsOneOrNull() ?: return
+        if (current.name != preset.name) return
+        CharacterDefinitionRepository(db).upgradeUneditedBuiltin(
+            JiayinPersona.ID, ZzzPersonaProfiles.byOperatorId.getValue(JiayinPersona.ID), JiayinPersona.json,
+            preset.privatePrompt, preset.groupPrompt, nowMs,
+        )
     }
 }

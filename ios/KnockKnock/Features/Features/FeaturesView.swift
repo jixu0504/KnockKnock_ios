@@ -88,6 +88,15 @@ struct FeaturesView: View {
                         ) {
                             router.openFeature(.ranking)
                         }
+#if os(iOS)
+                        navigationCard(
+                            title: "新艾利都地图",
+                            subtitle: "浏览地区与地点 · 规划离线模拟路线",
+                            systemImage: "map.fill"
+                        ) {
+                            MapNavigationView()
+                        }
+#endif
 
                         KnockGroupTitle(title: "数据", systemImage: "tray.full")
                             .padding(.top, KnockTokens.spacingS)

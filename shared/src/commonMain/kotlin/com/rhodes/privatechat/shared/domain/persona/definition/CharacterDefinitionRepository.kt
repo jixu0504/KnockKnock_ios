@@ -109,6 +109,28 @@ class CharacterDefinitionRepository(private val db: RhodesDatabase) {
 
     // ---------- 写 ----------
 
+    /** One-time, reversible update of an untouched shipped profile. Rollback/disable stays chosen. */
+    internal fun upgradeUneditedBuiltin(
+        characterId: String,
+        previousJson: String,
+        updatedJson: String,
+        expectedPrivatePrompt: String,
+        expectedGroupPrompt: String,
+        nowMs: Long,
+    ): CreateResult = db.transactionWithResult {
+        val history = listVersions(characterId)
+        val original = history.singleOrNull() ?: return@transactionWithResult CreateResult.HistoryExists
+        if (!original.isActive || original.source != CharacterDefinitionSource.BUILTIN ||
+            original.profileJson != previousJson ||
+            q.getLegacyPrivatePrompt(characterId).executeAsOneOrNull() != expectedPrivatePrompt ||
+            q.getLegacyGroupPrompt(characterId).executeAsOneOrNull() != expectedGroupPrompt ||
+            original.privatePromptHash != hashPrompt(expectedPrivatePrompt) ||
+            original.groupPromptHash != hashPrompt(expectedGroupPrompt)) {
+            return@transactionWithResult CreateResult.HistoryExists
+        }
+        createVersion(characterId, updatedJson, source = CharacterDefinitionSource.MIGRATED, nowMs = nowMs, activate = true)
+    }
+
     sealed interface CreateResult {
         data class Created(val record: CharacterDefinitionRecord) : CreateResult
         data class InvalidProfile(val error: DefinitionValidation.Invalid) : CreateResult

@@ -92,6 +92,23 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 deleteAllImpressions:
 DELETE FROM impressions;
 
+-- Record the reason without copying the discarded conversation into another projection.
+recordChatHistoryClear:
+INSERT INTO impression_history(impressionId, action, beforeValue, afterValue, beforeStatus, afterStatus, createdAt)
+SELECT id, 'chat_history_cleared', '', '', status, 'rejected', ? FROM impressions
+WHERE status != 'rejected' AND id IN (
+    SELECT e.impressionId FROM memory_impression_evidence e WHERE e.memoryId IN ?
+);
+
+-- Keep user corrections/audit, but a conclusion using removed evidence must stop being recalled.
+forgetInvalidatedChatImpressions:
+UPDATE impressions SET status = 'rejected'
+WHERE id IN (
+    SELECT e.impressionId FROM memory_impression_evidence e
+    JOIN memory_items m ON m.id=e.memoryId
+    WHERE m.id IN ?
+);
+
 -- ==================== T82 分页 ====================
 
 -- 全表分页（所有角色一起排，Swift 侧再按角色分组）：层深优先 → 最近更新 → id 降序。

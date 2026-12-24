@@ -209,7 +209,7 @@ class ProactiveDeliveryServiceTest {
     }
 
     @Test fun changedWhileGeneratingCannotPublish() {
-        for (reason in listOf("reply","appointment","disabled","late","dispatch","permission")) {
+        for (reason in listOf("reply","appointment","disabled","late","dispatch","permission","cleared")) {
             val store = FakeStore()
             val prefs = newSettings()
             var agenda = "original"
@@ -222,6 +222,7 @@ class ProactiveDeliveryServiceTest {
                     "late" -> finished += hour
                     "dispatch" -> store.dispatched = setOf("op1")
                     "permission" -> prefs.idleProactiveChatEnabled = false
+                    "cleared" -> prefs.advanceMemoryTimelineEpoch(store.session!!.id)
                 }
                 ProactiveGenerationResult.Success("{}","test")
             },deliveryClock={finished},agendaVersion={_,_->agenda})
@@ -241,7 +242,7 @@ class ProactiveDeliveryServiceTest {
     }
 
     @Test fun optionalPreparationRevalidatesAtDelivery() = kotlinx.coroutines.runBlocking {
-        for (mode in listOf("same","changed","off","late","busy")) {
+        for (mode in listOf("same","changed","off","late","busy","cleared")) {
             val prefs = newSettings()
             prefs.putBoolean("proactive_prepare_early",mode!="off")
             val store = FakeStore()
@@ -257,6 +258,7 @@ class ProactiveDeliveryServiceTest {
             assertEquals(if(mode=="off") 0 else 1,count)
             assertEquals(0,DailyContentPlanner.sentToday(prefs,cycle))
             if (mode=="changed") version="replanned"
+            if (mode=="cleared") prefs.advanceMemoryTimelineEpoch(store.session!!.id)
             if (mode=="busy") version="busy"
             service.deliver(entry,cycle,if(mode=="late") now+6*minute else now)
             if (mode=="busy") assertTrue(store.sent.isEmpty())

@@ -27,7 +27,7 @@ class OutputContractRendererTest {
         assertTrue(online.contains("只输出【台词】，不得输出【旁白】"))
         for (mode in listOf("offline", "director")) {
             val other = OutputContractRenderer.render(OutputContract.PRIVATE, mode)
-            assertTrue(other.contains("才输出【旁白】和【台词】"), mode)
+            assertTrue(other.contains("或【台词】标记实际片段，数量和顺序自由"), mode)
         }
     }
 

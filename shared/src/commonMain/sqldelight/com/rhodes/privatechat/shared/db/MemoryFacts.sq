@@ -70,3 +70,6 @@ SELECT memoryId FROM memory_facts
 WHERE ownerType = ? AND ownerId = ? AND conflictStatus = 'suspected'
 ORDER BY updatedAt DESC, memoryId DESC
 LIMIT ?;
+
+deleteOrphanedFacts:
+DELETE FROM memory_facts WHERE NOT EXISTS (SELECT 1 FROM memory_items WHERE memory_items.id=memory_facts.memoryId);

@@ -15,8 +15,9 @@ import kotlin.test.assertEquals
  * | online   | 2892080928893709632  | 5981  |
  * | director | -5758770970547777004 | 11125 |
  *
- * 0.4.3 的临时群聊只在 `sessionId.startsWith("tmpgroup_")` 分支追加内容，因此这两个哈希必须**一字不差**。
- * 任何对既有群聊模板 / 行为模块 / 排序 / 字体排版的非预期改动都会在这里红。
+ * 0.7.1 长对话结构专项更新了群聊默认输出协议，允许旁白与台词按场景自由组合，因此本文件的
+ * 0.4.2 字节基线已更新为当前有意变更后的长度/哈希。之后的漂移仍视为回归；临时群分流断言另在
+ * `TempGroupPromptTest` 中维护。
  */
 class GroupPromptSnapshotTest {
 
@@ -71,22 +72,22 @@ class GroupPromptSnapshotTest {
     @Test
     fun regularGroupOnlinePromptMatchesPre043SnapshotByteForByte() = runBlocking {
         val text = snapshot("online")
-        assertEquals(5981, text.length, "既有 group_ 线上提示词长度漂移（0.4.2 基线 5981）")
+        assertEquals(6183, text.length, "当前 group_ 线上提示词长度发生非预期漂移")
         assertEquals(
-            2892080928893709632L,
+            1418066474730260637L,
             fnv1a(text),
-            "既有 group_ 线上提示词发生字节漂移（0.4.2 基线哈希 2892080928893709632）",
+            "当前 group_ 线上提示词发生非预期漂移（已更新自由片段结构基线）",
         )
     }
 
     @Test
     fun regularGroupDirectorPromptMatchesPre043SnapshotByteForByte() = runBlocking {
         val text = snapshot("director")
-        assertEquals(11125, text.length, "既有 group_ 导演提示词长度漂移（0.4.2 基线 11125）")
+        assertEquals(10704, text.length, "当前 group_ 导演提示词长度发生非预期漂移")
         assertEquals(
-            -5758770970547777004L,
+            27013666673946296L,
             fnv1a(text),
-            "既有 group_ 导演提示词发生字节漂移（0.4.2 基线哈希 -5758770970547777004）",
+            "当前 group_ 导演提示词发生非预期漂移（已更新自由片段结构基线）",
         )
     }
 }

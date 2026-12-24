@@ -22,29 +22,30 @@ private val json = Json { ignoreUnknownKeys = true }
 
 /**
  * 可见回复契约（oracle ChatViewModel.kt:1122-1237）。
- * 唯一硬契约：至少一条非旁白且非空台词（isCompletePrivateReply :1122-1127）；
+ * 可见内容按模式校验：线上至少一段台词；线下/导演模式至少一段非空正文（台词或旁白）。
  * 协议漂移只记日志不拦截（logPrivateReplyStructure :1129-1144）。
  */
 object VisibleReplyContract {
 
     /** oracle :1122-1127。 */
     fun isCompletePrivateReply(parsed: OfflineModeResponse, mode: String): Boolean =
-        parsed.segments.orEmpty().any { !it.type.equals("narration", true) && it.content.isNotBlank() }
+        parsed.segments.orEmpty().any { segment ->
+            segment.content.isNotBlank() && (mode != "online" || !segment.type.equals("narration", true))
+        }
 
-    /** oracle :1130-1144 —— 返回漂移问题清单（宿主记日志），不影响可见判定。 */
+    /** 返回格式问题清单，仅作诊断，不影响模型原始结构或可见判定。 */
     fun privateReplyStructureIssues(parsed: OfflineModeResponse, mode: String, diaSegMin: Int, diaSegMax: Int, narSegMin: Int, narSegMax: Int): List<String> {
         val segments = parsed.segments.orEmpty().filter { it.content.isNotBlank() }
         val narration = segments.filter { it.type.equals("narration", true) }
-        val dialogue = segments.filterNot { it.type.equals("narration", true) }
         val issues = mutableListOf<String>()
         if (mode == "online" && narration.isNotEmpty()) issues += "线上模式包含旁白"
         if (mode != "online") {
-            if (segments.firstOrNull()?.type?.equals("narration", true) != true) issues += "首段不是旁白"
-            if (segments.lastOrNull()?.type?.equals("narration", true) == true) issues += "末段不是台词"
             if (narration.any { containsFirstPersonNarration(it.content) }) issues += "旁白疑似第一人称"
         }
-        if (dialogue.size !in diaSegMin..diaSegMax) issues += "台词段数=${dialogue.size}"
-        if (mode != "online" && narration.size !in narSegMin..narSegMax) issues += "旁白段数=${narration.size}"
+        // Legacy segment-count preferences are intentionally diagnostic-only. A mismatch must not
+        // trigger a rewrite: the model chooses the natural number and order of visible segments.
+        // Preserve count inputs in the API for old callers and their tests; don't emit obsolete
+        // "under-count/over-count" warnings which imply a required structure.
         return issues
     }
 
@@ -62,7 +63,14 @@ object VisibleReplyContract {
                 .ifEmpty { parsed.dialogue.trim().takeIf { it.isNotBlank() }?.let { listOf(Segment("dialogue", it)) }.orEmpty() }
             return if (dialogue.isEmpty()) parsed else parsed.copy(dialogue = "", narration = "", segments = dialogue)
         }
-        if (source.isEmpty() || source.none { it.type == "dialogue" }) return parsed.copy(segments = emptyList(), dialogue = "", narration = "")
+        if (source.isEmpty()) {
+            val legacySegments = buildList {
+                parsed.narration.trim().takeIf(String::isNotBlank)?.let { add(Segment("narration", it)) }
+                parsed.dialogue.trim().takeIf(String::isNotBlank)?.let { add(Segment("dialogue", it)) }
+            }
+            return if (legacySegments.isEmpty()) parsed.copy(segments = emptyList(), dialogue = "", narration = "")
+            else parsed.copy(dialogue = "", narration = "", segments = legacySegments)
+        }
         return parsed.copy(dialogue = "", narration = "", segments = source)
     }
 
@@ -103,7 +111,24 @@ object VisibleReplyContract {
     /** oracle :1102-1106。 */
     fun visiblePrivateSegmentCount(parsed: OfflineModeResponse, mode: String): Int {
         val segments = parsed.segments.orEmpty().filter { it.content.isNotBlank() }
-        return segments.count { !it.type.equals("narration", true) }
+        return if (mode == "online") segments.count { !it.type.equals("narration", true) } else segments.size
+    }
+
+    /** Privacy-safe shape summary for local tests/diagnostics; never contains reply text. */
+    fun privateReplyShape(parsed: OfflineModeResponse, mode: String): String {
+        val visible = parsed.segments.orEmpty().filter { it.content.isNotBlank() }
+            .filter { mode != "online" || !it.type.equals("narration", true) }
+        val types = visible.joinToString(",") {
+            if (it.type.equals("narration", true)) "n" else "d"
+        }
+        val lengthBuckets = visible.joinToString(",") { segment ->
+            when (segment.content.length) {
+                in 0..40 -> "s"
+                in 41..120 -> "m"
+                else -> "l"
+            }
+        }
+        return "types=$types;lengths=$lengthBuckets;count=${visible.size}"
     }
 
     /** oracle :1108-1119。 */
@@ -114,9 +139,9 @@ object VisibleReplyContract {
         return when {
             parsed.state.isBlank() || parsed.emotion.isBlank() || parsed.location.isBlank() || parsed.continuity.isBlank() -> "缺少状态卡四项"
             parsed.turnUserType.isBlank() || parsed.turnAnchor.isBlank() || parsed.turnAdvance.isBlank() || parsed.turnStatus.isBlank() || parsed.turnUnresolved.isBlank() -> "缺少私聊回合状态"
-            dialogue == 0 -> "解析后没有可展示台词"
-            mode != "online" && narration == 0 -> "线下/导演模式缺少旁白"
-            else -> "格式完整：状态字段=完整，回合状态=完整，台词=$dialogue，旁白=$narration"
+            mode == "online" && dialogue == 0 -> "线上模式没有可展示台词"
+            dialogue + narration == 0 -> "没有可展示正文"
+            else -> "格式完整：状态字段=完整，回合状态=完整，可见段=${dialogue + narration}，台词=$dialogue，旁白=$narration"
         }
     }
 
@@ -127,6 +152,7 @@ object VisibleReplyContract {
             ?.filter { it.type == "dialogue" }
             ?.joinToString(" ") { it.content }
             .orEmpty()
+            .ifBlank { parsed.segments.orEmpty().joinToString(" ") { it.content } }
     }
 }
 
@@ -376,7 +402,22 @@ class DefaultReplyCodec : ModelOutputCodec {
     }
 
     private fun parseStrict(raw: String): OfflineModeResponse? = runCatching {
-        strictJson.decodeFromString(OfflineModeResponse.serializer(), raw)
+        val decoded = strictJson.decodeFromString(OfflineModeResponse.serializer(), raw)
+        if (!decoded.segments.isNullOrEmpty()) return@runCatching decoded
+
+        // Older JSON stored dialogue/narration as separate top-level fields. The model's raw JSON
+        // still carries their chosen key order; preserve it instead of always manufacturing the
+        // historical narration-then-dialogue sequence. Current segment-array output is untouched.
+        val legacySegments = runCatching {
+            strictJson.parseToJsonElement(raw).jsonObject.entries.mapNotNull { (key, value) ->
+                if (key != "dialogue" && key != "narration") return@mapNotNull null
+                val content = runCatching { value.jsonPrimitive.contentOrNull.orEmpty() }.getOrDefault("")
+                content.takeIf { it.isNotBlank() }?.let {
+                    Segment(type = if (key == "narration") "narration" else "dialogue", content = it)
+                }
+            }
+        }.getOrDefault(emptyList())
+        if (legacySegments.isEmpty()) decoded else decoded.copy(segments = legacySegments)
     }.getOrNull()
 
     /**

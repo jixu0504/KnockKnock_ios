@@ -35,7 +35,7 @@ object OutputContractRenderer {
         OutputContract.PRIVATE_ID -> if (mode == "online") {
             "完成上述字段后，只输出【台词】，不得输出【旁白】。"
         } else {
-            "完成上述字段后，才输出【旁白】和【台词】。"
+            "完成上述字段后，才按情境输出可见正文，使用【旁白】或【台词】标记实际片段，数量和顺序自由。"
         }
         OutputContract.GROUP_ID -> "完成上述字段后，才输出群聊可见内容（【旁白】或成员发言）。"
         else -> "完成上述字段后，才输出可见内容。"

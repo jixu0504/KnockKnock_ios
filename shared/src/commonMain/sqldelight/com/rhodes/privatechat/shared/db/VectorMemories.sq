@@ -156,3 +156,8 @@ groupTermPage:
 SELECT id, ownerId, content FROM vector_memories
 WHERE ownerType = 'knowledge_base' AND ownerId IN ? AND embeddingSignature = ?
 AND expiresAt > ? AND id > ? ORDER BY id ASC LIMIT 128;
+
+
+-- Legacy chat vectors lack memory_items links. Never remove knowledge with a colliding source ID.
+deletePrivateChatLegacyVectors:
+DELETE FROM vector_memories WHERE ownerType = 'operator' AND ownerId = ? AND sourceId = ?;

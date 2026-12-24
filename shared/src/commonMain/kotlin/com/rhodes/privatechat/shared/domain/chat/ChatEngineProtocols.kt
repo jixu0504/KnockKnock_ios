@@ -152,6 +152,8 @@ data class ReplyDiagnostics(
     val visibleCount: Int = 0,
     /** 协议完整性（oracle `isCompletePrivateReply(parsed, mode)`）。 */
     val protocolComplete: Boolean = true,
+    /** Privacy-safe segment types and length buckets; no reply text or content hash. */
+    val replyShape: String = "",
 )
 
 /**

@@ -58,7 +58,9 @@ class HistoricalPromptAuditTest {
     fun languageRuleAccountsForEntireLegacyDelta() = runBlocking {
         val addition = "\n\n" + com.rhodes.privatechat.shared.prompt.LanguageModeRule.TEXT
         assertEquals(164, addition.length)
-        for ((mode, hash) in listOf("online" to 2892080928893709632L, "director" to -5758770970547777004L)) {
+        // 0.7.1 intentionally changes the group output protocol to remove fixed narration/dialogue
+        // ordering. Keep the audit against the new approved baseline after removing the language rule.
+        for ((mode, hash) in listOf("online" to 1182939731619227698L, "director" to 6778275220135295829L)) {
             val actual = snapshot(mode)
             assertEquals(2, actual.split(addition).size)
             assertEquals(hash, fnv1a(actual.replaceFirst(addition, "")), mode)

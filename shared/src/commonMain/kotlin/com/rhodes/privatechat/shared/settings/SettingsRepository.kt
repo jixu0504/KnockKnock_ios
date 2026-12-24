@@ -610,20 +610,20 @@ class SettingsRepository(private val settings: ObservableSettings) {
 
     // === 旁白设置 ===
     var narSegMin: Int
-        get() = getInt("nar_seg_min", 1).coerceIn(1, getInt("nar_seg_max", 3).coerceIn(1, 20))
-        set(value) = putInt("nar_seg_min", value.coerceIn(1, getInt("nar_seg_max", 3).coerceIn(1, 20)))
+        get() = getInt("nar_seg_min", 0).coerceIn(0, getInt("nar_seg_max", 3).coerceIn(0, 20))
+        set(value) = putInt("nar_seg_min", value.coerceIn(0, getInt("nar_seg_max", 3).coerceIn(0, 20)))
 
     var narSegMax: Int
-        get() = getInt("nar_seg_max", 3).coerceIn(getInt("nar_seg_min", 1).coerceIn(1, 20), 20)
-        set(value) = putInt("nar_seg_max", value.coerceIn(getInt("nar_seg_min", 1).coerceIn(1, 20), 20))
+        get() = getInt("nar_seg_max", 3).coerceIn(getInt("nar_seg_min", 0).coerceIn(0, 20), 20)
+        set(value) = putInt("nar_seg_max", value.coerceIn(getInt("nar_seg_min", 0).coerceIn(0, 20), 20))
 
     var narMin: Int
-        get() = settings.getInt("nar_min", 50).coerceIn(0, settings.getInt("nar_max", 300).coerceIn(0, 2000))
+        get() = settings.getInt("nar_min", 0).coerceIn(0, settings.getInt("nar_max", 300).coerceIn(0, 2000))
         set(value) = settings.putInt("nar_min", value.coerceIn(0, settings.getInt("nar_max", 300).coerceIn(0, 2000)))
 
     var narMax: Int
-        get() = settings.getInt("nar_max", 300).coerceIn(settings.getInt("nar_min", 50).coerceIn(0, 2000), 2000)
-        set(value) = settings.putInt("nar_max", value.coerceIn(settings.getInt("nar_min", 50).coerceIn(0, 2000), 2000))
+        get() = settings.getInt("nar_max", 300).coerceIn(settings.getInt("nar_min", 0).coerceIn(0, 2000), 2000)
+        set(value) = settings.putInt("nar_max", value.coerceIn(settings.getInt("nar_min", 0).coerceIn(0, 2000), 2000))
 
     var diaSegMin: Int
         get() = settings.getInt("dia_seg_min", 1).coerceIn(0, settings.getInt("dia_seg_max", 3).coerceIn(0, 20))

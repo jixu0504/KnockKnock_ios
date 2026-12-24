@@ -6,7 +6,7 @@
 //  - 温度（ai_temperature，0.00–2.00，默认 0.70，Android 页「创意程度」整数 ×100 存储）；
 //  - 深度思考开关（deepseek_thinking_enabled，默认 false，仅 DeepSeek 类供应商使用）；
 //  - 历史回看轮数（history_messages，0–200，默认 15，私聊/群聊共用）；
-//  - 回复长度上限：台词/旁白的段数范围与单段字数；群聊每位成员发言段数 / 每条字数 / 旁白。
+//  - 私聊结构由角色按情境决定；群聊每位成员发言段数 / 每条字数 / 旁白仍可单独设置。
 //
 //  全部经 Shared.SettingsBridge 读写真实 SettingsRepository（NSUserDefaults）；
 //  保存即写，下一轮聊天请求重新读取 settings 后生效（无需重启）。
@@ -238,59 +238,19 @@ struct ChatPerformanceSettingsView: View {
         }
     }
 
-    // MARK: - 回复长度上限
+    // MARK: - 私聊回复结构
 
     private var replyLengthGroups: some View {
-        VStack(spacing: KnockTokens.spacingXL) {
-            SettingsKnockGroup("台词输出", systemImage: "bubble.left.and.bubble.right") {
-                KnockPanel {
-                    VStack(alignment: .leading, spacing: KnockTokens.spacingL) {
-                        SettingsKnockRangeRow(
-                            title: "台词段数范围",
-                            minValue: $dialogueSegMin,
-                            maxValue: $dialogueSegMax,
-                            range: 0...10,
-                            step: 1,
-                            hint: "键 dia_seg_min / dia_seg_max。每轮输出多少段台词（默认 1–3 段），线上/线下/导演模式都生效。"
-                        )
-
-                        KnockDivider()
-
-                        SettingsKnockRangeRow(
-                            title: "台词单段字数",
-                            minValue: $dialogueMinChars,
-                            maxValue: $dialogueMaxChars,
-                            range: 1...1000,
-                            step: 5,
-                            hint: "键 dia_min / dia_max。每段台词的字符上下限（默认 10–300 字），太低会一问一答，太高回复变啰嗦。"
-                        )
-                    }
-                }
-            }
-
-            SettingsKnockGroup("旁白输出", systemImage: "text.bubble") {
-                KnockPanel {
-                    VStack(alignment: .leading, spacing: KnockTokens.spacingL) {
-                        SettingsKnockRangeRow(
-                            title: "旁白段数范围",
-                            minValue: $narrationSegMin,
-                            maxValue: $narrationSegMax,
-                            range: 1...10,
-                            step: 1,
-                            hint: "键 nar_seg_min / nar_seg_max。每轮输出多少段【旁白】（默认 1–3 段）。仅线下/导演模式生效，线上模式禁止旁白。"
-                        )
-
-                        KnockDivider()
-
-                        SettingsKnockRangeRow(
-                            title: "旁白单段字数",
-                            minValue: $narrationMinChars,
-                            maxValue: $narrationMaxChars,
-                            range: 0...1000,
-                            step: 5,
-                            hint: "键 nar_min / nar_max。每段旁白的字符上下限（默认 50–300 字）。仅线下/导演模式生效。"
-                        )
-                    }
+        SettingsKnockGroup(
+            "私聊回复结构",
+            systemImage: "bubble.left.and.bubble.right",
+            footer: "旧版的台词/旁白段数与字数设置仍保存在本机，保留备份兼容；新回复不再按这些数值重写或补内容。"
+        ) {
+            KnockPanel {
+                VStack(alignment: .leading, spacing: KnockTokens.spacingM) {
+                    SettingsKnockInfoLine("线上模式", "按自然停顿组织台词，不限制段数")
+                    SettingsKnockInfoLine("线下 / 导演", "按情境选择台词、必要动作或自然组合")
+                    SettingsKnockInfoLine("片段显示", "只在自然停顿或表达边界处分段")
                 }
             }
         }

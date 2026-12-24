@@ -681,7 +681,7 @@ class MemoryV2Repository(private val wrapper: DatabaseWrapper) {
         return invalidateDescendantsInternal(pending)
     }
 
-    private fun invalidateDescendantsInternal(pending: ArrayDeque<Long>): List<String> {
+    private fun invalidateDescendantsInternal(pending: ArrayDeque<Long>, onInvalidated: (Long) -> Unit = {}): List<String> {
         val visited = mutableSetOf<Long>()
         val vectorIds = mutableListOf<String>()
         val now = Clock.System.now().toEpochMilliseconds()
@@ -690,6 +690,7 @@ class MemoryV2Repository(private val wrapper: DatabaseWrapper) {
             if (!visited.add(parentId)) continue
             db.memoryLinksQueries.getChildMemoryIds(parentId).executeAsList().forEach { childId ->
                 if (childId !in visited) {
+                    onInvalidated(childId)
                     db.memoryItemsQueries.getMemoryVectorId(childId).executeAsOneOrNull()
                         ?.takeIf { it.isNotBlank() }?.let(vectorIds::add)
                     db.memoryItemsQueries.archiveMemoryItem(now, childId)
@@ -726,10 +727,18 @@ class MemoryV2Repository(private val wrapper: DatabaseWrapper) {
 
     suspend fun invalidateDerivedBySession(sessionId: String) = withContext(Dispatchers.Default) {
         db.transaction {
-            val pending = ArrayDeque<Long>()
-            db.memoryItemsQueries.getMemoryIdsBySession(sessionId).executeAsList().forEach(pending::addLast)
-            invalidateDescendantsInternal(pending).forEach { vectorId -> db.vectorMemoriesQueries.deleteVectorMemory(vectorId) }
+            invalidateDerivedBySessionInTransaction(sessionId)
         }
+    }
+
+    /** Caller owns the encompassing deletion transaction, including evidence invalidation. */
+    internal fun invalidateDerivedBySessionInTransaction(sessionId: String): Set<Long> {
+        val pending = ArrayDeque<Long>()
+        db.memoryItemsQueries.getMemoryIdsBySession(sessionId).executeAsList().forEach(pending::addLast)
+        val affected = pending.toMutableSet()
+        invalidateDescendantsInternal(pending) { affected.add(it) }
+            .forEach { vectorId -> db.vectorMemoriesQueries.deleteVectorMemory(vectorId) }
+        return affected
     }
 
     suspend fun markMemoryItemUsed(id: Long, now: Long) = withContext(Dispatchers.Default) {

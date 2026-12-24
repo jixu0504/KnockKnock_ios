@@ -1,6 +1,7 @@
 package com.rhodes.privatechat.shared.domain.memory
 
 import com.rhodes.privatechat.shared.data.ChatRepository
+import com.rhodes.privatechat.shared.domain.chat.ConversationTimeline
 import com.rhodes.privatechat.shared.model.AiMessage
 import com.rhodes.privatechat.shared.model.ChatMessage
 import com.rhodes.privatechat.shared.model.MomentComment
@@ -143,6 +144,8 @@ class MemoryV2Pipeline(
     suspend fun ingestPrivateChat(sessionId: String, operatorId: String, operatorName: String, messages: List<ChatMessage>, currentRound: Int): Boolean {
         if (!settings.memoryV2Enabled || !settings.privateMemoryGenerationEnabled) return false
         if (messages.isEmpty()) return true
+        val timelineEpoch = settings.getMemoryTimelineEpoch(sessionId)
+        if (messages.any { it.sessionId != sessionId || it.timestamp < settings.getSessionRestartAt(sessionId) }) return false
         // 纯提问窗口不抽取：用户只是在问「我住在哪/团子几岁」，模型会把提问本身记成事实
         //（实测 58 轮里 4 条元记忆污染列表），跳过既省调用也不留噪声。
         if (MemoryIngestFilter.isQuestionOnlyWindow(messages)) {
@@ -160,12 +163,20 @@ class MemoryV2Pipeline(
             sourceKind = MemorySourceKind.PRIVATE_CHAT,
             ownerType = "operator",
             ownerId = operatorId,
-            sourceRefId = "$sessionId:epoch${settings.getMemoryTimelineEpoch(sessionId)}:${messages.first().id}-${messages.last().id}",
+            sourceRefId = "$sessionId:epoch$timelineEpoch:${messages.first().id}-${messages.last().id}",
             contentText = sourceText,
             timestamp = messages.lastOrNull()?.timestamp ?: nowMillis(),
             createdAt = nowMillis()
         )
-        val sourceId = repository.insertMemorySource(source)
+        val sourceId = ConversationTimeline.ifCurrent(settings, sessionId, timelineEpoch) {
+            // A window fetched before clearing must not be relabelled as a new timeline.
+            val stillPresent = messages.all { original ->
+                val current = repository.getMessageById(original.id)
+                current?.sessionId == sessionId && current.content == original.content &&
+                    current.isMe == original.isMe && current.mode == original.mode
+            }
+            if (stillPresent) repository.insertMemorySource(source) else null
+        } ?: return false
         if (repository.isMemorySourceFinished(sourceId)) {
             MemoryDiagnostics.conversationStep(operationId, "私聊记忆提取", "本轮总览", "成功", "重复窗口已处理")
             return true
@@ -196,7 +207,7 @@ class MemoryV2Pipeline(
             MemoryDiagnostics.conversationStep(operationId, "私聊记忆提取", "本轮总览", "失败", "${e::class.simpleName}；$retryMessage")
             return false
         }
-        if (settings.getMemoryTimelineEpoch(sessionId) > source.createdAt) {
+        if (settings.getMemoryTimelineEpoch(sessionId) != timelineEpoch) {
             repository.skipMemorySource(sourceId, claimToken, "会话时间线已失效")
             leaseRenewal.cancel()
             MemoryDiagnostics.conversationStep(operationId, "私聊记忆提取", "本轮总览", "已跳过", "会话时间线已变化，本批记忆不再保存")
@@ -204,7 +215,7 @@ class MemoryV2Pipeline(
         }
         return try {
             if (l1.isNotEmpty()) {
-                val saved = saveMemoryItems(withMessageEvidence(l1, messages))
+                val saved = saveMemoryItems(withMessageEvidence(l1, messages), sessionId to timelineEpoch)
                 MemoryDiagnostics.conversationStep(operationId, "私聊记忆提取", "本地保存", "成功", "模型有效=${l1.size}条，新增=${saved.size}条，重复=${l1.size - saved.size}条")
                 repository.saveMemoryBatch(MemoryBatch(
                     ownerType = "operator",
@@ -463,6 +474,7 @@ class MemoryV2Pipeline(
         ownerType: String, ownerId: String, sourceKind: MemorySourceKind, thresholdL1: Int, thresholdL2: Int,
         privateSessionId: String?, requestPromotion: suspend (List<AiMessage>, String) -> String,
     ) {
+        val timeline = privateSessionId?.let { it to settings.getMemoryTimelineEpoch(it) }
         val now = nowMillis()
         // Promotion must preserve the source boundary. In particular, group knowledge must not
         // become a character's private-chat impression just because it has a copied owner.
@@ -504,7 +516,7 @@ class MemoryV2Pipeline(
             val raw = withTimeout(50_000) { requestPromotion(messages, "MemoryL2") }
             val l2Items = parseRules.parsePromotionItems(raw, ownerType, ownerId, MemoryLevel.L2, sourceKind, l1Topic.topicKey, selected)
             if (l2Items.isNotEmpty()) {
-                val saved = saveMemoryItems(l2Items)
+                val saved = saveMemoryItems(l2Items, timeline)
                 if (saved.isNotEmpty()) linkAndArchiveParents(saved, selected, "merge_l1_to_l2")
                 repository.saveMemoryBatch(MemoryBatch(
                     ownerType = ownerType,
@@ -538,7 +550,7 @@ class MemoryV2Pipeline(
             val raw = withTimeout(50_000) { requestPromotion(messages, "MemoryL3") }
             val l3Items = parseRules.parsePromotionItems(raw, ownerType, ownerId, MemoryLevel.L3, sourceKind, l2Topic.topicKey, selected)
             if (l3Items.isNotEmpty()) {
-                val saved = saveMemoryItems(l3Items)
+                val saved = saveMemoryItems(l3Items, timeline)
                 if (saved.isNotEmpty()) linkAndArchiveParents(saved, selected, "merge_l2_to_l3")
                 repository.saveMemoryBatch(MemoryBatch(
                     ownerType = ownerType,
@@ -986,10 +998,14 @@ class MemoryV2Pipeline(
                 MemorySourceKind.GROUP_CHAT -> source.ownerId
                 else -> ""
             }
-            if (timelineId.isNotBlank() && settings.getMemoryTimelineEpoch(timelineId) > source.createdAt) {
+            val sourceEpoch = if (source.sourceKind == MemorySourceKind.PRIVATE_CHAT)
+                source.sourceRefId.substringAfter(":epoch", "").substringBefore(':').toLongOrNull() else null
+            if (timelineId.isNotBlank() && (settings.getMemoryTimelineEpoch(timelineId) > source.createdAt ||
+                    (sourceEpoch != null && settings.getMemoryTimelineEpoch(timelineId) != sourceEpoch))) {
                 repository.skipMemorySource(source.id, token, "来源时间线已失效")
                 return@coroutineScope
             }
+            val timelineEpoch = settings.getMemoryTimelineEpoch(timelineId)
             var retryScheduled = false
             val completed = runCatching {
                 when (source.sourceKind) {
@@ -997,8 +1013,8 @@ class MemoryV2Pipeline(
                         val operator = repository.getOperator(source.ownerId) ?: return@runCatching false
                         val sessionId = source.sourceRefId.substringBefore(":epoch")
                         val l1 = extractL1(source.sourceKind, source.contentText, source.ownerType, source.ownerId, source.sourceRefId, sessionId, operator.name)
-                        if (settings.getMemoryTimelineEpoch(sessionId) > source.createdAt) return@runCatching false
-                        if (l1.isNotEmpty()) saveMemoryItems(withSourceEvidence(l1, source.sourceRefId))
+                        if (settings.getMemoryTimelineEpoch(sessionId) != timelineEpoch) return@runCatching false
+                        if (l1.isNotEmpty()) saveMemoryItems(withSourceEvidence(l1, source.sourceRefId), sessionId to timelineEpoch)
                         if (settings.privateMemoryPromotionEnabled) maybePromotePrivateMemory(source.ownerId, sessionId, settings.memoryV2PromoteL1Threshold, settings.memoryV2PromoteL2Threshold)
                         true
                     }
@@ -1071,7 +1087,15 @@ class MemoryV2Pipeline(
         }
     }
 
-    private suspend fun saveMemoryItems(items: List<MemoryItem>): List<MemoryItem> {
+    private suspend fun saveMemoryItems(items: List<MemoryItem>, timeline: Pair<String, Long>? = null, indexVectors: Boolean = true): List<MemoryItem> {
+        if (timeline != null) {
+            val saved = ConversationTimeline.ifCurrent(settings, timeline.first, timeline.second) {
+                saveMemoryItems(items, indexVectors = false)
+            }.orEmpty()
+            // Embedding may use a remote provider. Only the final local commit holds the timeline lock.
+            saved.forEach { saveMemoryItemToVector(it.id, it, timeline) }
+            return saved
+        }
         val saved = mutableListOf<MemoryItem>()
         items.forEach { item ->
             val id = try {
@@ -1083,7 +1107,7 @@ class MemoryV2Pipeline(
             if (id > 0) {
                 val withId = item.copy(id = id)
                 saveMemoryFact(withId, nowMillis())
-                saveMemoryItemToVector(id, withId)
+                if (indexVectors) saveMemoryItemToVector(id, withId)
                 saved += withId
             }
         }
@@ -1334,13 +1358,16 @@ class MemoryV2Pipeline(
         return report
     }
 
-    private suspend fun saveMemoryItemToVector(id: Long, item: MemoryItem): Boolean {
+    private suspend fun saveMemoryItemToVector(id: Long, item: MemoryItem, timeline: Pair<String, Long>? = null): Boolean {
         val service = memoryVectorService ?: return false
         if (item.content.isBlank()) return false
         val indexed = item.copy(id = id)
+        val indexTimeline = timeline ?: item.sessionId.takeIf {
+            it.isNotBlank() && item.sourceKind == MemorySourceKind.PRIVATE_CHAT
+        }?.let { it to settings.getMemoryTimelineEpoch(it) }
         val vectorId = MemoryVectorFormatter.vectorId(indexed)
         try {
-            service.saveMemory(
+            val prepared = service.prepareMemory(
                 VectorMemory(
                     id = vectorId,
                     ownerType = item.ownerType,
@@ -1355,6 +1382,11 @@ class MemoryV2Pipeline(
                     expiresAt = item.expiresAt,
                 )
             )
+            if (indexTimeline != null) return ConversationTimeline.ifCurrent(settings, indexTimeline.first, indexTimeline.second) {
+                service.commitPreparedMemory(prepared)
+                true
+            } ?: false
+            service.commitPreparedMemory(prepared)
             return true
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

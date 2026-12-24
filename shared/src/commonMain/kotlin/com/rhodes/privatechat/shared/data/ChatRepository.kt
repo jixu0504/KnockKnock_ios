@@ -354,6 +354,42 @@ class ChatRepository(private val wrapper: DatabaseWrapper, settings: SettingsRep
      * 记忆（memories / memory_items / memory_source_queue …）不在事务内、也不随之删除。
      */
     suspend fun clearSessionMessageRows(sessionId: String) = messages.clearSessionMessageRows(sessionId)
+
+    /** One transaction removes this private chat and every recallable projection based on it. */
+    suspend fun clearPrivateChatHistory(sessionId: String) = withContext(DatabaseDispatcher.dispatcher) {
+        val db = wrapper.database
+        db.transaction {
+            val session = requireNotNull(db.chatSessionsQueries.getSession(sessionId).executeAsOneOrNull()) { "会话不存在" }
+            require(session.members.isBlank() && session.operatorId.isNotBlank() &&
+                !sessionId.startsWith("group") && !sessionId.startsWith("tmpgroup")) { "仅支持清空角色私聊" }
+            val affected = memoryV2.invalidateDerivedBySessionInTransaction(sessionId)
+            // Descendants may live outside this session. Their conclusions must lose their evidence too.
+            val clearedAt = kotlinx.datetime.Clock.System.now().toEpochMilliseconds()
+            affected.chunked(200).forEach { ids ->
+                db.impressionsQueries.recordChatHistoryClear(clearedAt, ids)
+                db.impressionsQueries.forgetInvalidatedChatImpressions(ids)
+            }
+            db.chatDisplayEventsQueries.deleteSessionDisplayEvents(sessionId)
+            db.replyTurnsQueries.deleteReplyTurnsBySession(sessionId)
+            db.chatMessagesQueries.deleteSessionMessages(sessionId)
+            db.memoriesQueries.deleteMemoriesBySession(sessionId)
+            db.memoryAnchorsQueries.deleteAnchorsBySession(sessionId)
+            db.vectorMemoriesQueries.deleteVectorsForMemorySession(sessionId)
+            db.memoryItemsQueries.deleteMemoryItemsBySession(sessionId)
+            db.impressionEvidenceQueries.deleteOrphans()
+            db.memoryFactsQueries.deleteOrphanedFacts()
+            db.memoryEntitiesQueries.deleteOrphanedMemoryEntities()
+            db.memorySourceQueueQueries.deleteMemorySourcesBySession(sessionId)
+            db.vectorMemoriesQueries.deletePrivateChatLegacyVectors(session.operatorId, sessionId)
+            db.memoryLinksQueries.deleteOrphanedMemoryLinks()
+            db.chatArchivesQueries.deleteArchivesBySession(sessionId)
+            db.chatArchivesQueries.deleteHistorySegmentsBySession(sessionId)
+            // Remove private plans so reminders cannot quote a discarded conversation.
+            db.characterStateEventsQueries.clearPrivateChatPlans(sessionId)
+            db.chatSessionsQueries.updateLastMessage("", 0L, sessionId)
+            db.chatSessionsQueries.markSessionRead(sessionId)
+        }
+    }
     suspend fun deleteMessage(id: Long) = messages.deleteMessage(id)
     /** Drops succeeded turns whose source message no longer exists (safe derived-data cleanup). */
     suspend fun cleanupOrphanedReplyTurns(): Long = replyTurns.cleanupOrphanedSucceededTurns()
@@ -419,6 +455,9 @@ class ChatRepository(private val wrapper: DatabaseWrapper, settings: SettingsRep
             db.memoryAnchorsQueries.deleteAnchorsBySession(sessionId)
             db.vectorMemoriesQueries.deleteVectorsForMemorySession(sessionId)
             db.memoryItemsQueries.deleteMemoryItemsBySession(sessionId)
+            db.impressionEvidenceQueries.deleteOrphans()
+            db.memoryFactsQueries.deleteOrphanedFacts()
+            db.memoryEntitiesQueries.deleteOrphanedMemoryEntities()
             db.memorySourceQueueQueries.deleteMemorySourcesBySession(sessionId)
             db.vectorMemoriesQueries.deleteVectorMemoriesBySourceId(sessionId)
             db.memoriesQueries.insertMemory(summary.sessionId, summary.operatorId, summary.type.name, summary.content, summary.keywords, summary.preferences, summary.taboos, summary.createdAt, summary.expiresAt)
@@ -508,6 +547,9 @@ class ChatRepository(private val wrapper: DatabaseWrapper, settings: SettingsRep
             // L1 and promoted L2/L3 records, including copied group-member knowledge.
             db.vectorMemoriesQueries.deleteVectorsForMemorySession(sessionId)
             db.memoryItemsQueries.deleteMemoryItemsBySession(sessionId)
+            db.impressionEvidenceQueries.deleteOrphans()
+            db.memoryFactsQueries.deleteOrphanedFacts()
+            db.memoryEntitiesQueries.deleteOrphanedMemoryEntities()
             db.memorySourceQueueQueries.deleteMemorySourcesBySession(sessionId)
             db.vectorMemoriesQueries.deleteVectorMemoriesBySourceId(sessionId)
             db.memoryLinksQueries.deleteOrphanedMemoryLinks()

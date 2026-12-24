@@ -26,8 +26,10 @@ class BehaviorDecisionModelsTest {
             (BehaviorDecisionRules.validateContent(c) as? ContentValidation.Invalid)?.code
         assertEquals("intent_not_in_whitelist", err(content(intent = "dance")))
         assertEquals("stay_silent_requires_initiative_none", err(content(intent = "stay_silent", initiative = "high")))
-        assertEquals("set_boundary_forbids_warm_style", err(content(conflict = "set_boundary", style = "warm")))
-        assertEquals("refuse_requires_restrained_expression", err(content(intent = "refuse", expression = "expressive")))
+        // Boundaries and refusal retain the character's own voice.
+        assertEquals(null, err(content(conflict = "set_boundary", style = "warm")))
+        assertEquals(null, err(content(intent = "refuse", expression = "expressive")))
+        assertEquals(null, err(content(intent = "refuse", style = "playful_defensive", expression = "expressive", conflict = "set_boundary")))
         // 合法组合
         assertEquals(null, err(content(intent = "stay_silent", initiative = "none", expression = "flat")))
         assertEquals(null, err(content(conflict = "set_boundary", style = "guarded")))

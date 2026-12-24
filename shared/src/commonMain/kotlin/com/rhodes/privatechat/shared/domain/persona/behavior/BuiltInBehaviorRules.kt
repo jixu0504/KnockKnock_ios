@@ -91,11 +91,12 @@ object BuiltInBehaviorRules {
     /** 95 · 精力极低（≤0.15）→ 保持沉默、无主动性（一致性约束 stay_silent ⇒ initiative=none 由规则自行满足）。 */
     object StaySilentWhenExhaustedRule : BehaviorRule {
         override val id = "stay_silent_when_exhausted"
-        override val version = 1
+        override val version = 2
         override val priority = 95
         override val allowedFacets: Set<String> = emptySet()
         override fun evaluate(input: BehaviorRuleInput): RuleEvaluation {
-            if (input.globalState.energy > 0.15) return RuleEvaluation.NotMatched
+            val threshold = 0.15 * ResourceExpressionPolicy.energyImpact(input.definition)
+            if (input.globalState.energy > threshold) return RuleEvaluation.NotMatched
             return RuleEvaluation.Matched(
                 content = PartialDecisionContent(
                     intent = "stay_silent",
@@ -107,7 +108,7 @@ object BuiltInBehaviorRules {
                 ),
                 proposals = emptyList(),
                 confidence = 1.0,
-                reason = "energy<=0.15 (${input.globalState.energy})",
+                reason = "energy=${input.globalState.energy} <= $threshold",
             )
         }
     }
@@ -268,12 +269,13 @@ object BuiltInBehaviorRules {
     /** 50 · 精力偏低（0.15 < energy < 0.35）→ 收敛表达与主动性（不改变状态）。 */
     object LowEnergyRestraintRule : BehaviorRule {
         override val id = "low_energy_restraint"
-        override val version = 1
+        override val version = 2
         override val priority = 50
         override val allowedFacets: Set<String> = emptySet()
         override fun evaluate(input: BehaviorRuleInput): RuleEvaluation {
             val e = input.globalState.energy
-            if (e <= 0.15 || e >= 0.35) return RuleEvaluation.NotMatched
+            val impact = ResourceExpressionPolicy.energyImpact(input.definition)
+            if (e <= 0.15 * impact || e >= 0.35 * impact) return RuleEvaluation.NotMatched
             return RuleEvaluation.Matched(
                 content = PartialDecisionContent(
                     initiative = "low",
@@ -281,7 +283,7 @@ object BuiltInBehaviorRules {
                 ),
                 proposals = emptyList(),
                 confidence = 1.0,
-                reason = "energy=$e in (0.15,0.35)",
+                reason = "energy=$e in (${0.15 * impact},${0.35 * impact})",
             )
         }
     }
@@ -292,13 +294,14 @@ object BuiltInBehaviorRules {
      */
     object LowSocialBatteryBoundaryRule : BehaviorRule {
         override val id = "low_social_battery_boundary"
-        override val version = 1
+        override val version = 2
         override val priority = 45
         override val allowedFacets: Set<String> = emptySet()
         override fun evaluate(input: BehaviorRuleInput): RuleEvaluation {
             val s = input.globalState.socialBattery
-            if (s >= 0.45) return RuleEvaluation.NotMatched
-            val content = if (s < 0.25) {
+            val impact = ResourceExpressionPolicy.socialImpact(input.definition)
+            if (s >= 0.45 * impact) return RuleEvaluation.NotMatched
+            val content = if (s < 0.25 * impact) {
                 PartialDecisionContent(
                     interactionStyle = "guarded",
                     initiative = "low",

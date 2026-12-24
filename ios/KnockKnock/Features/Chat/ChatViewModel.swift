@@ -131,6 +131,8 @@ final class ChatViewModel: ObservableObject {
     private var nextTempID: Int64 = -1
     private var streamingMessageID: Int64?
     private var activityRefreshMessageID: Int64?
+    /// Invalidates callbacks and attachments selected before a timeline was cleared.
+    private(set) var timelineRevision: UInt64 = 0
     /// 下一页游标（shared 侧 nextBeforeId；0 表示没有更早）
     private var historyCursor: Int64 = 0
     /// 首屏滚动到底后由视图开启分页（避免初始布局误触发预加载）
@@ -235,7 +237,7 @@ final class ChatViewModel: ObservableObject {
     func clearError() { errorText = nil }
 
     var canSend: Bool {
-        !isStreaming && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !isStreaming && !isActionBusy && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// 状态条第二行：真实历史条数（截图/自检证据）
@@ -317,7 +319,10 @@ final class ChatViewModel: ObservableObject {
             didFinishInitialLoad = true
         }
 
-        switch await bridge.loadMessagePage(sessionId: sessionId, beforeId: 0, limit: Self.pageSize) {
+        let readRevision = timelineRevision
+        let result = await bridge.loadMessagePage(sessionId: sessionId, beforeId: 0, limit: Self.pageSize)
+        guard timelineRevision == readRevision else { return }
+        switch result {
         case .success(let page):
             let ascending = page.items.reversed().map(ChatMessage.init(item:))
             let pending = messages.filter { $0.id < 0 }
@@ -492,7 +497,7 @@ final class ChatViewModel: ObservableObject {
 
     /// 上滑加载更早一页（前插；稳定 id 去重；记录滚动锚点）。
     func loadMore() async {
-        guard isPaginationEnabled else { return }
+        guard isPaginationEnabled, !isActionBusy else { return }
         guard hasMoreHistory, !isLoadingMore, !isLoadingHistory, historyCursor > 0, !TimelineStress.isEnabled else { return }
         isLoadingMore = true
         defer { isLoadingMore = false }
@@ -539,7 +544,7 @@ final class ChatViewModel: ObservableObject {
 
     func send(_ overrideText: String? = nil) {
         let text = (overrideText ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !isStreaming else { return }
+        guard !text.isEmpty, !isStreaming, !isActionBusy else { return }
         // 防抖：输入法回车提交 / 按钮点击可能在同一瞬间重复触发，0.8s 内同文本只发一次
         let now = Date()
         if text == lastSentText, now.timeIntervalSince(lastSendAt) < 0.8 {
@@ -567,17 +572,27 @@ final class ChatViewModel: ObservableObject {
         statusLine = "正在回应…"
         SelfTestLog.add("chat send text=\(text) optimisticId=\(placeholderID)")
 
+        let sentRevision = timelineRevision
         cancellable = bridge.sendChat(
             sessionId: sessionId,
             text: text,
             onDelta: { [weak self] delta in
-                Task { @MainActor in self?.appendDelta(delta) }
+                Task { @MainActor in
+                    guard let self, self.timelineRevision == sentRevision else { return }
+                    self.appendDelta(delta)
+                }
             },
             onReplySegments: { [weak self] segments in
-                Task { @MainActor in self?.applyStreamingSegments(segments) }
+                Task { @MainActor in
+                    guard let self, self.timelineRevision == sentRevision else { return }
+                    self.applyStreamingSegments(segments)
+                }
             },
             onDone: { [weak self] result in
-                Task { @MainActor in self?.finish(result) }
+                Task { @MainActor in
+                    guard let self, self.timelineRevision == sentRevision else { return }
+                    self.finish(result)
+                }
             }
         )
     }
@@ -587,7 +602,7 @@ final class ChatViewModel: ObservableObject {
 
     /// 发送表情（仅线上模式）。表情不走识图：shared 侧用目录里的情绪+画面文字送给模型。
     func sendEmoji(_ emoji: EmojiItem) {
-        guard !isStreaming else { return }
+        guard !isStreaming, !isActionBusy else { return }
         guard mode.lowercased() == "online" else {
             errorText = "表情仅支持线上模式发送"
             SelfTestLog.add("chat emoji blocked mode=\(mode)")
@@ -608,17 +623,27 @@ final class ChatViewModel: ObservableObject {
         statusLine = "正在回应…"
         SelfTestLog.add("chat emoji send id=\(emoji.id) label=\(emoji.label) mode=\(mode)")
 
+        let sentRevision = timelineRevision
         cancellable = bridge.sendEmojiChat(
             sessionId: sessionId,
             emojiId: emoji.id,
             onDelta: { [weak self] delta in
-                Task { @MainActor in self?.appendDelta(delta) }
+                Task { @MainActor in
+                    guard let self, self.timelineRevision == sentRevision else { return }
+                    self.appendDelta(delta)
+                }
             },
             onReplySegments: { [weak self] segments in
-                Task { @MainActor in self?.applyStreamingSegments(segments) }
+                Task { @MainActor in
+                    guard let self, self.timelineRevision == sentRevision else { return }
+                    self.applyStreamingSegments(segments)
+                }
             },
             onDone: { [weak self] result in
-                Task { @MainActor in self?.finish(result) }
+                Task { @MainActor in
+                    guard let self, self.timelineRevision == sentRevision else { return }
+                    self.finish(result)
+                }
             }
         )
     }
@@ -752,6 +777,42 @@ final class ChatViewModel: ObservableObject {
         runOperation("继续说") { [weak self] in
             guard let self else { return "已取消" }
             return await self.bridge.continueMessage(sessionId: self.sessionId, messageId: message.id)
+        }
+    }
+
+    /// Clearing a timeline also discards loaded pages and queued callbacks from that timeline.
+    func clearHistory() {
+        guard !isActionBusy, !isLoadingHistory, !isLoadingMore else { return }
+        isActionBusy = true
+        timelineRevision &+= 1
+        externalRefreshTask?.cancel()
+        Task {
+            let error = await bridge.clearPrivateChatHistory(sessionId: sessionId)
+            defer { isActionBusy = false }
+            isStreaming = false
+            streamingMessageID = nil
+            cancellable = nil
+            quotedMessage = nil
+            if let error {
+                errorText = "清空失败：\(error)"
+                await loadFirstPage()
+                return
+            }
+            messages = []
+            historyCursor = 0
+            hasMoreHistory = false
+            loadedCount = 0
+            totalCount = 0
+            lastPrependAnchor = nil
+            imageURLCache.removeAll()
+            clearPendingImportFocus()
+            lastSentText = ""
+            activityRevision &+= 1
+            statusLine = "\(modeText) · 私聊"
+            await loadFirstPage()
+            showFeedback("聊天记录已清空")
+            NotificationCenter.default.post(name: .knockSessionListNeedsRefresh, object: nil)
+            SyncTrigger.shared.onLocalWrite()
         }
     }
 
@@ -900,9 +961,11 @@ final class ChatViewModel: ObservableObject {
         SelfTestLog.add("chat image prepare bytes=\(prepared.count) caption=\(captionText) temp=\(tempURL.lastPathComponent)")
         ImageSendLog.add("prepared jpeg=\(prepared.count) temp=\(tempURL.lastPathComponent)")
 
+        let sentRevision = timelineRevision
         Task {
             let ingestion = await bridge.ingestChatImage(sourcePath: tempURL.path)
             try? FileManager.default.removeItem(at: tempURL)
+            guard timelineRevision == sentRevision else { return }
             switch ingestion {
             case .failure(let error):
                 isStreaming = false
@@ -918,15 +981,22 @@ final class ChatViewModel: ObservableObject {
                     imageId: imageId,
                     caption: captionText,
                     onDelta: { [weak self] delta in
-                        Task { @MainActor in self?.appendDelta(delta) }
+                        Task { @MainActor in
+                            guard let self, self.timelineRevision == sentRevision else { return }
+                            self.appendDelta(delta)
+                        }
                     },
                     onReplySegments: { [weak self] segments in
-                        Task { @MainActor in self?.applyStreamingSegments(segments) }
+                        Task { @MainActor in
+                            guard let self, self.timelineRevision == sentRevision else { return }
+                            self.applyStreamingSegments(segments)
+                        }
                     },
                     onDone: { [weak self] result in
                         Task { @MainActor in
+                            guard let self, self.timelineRevision == sentRevision else { return }
                             ImageSendLog.add("engine done ok=\(result.ok) error=\(result.error) aiId=\(result.aiMessageId)")
-                            self?.finish(result)
+                            self.finish(result)
                         }
                     }
                 )
@@ -1079,7 +1149,10 @@ final class ChatViewModel: ObservableObject {
     ///   这正是真机上「撤回/删除旧消息后气泡还在，必须退出重进」的根因，必须按 id 剔除。
     private func refreshAfterSend(dropping removedIds: Set<Int64> = []) async {
         guard !TimelineStress.isEnabled else { return }
-        switch await bridge.loadMessagePage(sessionId: sessionId, beforeId: 0, limit: Self.pageSize) {
+        let readRevision = timelineRevision
+        let result = await bridge.loadMessagePage(sessionId: sessionId, beforeId: 0, limit: Self.pageSize)
+        guard timelineRevision == readRevision else { return }
+        switch result {
         case .success(let page):
             let fresh = page.items.reversed().map(ChatMessage.init(item:))
             // 更早已加载消息的保留条件用**时间**而不是 id：最新一页按 timestamp 倒序取 50 条，

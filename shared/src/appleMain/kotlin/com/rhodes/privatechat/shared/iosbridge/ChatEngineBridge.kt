@@ -249,6 +249,18 @@ class ChatEngineBridge internal constructor(
     // 继续说追加新 ai_json、本地删除只删本地 DB 行（不产生任何网络副作用）。
     // ==================================================================
 
+    /** Clear this private timeline, canceling old workers and their derived context. */
+    fun clearPrivateChatHistory(sessionId: String, onDone: (String?) -> Unit) = runOperation(onDone) {
+        val session = chatRepo.getSession(sessionId) ?: return@runOperation "会话不存在"
+        if (session.members.isNotBlank() || sessionId.startsWith("group") || sessionId.startsWith("tmpgroup"))
+            return@runOperation "仅支持清空角色私聊"
+        engine.clearPrivateHistory(sessionId) {
+            com.rhodes.privatechat.shared.domain.chat.PrivateChatHistory(chatRepo, settingsRepo).clear(sessionId)
+        }
+        postScheduleChange()
+        null
+    }
+
     /** 撤回整条消息（oracle :2083-2114：取消在飞轮次 + turn 终态 + 删行 + 会话预览更新）。 */
     fun recallMessage(sessionId: String, messageId: Long, onDone: (String?) -> Unit) =
         runOperation(onDone) {
@@ -1021,7 +1033,7 @@ class ChatEngineBridge internal constructor(
         message.type == "image" -> "[图片]"
         message.type == "gift_hidden" || message.type == "gift_reply_failed" -> "[礼物]"
         message.type == "system" -> ""
-        message.type == "ai_json" -> visibleText(message.content).take(50)
+        message.type == "ai_json" -> visibleText(message.content, message.mode).take(50)
         else -> message.content.take(50)
     }
 
@@ -1179,7 +1191,7 @@ class ChatEngineBridge internal constructor(
             if (replyId > 0L) {
                 val message = runCatching { chatRepo.getMessageById(replyId) }.getOrNull()
                 if (message != null) {
-                    text = visibleText(message.content)
+                    text = visibleText(message.content, message.mode)
                     segments = runCatching { visibleReplySegments(message.content, codec) }.getOrDefault(emptyList())
                 }
             }
@@ -1219,14 +1231,15 @@ class ChatEngineBridge internal constructor(
     }
 
     /** 引擎落库的是 `ai_json`（OfflineModeResponse JSON）；抽出可见台词文本。 */
-    private fun visibleText(raw: String): String {
+    private fun visibleText(raw: String, mode: String): String {
         if (raw.isBlank()) return ""
         val parsed = runCatching { codec.normalize(raw) }.getOrNull() ?: return raw
-        val segments = parsed.segments.orEmpty()
-            .filter { it.content.isNotBlank() && !it.type.equals("narration", ignoreCase = true) }
+        val segments = parsed.segments.orEmpty().filter {
+            it.content.isNotBlank() && (mode != "online" || !it.type.equals("narration", ignoreCase = true))
+        }
         if (segments.isNotEmpty()) return segments.joinToString("") { it.content }
         if (parsed.dialogue.isNotBlank()) return parsed.dialogue
-        return VisibleReplyContract.replyPreview(parsed)
+        return parsed.narration.ifBlank { VisibleReplyContract.replyPreview(parsed) }
     }
 }
 

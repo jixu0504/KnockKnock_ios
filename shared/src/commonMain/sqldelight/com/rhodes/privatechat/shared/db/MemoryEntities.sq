@@ -66,3 +66,6 @@ FROM memory_entities me
 INNER JOIN canonical_entities ce ON ce.id = me.entityId
 WHERE me.memoryId = ?
 ORDER BY CASE me.role WHEN 'subject' THEN 0 WHEN 'object' THEN 1 ELSE 2 END, ce.id;
+
+deleteOrphanedMemoryEntities:
+DELETE FROM memory_entities WHERE NOT EXISTS (SELECT 1 FROM memory_items WHERE memory_items.id=memory_entities.memoryId);

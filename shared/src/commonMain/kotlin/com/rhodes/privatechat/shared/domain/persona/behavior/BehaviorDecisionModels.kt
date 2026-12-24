@@ -175,14 +175,7 @@ object BehaviorDecisionRules {
         if (content.intent == "stay_silent" && content.initiative != "none") {
             return ContentValidation.Invalid("stay_silent_requires_initiative_none", "initiative=${content.initiative}")
         }
-        // 一致性 2：conflict_strategy=set_boundary ⇒ interaction_style ∈ {guarded, cold, formal}
-        if (content.conflictStrategy == "set_boundary" && content.interactionStyle !in setOf("guarded", "cold", "formal")) {
-            return ContentValidation.Invalid("set_boundary_forbids_warm_style", "style=${content.interactionStyle}")
-        }
-        // 一致性 3：intent=refuse ⇒ emotional_expression ∈ {restrained, flat}
-        if (content.intent == "refuse" && content.emotionalExpression !in setOf("restrained", "flat")) {
-            return ContentValidation.Invalid("refuse_requires_restrained_expression", "expression=${content.emotionalExpression}")
-        }
+        // Tone, refusal and boundaries are independent. Warm/playful boundaries remain explicit.
         // canon_constraints 结构化标记：forbid_<field>=<value>（设计 §7.4 canon 约束硬检查；未识别文本忽略）
         for (raw in canonConstraints) {
             val c = raw.trim()

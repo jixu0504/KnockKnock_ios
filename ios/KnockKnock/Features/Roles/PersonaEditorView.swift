@@ -55,7 +55,8 @@ struct PersonaEditorView: View {
         "independence": "独立", "coldness": "冷淡", "tsundere": "傲娇", "liveliness": "活泼",
         "reticence": "寡言", "rationality": "理性", "impulsiveness": "冲动", "clinginess": "黏人",
         "timidity": "胆小", "conscientiousness": "认真", "cheerfulness": "开朗",
-        "pessimism": "悲观", "cunning": "狡黠", "frankness": "直率"
+        "pessimism": "悲观", "cunning": "狡黠", "frankness": "直率", "curiosity": "好奇心",
+        "energy_resilience": "精力耐受", "social_resilience": "社交耐受"
     ]
     private func principleImportance(_ priority: Int) -> String {
         switch priority {

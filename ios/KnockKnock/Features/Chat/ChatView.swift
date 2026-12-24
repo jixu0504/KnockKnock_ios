@@ -48,6 +48,7 @@ struct ChatView: View {
     @State private var isEmojiPickerPresented = false
     /// T42：等待删除确认的消息（本地删除）
     @State private var pendingDeleteMessage: ChatMessage?
+    @State private var isClearHistoryPresented = false
     /// T55：聊天模式选择弹窗（线上 / 线下 / 导演）
     @State private var isModePickerPresented = false
     /// H3：心跳状态卡（点顶栏心跳指示器展开）
@@ -314,6 +315,7 @@ struct ChatView: View {
         )
         .onChange(of: pickedPhotoItem) { _, item in
             guard let item else { return }
+            let selectedRevision = model.timelineRevision
             Task {
                 do {
                     guard let data = try await item.loadTransferable(type: Data.self) else {
@@ -321,6 +323,7 @@ struct ChatView: View {
                         ImageSendLog.add("FAILED: PhotosPicker returned no data")
                         return
                     }
+                    guard model.timelineRevision == selectedRevision else { return }
                     SelfTestLog.add("chat image picker bytes=\(data.count)")
                     ImageSendLog.add("picker bytes=\(data.count)")
                     model.sendImage(data, caption: model.draft)
@@ -341,6 +344,16 @@ struct ChatView: View {
             isDestructive: true
         ) {
             confirmPendingDelete()
+        }
+        .knockConfirmDialog(
+            isPresented: $isClearHistoryPresented,
+            title: "清空这段私聊？",
+            message: "将删除本会话的全部聊天记录、存档和摘要，并停用由这些对话形成的记忆、印象与约定，后续聊天不再使用。角色人设、关系设置和知识库保留。此操作不可恢复。",
+            confirmTitle: "清空记录",
+            isDestructive: true
+        ) {
+            pickedPhotoItem = nil
+            model.clearHistory()
         }
         // T42 图片全屏查看
         .knockFullScreen(item: $model.fullscreenImage) { message in
@@ -391,7 +404,19 @@ struct ChatView: View {
                               activityRevision: model.activityRevision)
             Spacer(minLength: 0)
             modeChip
-                .padding(.trailing, KnockTokens.spacingS)
+            Menu {
+                Button(role: .destructive) { isClearHistoryPresented = true } label: {
+                    Label("清空聊天记录", systemImage: "trash")
+                }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(KnockTokens.textSecondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .disabled(!model.hasLoaded || model.isActionBusy || model.isLoadingHistory || model.isLoadingMore)
+            .accessibilityLabel("私聊选项")
         }
         .padding(.horizontal, KnockTokens.spacingM)
         .frame(minHeight: 54)

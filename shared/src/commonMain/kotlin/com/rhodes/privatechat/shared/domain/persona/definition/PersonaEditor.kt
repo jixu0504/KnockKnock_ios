@@ -112,7 +112,8 @@ internal class PersonaEditor(private val db: RhodesDatabase) {
                 token, number, versions, PersonaFields(profile.coreTraits, profile.values, profile.canonConstraints),
                 preview, raw != visible,
                 builtin = builtin?.let { PersonaFields(it.coreTraits, it.values, it.canonConstraints) },
-                activeBuiltin = active?.source == CharacterDefinitionSource.BUILTIN
+                activeBuiltin = active?.source == CharacterDefinitionSource.BUILTIN ||
+                    (active?.source == CharacterDefinitionSource.MIGRATED && profile == builtin)
             ))
         }
     } catch (e: Rejected) {

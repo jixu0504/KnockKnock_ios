@@ -32,7 +32,8 @@ class TempGroupPromptTest {
     }
 
     private fun tempOperators() = listOf(
-        Operator(id = "amiya", name = "阿米娅", intimacy = 60),
+        // 临时群提示词只读取显式 userRelation；intimacy 是 UI/关系层数值，不能隐式改变提示词。
+        Operator(id = "amiya", name = "阿米娅", intimacy = 60, userRelation = "熟悉"),
         Operator(id = "blaze", name = "煌", intimacy = 0),
     )
 
@@ -321,10 +322,10 @@ class TempGroupPromptTest {
         val injected = builders.build(tempGroupId, tempSession, tempOperators())
         assertTrue(injected.contains(TempGroupPromptTexts.TEMP_GROUP_PRIVATE_CONTEXT), injected)
         // 关系分档
-        assertEquals("熟悉", builders.relationshipLevel(Operator(id = "x", name = "X", intimacy = 60)))
+        assertEquals("熟悉", builders.relationshipLevel(Operator(id = "x", name = "X", intimacy = 60, userRelation = "熟悉")))
         assertEquals("陌生", builders.relationshipLevel(Operator(id = "y", name = "Y", intimacy = 0)))
         assertEquals(
-            "亲密（恋人）",
+            "恋人",
             builders.relationshipLevel(Operator(id = "z", name = "Z", intimacy = 90, userRelation = "恋人")),
         )
     }

@@ -283,10 +283,6 @@ class PrivatePromptAssembler(
         onStage("prompt_history_format_done")
 
         // —— 6. 四层系统消息拼接（oracle :3329-3394；T18 契约 13/14）——
-        val previousReplyShape = rawMsgs.asReversed()
-            .firstOrNull { !it.isMe && it.type == "ai_json" }
-            ?.let { previousReplyShape(it) }
-            .orEmpty()
         val previousTurnAdvance = continuityState?.turnAdvance.orEmpty().trim().take(40).takeIf { it.isNotBlank() && it != "无" }
         val behavior = settings.getCustomPromptModuleOrNull("behavior", "private", mode)
             ?: PromptModuleDefaults.behavior("private", mode, v2 = useEngineV2)
@@ -307,7 +303,18 @@ class PrivatePromptAssembler(
             replacements,
         )
         val legacyTagProtocol = if (isCustomTemplate) {
-            "【用户自定义表达补充】\n$customTagProtocol\n\n【应用固定输出协议，必须优先遵守】\n$requiredTagProtocol"
+            """
+            【用户自定义表达补充】
+            $customTagProtocol
+
+            【应用固定输出协议，必须优先遵守】
+            $requiredTagProtocol
+
+            【当前私聊结构兼容规则】
+            本协议优先，当前轮不要求采用任何一种旁白/台词组合。
+            若自定义内容或历史模板写有每轮必须旁白、固定段数、动作开头、台词结尾、交叉或配对，这些要求均视为历史格式，不得强制执行。
+            只输出有意义的自然片段；线下与导演模式可只写台词、只写旁白，或自然混合两者。
+            """.trimIndent()
         } else defaultTagProtocol
         val narrationProtocol = PromptModuleDefaults.narrationProtocol(mode)
         // PLF（运行时追加，不进模板）：仅当端口返回非空块时拼接，关闭时等于原 system 逐字节不变。
@@ -368,7 +375,8 @@ class PrivatePromptAssembler(
             val v2Values = LinkedHashMap<String, String>(mapOf(
                 PromptRegistry.ID_APP_FOUNDATION to safetyBoundary,
                 PrivatePromptSegments.ID_BEHAVIOR_BASE to behavior,
-                PromptRegistry.ID_PERSONA_IDENTITY to protocol,
+                PromptRegistry.ID_PERSONA_IDENTITY to if (personaCtx?.definition == null) protocol else
+                    "【启用的结构化人格档案】\n身份背景保留原人设。性格与表达发生冲突时，以当前启用档案的人格、价值观和行为方式为准，结合本轮状态自然表现。\n" + protocol,
                 PromptRegistry.ID_OUTPUT_CONTRACT to unifiedContract,
                 PrivatePromptSegments.ID_OUTPUT_NARRATION to narrationProtocol,
                 PrivatePromptSegments.ID_LANGUAGE_MODE to languageModeText,
@@ -434,9 +442,6 @@ class PrivatePromptAssembler(
             customRuntime ?: naturalRuntimeContext,
             if (customRuntime != null) knowledgeBaseReference else "",
             glossary,
-            previousReplyShape.takeIf { it.isNotBlank() }?.let {
-                "【上一轮回复形态（只用于换节奏，不要复述内容）】$it"
-            }.orEmpty(),
             previousTurnAdvance?.let {
                 "【上一轮已经说过的要点（禁止重复或换词改写）】$it"
             }.orEmpty(),
@@ -460,7 +465,7 @@ class PrivatePromptAssembler(
                         """
                         【输出要求】
                         第一行必须是【状态】。先依次输出【状态】【心情】【位置】【私聊回合状态】【当前主线】【用户本轮作用】【本轮承接】【本轮新增推进】【主线状态】【未收束事项】，字段只写短词组，不要写成句子。
-                        完成上述字段后，才输出${if (mode == "online") "【台词】" else "【旁白】和【台词】"}。
+                        完成上述字段后，线上模式输出【台词】；线下与导演模式按本轮情境输出【台词】、【旁白】或两者自然组合。
                         """.trimIndent()
                     },
                 ),
@@ -538,7 +543,7 @@ class PrivatePromptAssembler(
     """.trimIndent()
 
     /** oracle :3341-3381 默认标签协议（online/offline 双形态）。 */
-    private fun buildDefaultTagProtocol(mode: String, settings: SettingsRepository): String = """
+    private fun buildDefaultTagProtocol(mode: String, @Suppress("UNUSED_PARAMETER") settings: SettingsRepository): String = """
         |【回复格式】
         |- 只能输出规定的中文标签和正文，不要输出 JSON、Markdown、代码块、解释或额外前缀。
         |- 禁止输出任何 HTML/XML 标签，包括 <br>、<br/>、</br>、<p>、</p>、<div>、</div>；段落之间只使用普通换行。
@@ -548,42 +553,20 @@ class PrivatePromptAssembler(
         |- 【位置】写角色当前所在地点、可辨认位置或线上状态，必须不超过10字。
         |- 【本轮简述】写当前主线、已经发生的进展和未结束事项，必须不超过160字。
         |- 即使本轮没有明显变化，也必须填写这四项：状态填写“保持原状”或当前持续动作；心情填写最接近的情绪；位置沿用最近已确认位置，没有依据时填写“位置未明确”；本轮简述填写当前事实，不得省略。
-        |- 【旁白】写第三人称的可见动作、环境或即时场景变化；【台词】写角色实际说出口或发送给用户的话。至少一条【台词】。
+        |- 可见正文按情境使用【旁白】和【台词】标签；线上模式只能使用【台词】。
         |- ${if (mode == "online") """
-            |【线上台词数量与标签规则】
+            |【线上可见内容规则】
             |线上模式仍然必须先输出【状态】【心情】【位置】【本轮简述】，但禁止输出【旁白】；状态标签不是台词，不能省略。
-            |线上模式只能输出【台词】，不得输出【旁白】。本轮必须输出${settings.diaSegMin}~${settings.diaSegMax}段台词，每段${settings.diaMin}~${settings.diaMax}字。
-            |这里的一段台词就是应用中的一条独立聊天消息、一个独立气泡，不是同一气泡中的换行、空行、编号或两个自然段。
-            |每一段台词前必须单独输出一次【台词】标签；有N段台词就必须有N个【台词】标签。每个标签后只能写一段正文；下一段台词必须重新写【台词】标签。
-            |禁止在同一个【台词】标签下用空行、换行或多个自然段来凑段数。
-            |正确格式示例（2段）：【台词】第一段内容。【台词】第二段内容。
+            |正文至少有一段【台词】，可按自然停顿分成多段。每段标签对应一个显示片段；完整自然的一句话或一段连续表达不要为了增加气泡而拆开。
             |""".trimMargin() else """
-            |【段落数量、标签与编排规则】
-            |本轮必须输出${settings.narSegMin}~${settings.narSegMax}段【旁白】，每段${settings.narMin}~${settings.narMax}字；还必须输出${settings.diaSegMin}~${settings.diaSegMax}段【台词】，每段${settings.diaMin}~${settings.diaMax}字。
-            |每一段【旁白】或【台词】都是应用中的一个独立展示段。每段前必须单独写对应标签；有N段旁白就写N次【旁白】，有D段台词就写D次【台词】。每个标签后只能写一段正文，禁止用空行、换行、编号或多个自然段伪装成多段。
-            |先满足本轮设置的旁白数量和台词数量，再安排顺序。第一段应为【旁白】，最后一段必须为【台词】。
-            |除非本轮只有一段旁白，否则优先采用【旁白】→【台词】→【旁白】→【台词】的交叉顺序。
-            |不得为了凑段数无故换地点、切换时间、制造新事件或重复同一动作和同一句话。
+            |【可见内容组织】
+            |线下与导演模式可按情境选择只写【台词】、只写【旁白】，或自然组合两者；顺序与数量由当前互动决定，不设旁白/台词比例，也不要求末段必须是台词。
+            |只有能补充互动信息的可见动作、位置或场景变化才写【旁白】。说话内容只写进【台词】；一个标签对应一个自然片段，片段数量不代表需要扩写。
+            |每个标签片段在应用中单独显示。不要为增加气泡、凑段数或达到字数拆开完整自然表达；也不要添加无意义动作、重复细节或无依据的场景变化。
             |""".trimMargin()}
-        |- 完整格式示例（仅模仿标签、顺序和写法，不要照抄示例剧情）：
-        |- 【状态】整理木盒
-        |- 【心情】害羞
-        |- 【位置】帐篷内
-        |- 【本轮简述】用户提出想去角色房间，角色犹豫后同意带用户进去。
-        |- 【旁白】角色攥紧手里的木盒，视线躲闪了一下。
-        |- 【台词】那、那你跟我来吧……但是不许笑我。
+        |- 正文只选本轮有用的表达片段；格式规则不要求复用任何固定组合。
         |- 不要输出任何未定义标签或标签外解释。
     """.trimMargin()
-
-    /** oracle :3597-3601（previousReplyShape）。 */
-    private fun previousReplyShape(message: ChatMessage): String = runCatching {
-        val parsed = codec.normalize(message.content)
-        val segments = parsed.segments.orEmpty().filter { it.content.isNotBlank() }
-        if (segments.isEmpty()) return@runCatching ""
-        val shape = segments.joinToString("→") { if (it.type.equals("narration", true)) "旁白" else "台词" }
-        val dialogueChars = segments.filterNot { it.type.equals("narration", true) }.sumOf { it.content.length }
-        "$shape（台词共${dialogueChars}字${if (dialogueChars <= 30) "，偏短促" else ""}）"
-    }.getOrDefault("")
 
     /** oracle :3667-3672 —— 一轮从用户消息开始，含其后全部角色输出。 */
     private fun recentPrivateRounds(messages: List<ChatMessage>, roundLimit: Int): List<ChatMessage> {

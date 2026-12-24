@@ -140,7 +140,7 @@ class ProactiveDeliveryService(
 
     // Single volatile draft, serialized by AutomationBridge. No generated content in settings or notification payloads.
     private data class Draft(val entry: DailyContentPlanner.DailyPlanEntry, val input: ProactiveGenerationInput,
-        val session: String, val agenda: String?, val result: ProactiveGenerationResult.Success)
+        val session: String, val agenda: String?, val timelineEpoch: Long, val result: ProactiveGenerationResult.Success)
     private var draft: Draft? = null
     private var attempted: Pair<String,Long>? = null
 
@@ -181,6 +181,7 @@ class ProactiveDeliveryService(
         }
         val session = store.getSession(op.id)
             ?: return DeliveryOutcome.Skipped("no_session", "没有会话")
+        val timelineEpoch = settings.getMemoryTimelineEpoch(session.id)
         val agenda = agendaVersion?.invoke(op.id,nowMs)
         if (agenda == "busy") return DeliveryOutcome.Skipped("busy","约定期间不打扰")
         val messages = store.getMessages(session.id).filter { it.type != "system" }
@@ -273,8 +274,9 @@ class ProactiveDeliveryService(
                 draft = null
                 val output = generator.generate(input)
                 if (output is ProactiveGenerationResult.Success && output.json.length <= 32768 &&
-                    settings.autoAiEnabled && settings.getBoolean("proactive_prepare_early",false)) {
-                    draft = Draft(entry,input,session.id,agenda,output)
+                    settings.autoAiEnabled && settings.getBoolean("proactive_prepare_early",false) &&
+                    settings.getMemoryTimelineEpoch(session.id) == timelineEpoch) {
+                    draft = Draft(entry,input,session.id,agenda,timelineEpoch,output)
                 }
                 return DeliveryOutcome.Skipped("draft","仅准备，不投递")
             }
@@ -282,7 +284,7 @@ class ProactiveDeliveryService(
             val cached = draft?.takeIf { it.entry == entry }
             if (cached != null || (draft?.entry?.at ?: Long.MAX_VALUE) < nowMs-300000L) draft = null
             val reuse = cached?.takeIf {
-                nowMs-entry.at in 0..300000L && it.session == session.id && it.agenda == agenda &&
+                nowMs-entry.at in 0..300000L && it.session == session.id && it.agenda == agenda && it.timelineEpoch == timelineEpoch &&
                     settings.getBoolean("proactive_prepare_early",false) && it.input.copy(nowLabel=input.nowLabel) == input
             }
             val generated = try {
@@ -294,10 +296,11 @@ class ProactiveDeliveryService(
             }
 
             return when (generated) {
-                is ProactiveGenerationResult.Success -> {
+                is ProactiveGenerationResult.Success -> com.rhodes.privatechat.shared.domain.chat.ConversationTimeline.edit(session.id) {
                     val finished = deliveryClock?.invoke() ?: nowMs
                     val (finalTotal, finalRole) = effectiveCounts()
-                    if (finished < nowMs || AutomationTiming.stale(entry,finished) ||
+                    if (settings.getMemoryTimelineEpoch(session.id) != timelineEpoch ||
+                        finished < nowMs || AutomationTiming.stale(entry,finished) ||
                         DailyContentPlanner.cycleId(finished,timeZone) != cycle ||
                         !settings.autoAiEnabled || !settings.idleProactiveChatEnabled ||
                         !settings.getOperatorMsgPermission(op.id) ||
@@ -311,7 +314,7 @@ class ProactiveDeliveryService(
                         store.getMessages(session.id).lastOrNull { it.type != "system" } != last ||
                         agendaVersion?.invoke(op.id,finished) != agenda) {
                         store.completeDelivery(deliveryId,finished)
-                        return DeliveryOutcome.Skipped("changed","会话、日程或发送条件已变化")
+                        return@edit DeliveryOutcome.Skipped("changed","会话、日程或发送条件已变化")
                     }
                     startedWrite = true
                     val messageId = store.commitAiJsonDelivery(

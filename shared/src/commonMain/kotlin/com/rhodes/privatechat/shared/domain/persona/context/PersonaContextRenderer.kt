@@ -3,6 +3,7 @@ package com.rhodes.privatechat.shared.domain.persona.context
 import com.rhodes.privatechat.shared.domain.persona.behavior.BehaviorDecisionContent
 import com.rhodes.privatechat.shared.domain.persona.behavior.DecisionStatus
 import com.rhodes.privatechat.shared.domain.persona.behavior.StateProposal
+import com.rhodes.privatechat.shared.domain.persona.behavior.ResourceExpressionPolicy
 import kotlin.math.abs
 
 /**
@@ -102,7 +103,7 @@ object PersonaContextRenderer {
             if (emotions.isNotEmpty()) {
                 lines += "当前情绪：" + emotions.joinToString("、") { "${it.type.trim()} ${fmt(it.intensity)}" }
             }
-            lines += "精力：${fmt(g.energy.coerceIn(0.0, 1.0))}｜社交电量：${fmt(g.socialBattery.coerceIn(0.0, 1.0))}"
+            lines += energyBody(context)
         }
         if (s != null) {
             lines += "会话张力：${fmt(s.tension.coerceIn(0.0, 1.0))}"
@@ -143,8 +144,21 @@ object PersonaContextRenderer {
 
     /** state.energy 段（精力/社交电量）。 */
     fun renderStateEnergy(context: PersonaContext): String {
+        if (context.runtimeGlobal == null) return ""
+        return "【角色当前精力状态】\n" + energyBody(context)
+    }
+
+    private fun energyBody(context: PersonaContext): String {
         val g = context.runtimeGlobal ?: return ""
-        return "【角色当前精力状态】\n精力：${fmt(g.energy.coerceIn(0.0, 1.0))}｜社交电量：${fmt(g.socialBattery.coerceIn(0.0, 1.0))}"
+        val profile = context.definition?.profile
+        val energy = ResourceExpressionPolicy.energyImpact(profile)
+        val social = ResourceExpressionPolicy.socialImpact(profile)
+        val notes = listOfNotNull(
+            if (energy < 1.0) "疲惫对表达的影响按通常的${kotlin.math.round(energy * 100).toInt()}%把握" else null,
+            if (social < 1.0) "社交疲惫影响按${kotlin.math.round(social * 100).toInt()}%把握" else null,
+        )
+        return "精力：${fmt(g.energy.coerceIn(0.0, 1.0))}｜社交电量：${fmt(g.socialBattery.coerceIn(0.0, 1.0))}" +
+            if (notes.isEmpty()) "" else "\n${notes.joinToString("，")}。保留原有语气和温度，极度疲惫仍可休息；这些数值不代表关系或意愿。"
     }
 
     // ---------- BehaviorDecision ----------

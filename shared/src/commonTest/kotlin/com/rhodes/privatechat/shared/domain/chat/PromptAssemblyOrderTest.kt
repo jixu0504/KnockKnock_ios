@@ -80,7 +80,7 @@ class PromptAssemblyOrderTest {
     }
 
     @Test
-    fun segmentBudgetSettings_reachPromptRules() = runBlocking {
+    fun legacyPrivateSegmentSettingsDoNotConstrainNaturalOutput() = runBlocking {
         val (harness, assembler) = harness()
         // 先写 max 再写 min：避免 repo 的 coerceIn(min<=max) 把 min 压到旧 max
         harness.settingsRepository.diaSegMax = 6
@@ -94,13 +94,83 @@ class PromptAssemblyOrderTest {
 
         val online = assembler.build(PromptBuildRequest(session = session, userContent = "嗯。", mode = "online"))
         val onlineSystem = online.first { it.role == "system" }.content
-        assertTrue(onlineSystem.contains("4 到 6 段台词") || onlineSystem.contains("4~6段台词"), "线上模式缺少台词段数规则")
-        assertTrue(onlineSystem.contains("12 到 321 字") || onlineSystem.contains("12~321字"), "线上模式缺少台词字数规则")
+        assertTrue(onlineSystem.contains("正文至少有一段【台词】"), "线上模式应保留非空台词底线")
+        assertTrue(!onlineSystem.contains("4~6段台词") && !onlineSystem.contains("12~321字"), "旧设置不应规定线上段数与字数")
 
         val offline = assembler.build(PromptBuildRequest(session = session, userContent = "好呀。", mode = "offline"))
         val offlineSystem = offline.first { it.role == "system" }.content
-        assertTrue((offlineSystem.contains("2 到 5 段【旁白】") && offlineSystem.contains("55 到 222 字")) || offlineSystem.contains("2~5段【旁白】，每段55~222字"), "线下模式缺少旁白预算规则")
-        assertTrue((offlineSystem.contains("4 到 6 段【台词】") && offlineSystem.contains("12 到 321 字")) || offlineSystem.contains("4~6段【台词】，每段12~321字"), "线下模式缺少台词预算规则")
+        assertTrue(offlineSystem.contains("只写【台词】、只写【旁白】"), "线下模式应允许任一类型独立出现")
+        assertTrue(offlineSystem.contains("不设旁白/台词比例") && offlineSystem.contains("不要求末段必须是台词"))
+        assertTrue(!offlineSystem.contains("2~5段【旁白】") && !offlineSystem.contains("4~6段【台词】"), "旧设置不应规定线下段数")
+        assertTrue(!offlineSystem.contains("55~222字") && !offlineSystem.contains("12~321字"), "私聊不应按每段字数强制扩写")
+    }
+
+    @Test
+    fun offlineAndDirectorModesKeepNarrationOptionalAcrossEngines() = runBlocking {
+        val (harness, assembler) = harness()
+        harness.settingsRepository.promptEngineV2Enabled = true
+        assertEquals(0, harness.settingsRepository.narSegMin)
+        assertEquals(0, harness.settingsRepository.narMin)
+        val natural = assembler.build(PromptBuildRequest(session = session, userContent = "好呀。", mode = "offline"))
+            .first { it.role == "system" }.content
+        assertTrue(natural.contains("可按情境选择只写【台词】、只写【旁白】"))
+        assertTrue(natural.contains("不要为增加气泡、凑段数或达到字数拆开完整自然表达"))
+        assertTrue(!natural.contains("每轮至少输出一段【旁白】"))
+
+        harness.settingsRepository.promptEngineV2Enabled = false
+        val legacy = assembler.build(PromptBuildRequest(session = session, userContent = "好呀。", mode = "offline"))
+            .first { it.role == "system" }.content
+        assertTrue(legacy.contains("只写【台词】、只写【旁白】"))
+        assertTrue(legacy.contains("不要为增加气泡、凑段数或达到字数拆开完整自然表达"))
+        assertTrue(legacy.contains("历史消息用于理解事实、称呼和未完话题，不是措辞、篇幅或旁白密度的范本"))
+
+        val directorLegacy = assembler.build(PromptBuildRequest(session = session, userContent = "好呀。", mode = "director"))
+        val directorLegacySystem = directorLegacy.first { it.role == "system" }.content
+        val directorTail = directorLegacy.last().content
+        assertTrue(directorLegacySystem.contains("只写【台词】、只写【旁白】"))
+        assertTrue(!directorTail.contains("【旁白】和【台词】"), "旧尾部不能再次要求两种片段同时出现")
+        assertTrue(directorTail.contains("按本轮情境输出【台词】、【旁白】或两者自然组合"))
+
+        harness.settingsRepository.promptEngineV2Enabled = true
+        harness.settingsRepository.narSegMin = 1
+        val configured = assembler.build(PromptBuildRequest(session = session, userContent = "你手冷吗？", mode = "offline"))
+            .first { it.role == "system" }.content
+        assertTrue(configured.contains("可按情境选择只写【台词】、只写【旁白】"))
+        assertTrue(!configured.contains("1~3段【旁白】"), "保存的旧值也不能恢复固定结构")
+
+        val directorV2 = assembler.build(PromptBuildRequest(session = session, userContent = "好呀。", mode = "director"))
+            .first { it.role == "system" }.content
+        assertTrue(directorV2.contains("不设旁白/台词比例"))
+        assertTrue(directorV2.contains("不要求末段必须是台词"))
+    }
+
+    @Test
+    fun currentContractOverridesFixedShapeTextInLegacyCustomProtocol() = runBlocking {
+        val (harness, _) = harness()
+        harness.settingsRepository.saveCustomPromptTemplate("private", "director", "你是{{OPERATOR_NAME}}。", 41)
+        harness.settingsRepository.savePromptModule(
+            "protocol", "private", "director",
+            "旧要求：每轮必须先旁白再台词，最后一段必须是台词。", 41,
+        )
+        val assembler = PrivatePromptAssembler(
+            store = harness.store,
+            settings = harness.settingsRepository,
+            codec = DefaultReplyCodec(),
+            clock = harness.clock,
+        )
+
+        val system = assembler.build(PromptBuildRequest(session = session, userContent = "继续。", mode = "director"))
+            .first { it.role == "system" }.content
+
+        assertTrue(system.contains("旧要求：每轮必须先旁白再台词"))
+        assertTrue(system.contains("本协议优先，当前轮不要求采用任何一种旁白/台词组合"))
+        assertTrue(system.contains("只输出有意义的自然片段"))
+
+        harness.settingsRepository.promptEngineV2Enabled = true
+        val v2System = assembler.build(PromptBuildRequest(session = session, userContent = "继续。", mode = "director"))
+            .first { it.role == "system" }.content
+        assertTrue(v2System.contains("这些仅适用于历史格式；本协议优先，当前轮不要求采用任何一种组合"))
+        assertTrue(v2System.contains("不设旁白/台词比例"))
     }
 
     @Test
@@ -172,7 +242,7 @@ class PromptAssemblyOrderTest {
     }
 
     @Test
-    fun settingsDrivenSegmentCounts_renderIntoTagProtocol() = runBlocking {
+    fun savedPrivateSegmentCountDoesNotEnterTagProtocol() = runBlocking {
         val (harness, _) = harness()
         harness.settingsRepository.diaSegMin = 3
         harness.settingsRepository.diaSegMax = 5
@@ -181,6 +251,7 @@ class PromptAssemblyOrderTest {
         )
         val messages = assembler.build(PromptBuildRequest(session = session, userContent = "你好", mode = "online"))
         val system = messages.first { it.role == "system" }.content
-        assertTrue(system.contains("本轮必须输出3~5段台词"))
+        assertTrue(system.contains("正文至少有一段【台词】"))
+        assertTrue(!system.contains("3~5段台词"))
     }
 }

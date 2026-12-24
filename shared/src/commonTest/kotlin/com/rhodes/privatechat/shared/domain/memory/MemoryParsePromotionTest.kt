@@ -59,7 +59,8 @@ class MemoryParsePromotionTest {
         )
         val topic = rules().pickPromotionTopic(l1, threshold = 20)
         assertNotNull(topic, "归并后应达到结构化组门 3 条")
-        assertEquals("fact:positive:user|prefer|美式咖啡", topic!!.topicKey)
+        // 限定词不一致时保留主题汇总键，避免把「每天一杯」等条件误写成无条件偏好。
+        assertEquals("fact:positive:user|prefer|汇总", topic!!.topicKey)
         assertEquals(3, topic.items.size)
     }
 
@@ -314,7 +315,7 @@ class MemoryParsePromotionTest {
         assertFalse(r.isStableEnoughForL3(stableItems(2, 0, maxImportance = 60)), "不足 3 条且无 importance≥85 → 拒绝")
         assertTrue(r.isStableEnoughForL3(stableItems(2, 0, maxImportance = 90)), "2 条但含 importance≥85 可通过")
         assertTrue(r.isStableEnoughForL3(stableItems(3, 4)), "3 天跨度（size=3 → span=4 天）")
-        assertFalse(r.isStableEnoughForL3(stableItems(3, 1)), "3 条、跨度 1 天、无 90 分 → 拒绝")
+        assertTrue(r.isStableEnoughForL3(stableItems(3, 1)), "同一日内 3 条稳定类型证据可通过")
         assertTrue(r.isStableEnoughForL3(stableItems(4, 1)), "≥4 条")
         assertTrue(r.isStableEnoughForL3(stableItems(3, 1, maxImportance = 95)), "含 importance≥90")
         val eventOnly = (1..5).map { item(it.toLong(), "event", "事件内容${it}", created = now - it * 86_400_000L) }

@@ -4,13 +4,14 @@ import com.rhodes.privatechat.shared.domain.persona.behavior.BehaviorSignal
 import com.rhodes.privatechat.shared.domain.persona.behavior.DecisionPhase
 import com.rhodes.privatechat.shared.domain.persona.behavior.SignalTypes
 
-/** Local candidate detection, followed by optional single-turn disambiguation. */
+/** Local candidates followed by optional, bounded same-session disambiguation. */
 internal class ConversationSignalProvider(
     private val enabled: () -> Boolean = { false },
     client: SemanticSignalClient = SemanticSignalClient.NONE,
+    recentContext: suspend (PersonaTurnEvent) -> List<SemanticContextLine> = { emptyList() },
 ) : PersonaSignalProvider {
     private val local = DeterministicSignalProvider()
-    private val semantic = SemanticSignalProvider(client, policy = SemanticSignalPolicy(
+    private val semantic = SemanticSignalProvider(client, recentContext = recentContext, policy = SemanticSignalPolicy(
         minConfidence = 0.85, maxSignals = 1, timeoutMs = 525,
         allowedSurfaces = setOf(PersonaContextRequest.SURFACE_PRIVATE),
     ))

@@ -44,8 +44,9 @@ class PromptCacheLayerTest {
         assertTrue(protocol.contains("亲密邀约"))
         assertTrue(protocol.contains("成人互动请求"))
         assertTrue(protocol.contains("必须在本轮【旁白】或【台词】中有直接对应"))
-        assertTrue(protocol.contains("【输出格式示例"))
-        assertTrue(protocol.contains("【当前主线】<当前正在处理的主线>"))
+        val offlineProtocol = PromptModuleDefaults.outputProtocol("private", "offline")
+        assertTrue(offlineProtocol.contains("片段顺序服从角色当前表达"))
+        assertTrue(offlineProtocol.contains("不要为了与上一轮不同而更换结构"))
     }
 
     @Test
@@ -75,24 +76,37 @@ class PromptCacheLayerTest {
         assertTrue(protocol.contains("用户昵称"))
         assertTrue(protocol.contains("第一人称"))
         assertTrue(protocol.contains("内部推断"))
-        assertTrue(protocol.contains("旁白】与紧接的【台词】必须相关，但不得表达同一信息"))
-        assertTrue(protocol.contains("同义重复"))
-        assertTrue(protocol.contains("即时反应对"))
-        assertTrue(protocol.contains("第一段可见内容必须是【旁白】"))
+        assertTrue(protocol.contains("旁白与台词各自只表达当前互动需要的信息"))
+        assertTrue(protocol.contains("换词重复"))
+        assertTrue(protocol.contains("无需配对"))
         assertEquals("", PromptModuleDefaults.narrationProtocol("online"))
     }
 
     @Test
-    fun offlineProtocolsRequireInterleavedNarrationAndDialogue() {
+    fun offlineAndDirectorProtocolsDoNotRequireNarrationPairing() {
         val privateProtocol = PromptModuleDefaults.outputProtocol("private", "offline")
         val groupProtocol = PromptModuleDefaults.outputProtocol("group", "director")
 
-        assertTrue(privateProtocol.contains("交叉排列"))
-        assertTrue(groupProtocol.contains("交叉"))
-        assertTrue(privateProtocol.contains("无法完全交叉"))
-        assertTrue(groupProtocol.contains("无法完全交叉"))
+        assertTrue(privateProtocol.contains("不规定片段数量、顺序、比例或最低字数"))
+        assertTrue(privateProtocol.contains("不要为增加气泡而拆开自然表达"))
+        assertTrue(!privateProtocol.contains("交叉排列"))
+        assertTrue(groupProtocol.contains("按当前场景决定是否需要【旁白】"))
+        assertTrue(groupProtocol.contains("不要求首尾位置、固定顺序、交叉或配对"))
+        assertTrue(!groupProtocol.contains("默认采用【旁白】"))
+        assertTrue(!groupProtocol.contains("每轮至少输出一段旁白"))
         assertTrue(privateProtocol.contains("可以原样朗读"))
         assertTrue(privateProtocol.contains("场景仍在继续"))
+    }
+
+    @Test
+    fun shippedRuntimeTemplatesDoNotReintroduceRetiredPrivateShapeRules() {
+        listOf("offline", "director").forEach { mode ->
+            val template = PromptTemplates.get("private", mode)
+            assertFalse(template.contains("第一段必须是"), "private/$mode must not force a first segment")
+            assertFalse(template.contains("最后一段必须是"), "private/$mode must not force a last segment")
+            assertFalse(template.contains("旁白 → 台词"), "private/$mode must not force narration/dialogue alternation")
+            assertFalse(template.contains("至少输出一条旁白"), "private/$mode must not force narration")
+        }
     }
 
     @Test
@@ -386,7 +400,7 @@ class PromptCacheLayerTest {
     }
 
     @Test
-    fun groupOfflineRulesKeepFaceToFaceMediumAndRequireNarrationByPrompt() {
+    fun groupOfflineRulesKeepFaceToFaceMediumAndLeaveNarrationOptional() {
         val offlineTemplate = PromptTemplates.get("group", "offline")
         val directorTemplate = PromptTemplates.get("group", "director")
         val behavior = PromptModuleDefaults.behavior("group", "offline")
@@ -395,8 +409,9 @@ class PromptCacheLayerTest {
         assertTrue(offlineTemplate.contains("线上群消息"))
         assertTrue(directorTemplate.contains("线上群消息"))
         assertTrue(behavior.contains("消息提示音"))
-        assertTrue(protocol.contains("每轮至少输出一段旁白"))
-        assertTrue(protocol.contains("第一段可见内容必须是【旁白】"))
+        assertTrue(protocol.contains("按当前场景决定是否需要【旁白】"))
+        assertTrue(!protocol.contains("每轮至少输出一段旁白"))
+        assertTrue(!protocol.contains("第一段可见内容必须是【旁白】"))
     }
 
     @Test
@@ -406,11 +421,12 @@ class PromptCacheLayerTest {
     }
 
     @Test
-    fun groupProtocolRequiresAllMembersAndAtLeastOneNarration() {
+    fun groupProtocolRequiresAllMembersButLeavesNarrationOptional() {
         val protocol = PromptModuleDefaults.outputProtocol("group", "offline")
 
         assertTrue(protocol.contains("每位当前成员本轮都必须发言"))
-        assertTrue(protocol.contains("每轮至少输出一段旁白"))
+        assertTrue(protocol.contains("按当前场景决定是否需要【旁白】"))
+        assertTrue(!protocol.contains("每轮至少输出一段旁白"))
         assertTrue(protocol.contains("不得只换词重复前一位成员"))
     }
 

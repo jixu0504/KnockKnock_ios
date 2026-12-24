@@ -80,7 +80,7 @@ gradle :shared:macosArm64Test
 
 在 `ios/KnockKnock.xcodeproj` 中使用 `KnockKnockBeta` scheme 做隔离测试。独立测试版显示为「敲敲β」，Bundle ID 为 `com.xsbcjx.knockknock.beta`。真机测试前请确认签名和数据容器都与既有安装隔离。
 
-0.7.1 候选的最后一轮离线专项为 **46/46 通过**；全量 **1,442/1,449 通过**，剩余 7 项是已知历史失败。真实模型表现、耗电和长期运行仍待验收。反馈时请附版本与构建号、复现步骤和脱敏截图。
+开发协作与目录导航见 [协作手册](docs/AGENT_COLLABORATION.md)，待办和测试基线见 [0.7.1 验收记录](docs/0.7.1.md)。真实模型表现、耗电和长期运行仍待验收。反馈时请附版本与构建号、复现步骤和脱敏截图。
 
 ## 致谢与许可
 

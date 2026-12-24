@@ -19,6 +19,15 @@ import Shared
 extension AppGraphClient {
     // MARK: - 消息操作（对齐 Android ChatViewModel 同名入口）
 
+    func clearPrivateChatHistory(sessionId: String) async -> String? {
+        await withCheckedContinuation { continuation in
+            chatEngineBridge.clearPrivateChatHistory(sessionId: sessionId) { error in
+                assertMainQueue("clearPrivateChatHistory")
+                continuation.resume(returning: error)
+            }
+        }
+    }
+
     /// 撤回整条消息；segmentIndex 非 nil 时走引擎 recallMessageSegment（全段撤回 → 引擎删整条）。
     func recallMessage(sessionId: String, messageId: Int64, segmentIndex: Int32? = nil) async -> String? {
         await withCheckedContinuation { continuation in
