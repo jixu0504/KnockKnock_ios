@@ -99,6 +99,15 @@ class PromptCacheLayerTest {
     }
 
     @Test
+    fun directorGuidancePrefersConciseCharacterfulNarration() {
+        val guidance = PromptModuleDefaults.behavior("private", "director", v2 = true)
+        assertTrue(guidance.contains("简单、温和、能体现角色性格的短句"))
+        assertTrue(guidance.contains("自由交错"))
+        assertTrue(guidance.contains("不设固定开头、结尾、段数、比例或排列"))
+        assertFalse(guidance.contains("旁白 → 台词 → 旁白 → 台词"))
+    }
+
+    @Test
     fun shippedRuntimeTemplatesDoNotReintroduceRetiredPrivateShapeRules() {
         listOf("offline", "director").forEach { mode ->
             val template = PromptTemplates.get("private", mode)
