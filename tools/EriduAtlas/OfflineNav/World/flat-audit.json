@@ -1,0 +1,68 @@
+{
+  "waterComponents": 2,
+  "airRoutesCrossingHollows": [],
+  "buildingsInRemovedWildfireExtension": [],
+  "paths": 7761,
+  "places": 2128,
+  "buildings": 2706,
+  "buildingsInMacroWater": [],
+  "roseAnchorOutsideScamore": true,
+  "oldRoutingChanged": false,
+  "publicTransport": [
+    {
+      "id": "T1",
+      "stations": 9,
+      "basis": "invented"
+    },
+    {
+      "id": "T2",
+      "stations": 7,
+      "basis": "invented"
+    },
+    {
+      "id": "B1",
+      "stations": 4,
+      "basis": "invented"
+    },
+    {
+      "id": "A1",
+      "stations": 2,
+      "basis": "invented"
+    },
+    {
+      "id": "A2",
+      "stations": 2,
+      "basis": "invented"
+    },
+    {
+      "id": "A3",
+      "stations": 2,
+      "basis": "invented"
+    },
+    {
+      "id": "W1",
+      "stations": 2,
+      "basis": "invented"
+    },
+    {
+      "id": "W2",
+      "stations": 2,
+      "basis": "invented"
+    },
+    {
+      "id": "W3",
+      "stations": 2,
+      "basis": "invented"
+    },
+    {
+      "id": "W4",
+      "stations": 2,
+      "basis": "invented"
+    }
+  ],
+  "limitations": [
+    "Transit geometry is schematic and not routable",
+    "Local game geography has not been independently verified in this iteration",
+    "Lowland water classification follows user clarification, detailed shorelines are interpreted"
+  ]
+}

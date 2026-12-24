@@ -1,0 +1,1 @@
+im.resize((1200,800)).save('city.jpg',quality=92)

@@ -1,0 +1,62 @@
+ // Transit infrastructure is a separate, explicitly fictional layer.
+ if($('transit').checked&&alpha<.7){
+  ctx.save()
+  for(let m of D.metro){
+   const ps=m.points.map(p=>pointAt(...p))
+   ctx.beginPath();ps.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y))
+   ctx.lineJoin=ctx.lineCap='round'
+   ctx.strokeStyle=dark?'#132330':'#ffffff';ctx.lineWidth=z<2?5:7;ctx.stroke()
+   ctx.strokeStyle=m.color;ctx.lineWidth=z<2?2.7:4;ctx.stroke()
+  }
+  const done=new Set()
+  for(let m of D.metro)for(let st of m.stations){
+   if(done.has(st.name))continue;done.add(st.name)
+   let [u,v]=pointAt(st.x,st.y)
+   if(u<-30||u>W+30||v<-30||v>H+30)continue
+   const poi=D.pois.find(p=>p.name===st.name+'站')
+   const transfer=D.metro.filter(l=>l.stations.some(s=>s.name===st.name)).length>1
+   ctx.beginPath();ctx.arc(u,v,transfer?5.5:3.8,0,Math.PI*2);ctx.fillStyle=dark?'#1e2b38':'white';ctx.fill();ctx.strokeStyle=transfer?(dark?'#b8c5d0':'#405667'):m.color;ctx.lineWidth=2;ctx.stroke()
+   if(poi)hitTargets.push({x:u,y:v,w:24,h:24,p:poi})
+   if(z>1.8&&!blocked(u,v-15,70,19)&&!taken.some(([a,b,w,h])=>Math.abs(a-u)<(w+70)/2&&Math.abs(b-v+15)<(h+20)/2)){
+    ctx.font='600 11px'+css;ctx.textAlign='center';ctx.textBaseline='middle'
+    ctx.strokeStyle=dark?'#242b35':'#fff';ctx.lineWidth=3.5;ctx.strokeText(st.name,u,v-16);ctx.fillStyle=dark?'#c5d2df':'#465e72';ctx.fillText(st.name,u,v-16)
+    taken.push([u,v-16,70,20])
+   }
+  }ctx.restore()
+ }
+ // Existing district names are interactive, with a record of what is inferred.
+ if($('texts').checked&&alpha<.65){
+  if(z<2.8){
+   for(let p of D.pois.filter(p=>p.category==='地区')){
+    let [u,v]=pointAt(p.x,p.y);hitTargets.push({x:u,y:v,w:110,h:38,p})
+   }
+  }
+  // Neighborhood titles and invented road labels are intentionally secondary.
+  if(z>1.5&&z<5&&$('extras').checked)for(let [x,y,n] of D.neighborhoods)title(x,y,n,'area')
+  if(z>3.7&&$('extras').checked)for(let [x,y,n,angle] of D.streetLabels){
+   let [u,v]=pointAt(x,y);if(blocked(u,v,65,20))continue
+   ctx.save();ctx.translate(u,v);ctx.rotate(angle*Math.PI/180);ctx.font='11px'+css;ctx.textAlign='center';ctx.fillStyle=dark?'#93a4b5':'#82909b';ctx.fillText(n,0,0);ctx.restore()
+  }
+  let candidates=D.pois.filter(p=>p.category!=='地铁'&&p.category!=='地区'&&(p.basis!=='invented'||$('extras').checked)&&(!p.floor||p.floor===F))
+  candidates.sort((a,b)=>(a.id===activePOI?.id?-100:0)-(b.id===activePOI?.id?-100:0)+(a.basis==='invented'?10:0)-(b.basis==='invented'?10:0))
+  for(let p of candidates){
+   let active=p.id===activePOI?.id,[u,v]=pointAt(p.x,p.y)
+   let threshold=p.basis==='invented'?1.5:1.05
+   if((K<threshold||z<2.2)&&!active||blocked(u,v,75,47)||u<-100||u>W+100||v<-40||v>H+40)continue
+   ctx.font='600 12px'+css;ctx.textAlign='center';ctx.textBaseline='middle'
+   let w=Math.max(26,ctx.measureText(p.name).width+14),h=42
+   if(!active&&taken.some(([a,b,m,n])=>Math.abs(a-u)<(m+w)/2&&Math.abs(b-(v+10))<(n+h)/2))continue
+   taken.push([u,v+10,w,h])
+   const cat=p.category,c=cat==='餐饮'?'#d9893e':cat==='医疗'?'#d46a74':cat==='公园'?'#5c9e74':cat==='工业'?'#8190a3':cat==='交通'?'#438fca':cat==='商店'?'#699dbd':cat==='住宅'?'#8a8fae':'#8c7fb4'
+   ctx.beginPath();ctx.arc(u,v,active?11:8,0,Math.PI*2);ctx.fillStyle=c;ctx.fill();ctx.strokeStyle=dark?'#263747':'white';ctx.lineWidth=1.5;ctx.stroke()
+   ctx.fillStyle='white';ctx.font='bold 10px'+css
+   let sym=cat==='餐饮'?'食':cat==='医疗'?'+':cat==='公园'?'♧':cat==='交通'?'P':cat==='商店'?'店':cat==='工业'?'工':cat==='住宅'?'居':'•';ctx.fillText(sym,u,v+.5)
+   ctx.font='600 12px'+css;ctx.strokeStyle=dark?'#242b35':'#ffffff';ctx.lineWidth=3.5;ctx.strokeText(p.name,u,v+20);ctx.fillStyle=dark?'#c1d1df':c;ctx.fillText(p.name,u,v+20)
+   hitTargets.push({x:u,y:v+10,w:Math.max(w,30),h:44,p})
+  }
+ }
+ if(activePOI){
+  let [u,v]=pointAt(activePOI.x,activePOI.y)
+  ctx.beginPath();ctx.arc(u,v,16,0,Math.PI*2);ctx.strokeStyle=dark?'#9bc7ff':'#247ee8';ctx.lineWidth=2;ctx.stroke()
+ }
+

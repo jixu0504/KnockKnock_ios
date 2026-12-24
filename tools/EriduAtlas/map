@@ -1,0 +1,1381 @@
+{
+  "format": 1,
+  "checked": "2026-11-06",
+  "about": "Zenless Zone Zero's collectibles, area by area, on 24 maps drawn in the game's own style: the New Eridu streets, Waifei Peninsula, the Hollows of Aerospace City and Roscaelifer's Restricted Areas. 422 spots in all: every Mini Cargo Truck, the HIA Commemorative Coins and Bangboo in need for each time of day, and the Locked Boxes and Phantom Terminals of Roscaelifer. Pick an area above the map, switch its parts with the buttons on it, and point at anything for what it is.",
+  "credits": [
+    {
+      "text": "Map pictures and every spot: the hand-drawn maps of 绳网情报站, miHoYo's Zenless Zone Zero wiki on miyoushe, through",
+      "link": "baike.mihoyo.com",
+      "url": "https://baike.mihoyo.com/zzz/wiki/channel/map/2/97"
+    },
+    {
+      "text": "English names from HoYoverse's update notes, through",
+      "link": "HoYoLAB",
+      "url": "https://www.hoyolab.com/accountCenter/postList?id=219270333"
+    },
+    "Map art and icons © COGNOSPHERE"
+  ],
+  "sources": [
+    {"label":"绳网情报站 map collection (miyoushe)","url":"https://baike.mihoyo.com/zzz/wiki/channel/map/2/97"},
+    {
+      "label": "HoYoverse's Zenless Zone Zero notes on HoYoLAB",
+      "url": "https://www.hoyolab.com/accountCenter/postList?id=219270333"
+    }
+  ],
+  "notes": [
+    "Every spot is one the wiki drew on its own maps, measured on its pictures: an icon the game draws, or one the wiki added. A few the wiki marks with its number only sit where the number is, and say so. 4 in a hidden space the wiki draws on its numbered copy but not on its map picture (Sunken Corridor) are not on this map.",
+    "The coins and Bangboo of the street maps change with the time of day: Morning, Afternoon, Evening and Midnight. A spot where the wiki lists two coins is one coin on the map.",
+    "As the wiki's maps stood when we read them (edited up to 2026-10-21). Not on its maps yet, so not here: Scott Outpost, Roscaelifer's streets (Booastrum, Gear Street, Vyrium), Porcelloy Research Institute, Shrouded Reef Transfer Station, Quietude Isle and the Airspace Control Tower."
+  ],
+  "pictures": {
+    "source": "绳网情报站, miHoYo's Zenless Zone Zero wiki on miyoushe (hand-drawn maps of HoYoverse's game)",
+    "url": "https://baike.mihoyo.com/zzz/wiki/channel/map/2/97",
+    "status": "permitted"
+  },
+  "searchHint": "Areas, trucks, coins, Bangboo",
+  "markerWord": ["spot","spots"],
+  "groups": [
+    {"id":"loot","name":"Trucks and boxes","colour":"orange"},
+    {"id":"collect","name":"Collectibles","colour":"blue"},
+    {"id":"bangboo","name":"Bangboo","colour":"purple"},
+    {"id":"supply","name":"Supplies","colour":"green"}
+  ],
+  "cats": [
+    {
+      "id": "truck",
+      "name": "Mini Cargo Truck",
+      "group": "loot",
+      "icon": "/art/games/zenless-zone-zero/map/icons/truck.webp?v=c608cd1d",
+      "say": "Open it once for what it holds."
+    },
+    {
+      "id": "cr-box",
+      "name": "Corrosion-Resistant Locked Box",
+      "plural": "Corrosion-Resistant Locked Boxes",
+      "group": "loot",
+      "icon": "glyph:key",
+      "colour": "teal",
+      "say": "A locked box: work out the puzzle near it to open it."
+    },
+    {
+      "id": "ab-box",
+      "name": "Aberrant Locked Box",
+      "plural": "Aberrant Locked Boxes",
+      "group": "loot",
+      "icon": "glyph:shield",
+      "colour": "purple",
+      "say": "The other kind of locked box an area's exploration counts."
+    },
+    {
+      "id": "terminal",
+      "name": "Phantom Terminal",
+      "group": "collect",
+      "icon": "glyph:visibility",
+      "colour": "blue",
+      "say": "A Phantom Terminal, one of the things an area's exploration counts."
+    },
+    {
+      "id": "coin",
+      "name": "HIA Coin",
+      "group": "collect",
+      "icon": "/art/games/zenless-zone-zero/map/icons/coin.webp?v=0ecce97b",
+      "say": "An HIA Commemorative Coin to pick up at this time of day, one of Officer Mewmew's challenges."
+    },
+    {
+      "id": "bangboo",
+      "name": "Bangboo in need",
+      "plural": "Bangboo in need",
+      "group": "bangboo",
+      "icon": "/art/games/zenless-zone-zero/map/icons/bangboo.webp?v=db9332ea",
+      "say": "A Bangboo in trouble at this time of day: helping it is one of Officer Mewmew's challenges."
+    },
+    {
+      "id": "wander",
+      "name": "Wandering Bangboo",
+      "group": "bangboo",
+      "icon": "/art/games/zenless-zone-zero/map/icons/wander.webp?v=3b715e60",
+      "say": "A Wandering Bangboo, drawn on the game's own map of this Hollow."
+    },
+    {
+      "id": "supply",
+      "name": "Supply Collection Point",
+      "group": "supply",
+      "icon": "/art/games/zenless-zone-zero/map/icons/supply.webp?v=ae0ef963",
+      "say": "A Supply Collection Point, drawn on the game's own map of this Hollow."
+    }
+  ],
+  "maps": [
+    {
+      "id": "sixth-street",
+      "name": "Sixth Street",
+      "sub": "New Eridu",
+      "about": "Home of Random Play, the video store at the heart of the story. On this map: 16 HIA Coins, 12 Bangboo in need and 6 Mini Cargo Trucks. The coins and Bangboo change with the time of day: pick one on the map.",
+      "pic": {
+        "src": "/art/games/zenless-zone-zero/map/pics/sixth-street.webp?v=6f63b274",
+        "w": 640,
+        "h": 640,
+        "alt": "Sixth Street"
+      },
+      "base": {"image":"/art/games/zenless-zone-zero/map/sixth-street.webp?v=db94359d","size":[1019,1019]},
+      "versions": [
+        {
+          "id": "morning",
+          "name": "Morning",
+          "markers": [
+            {"cat":"coin","at":[437.5,293.5],"id":"sixth-street-coin-morning-1"},
+            {"cat":"coin","at":[454.5,576.5],"id":"sixth-street-coin-morning-2"},
+            {"cat":"coin","at":[381.5,772.5],"id":"sixth-street-coin-morning-3"},
+            {"cat":"coin","at":[451.5,814.5],"id":"sixth-street-coin-morning-4"},
+            {"cat":"bangboo","at":[361.5,154.5],"id":"sixth-street-bangboo-morning-1"},
+            {"cat":"bangboo","at":[451.5,878.5],"id":"sixth-street-bangboo-morning-2"},
+            {"cat":"bangboo","at":[169,583],"id":"sixth-street-bangboo-morning-11","facts":["From Inter-Knot Lv. 30"]},
+            {"cat":"bangboo","at":[227,913],"id":"sixth-street-bangboo-morning-12","facts":["From Inter-Knot Lv. 30"]}
+          ]
+        },
+        {
+          "id": "afternoon",
+          "name": "Afternoon",
+          "markers": [
+            {"cat":"coin","at":[374.5,176.5],"id":"sixth-street-coin-afternoon-5"},
+            {"cat":"coin","at":[457.5,220.5],"id":"sixth-street-coin-afternoon-6"},
+            {"cat":"coin","at":[519.5,338.5],"id":"sixth-street-coin-afternoon-7"},
+            {"cat":"coin","at":[541.5,684.5],"id":"sixth-street-coin-afternoon-8"},
+            {"cat":"coin","at":[325.5,706.5],"id":"sixth-street-coin-afternoon-9"},
+            {"cat":"coin","at":[381.5,772.5],"id":"sixth-street-coin-afternoon-10"},
+            {"cat":"bangboo","at":[673,339.5],"id":"sixth-street-bangboo-afternoon-3"},
+            {"cat":"bangboo","at":[939,377.5],"id":"sixth-street-bangboo-afternoon-4"}
+          ]
+        },
+        {
+          "id": "evening",
+          "name": "Evening",
+          "markers": [
+            {"cat":"coin","at":[376.5,210.5],"id":"sixth-street-coin-evening-11"},
+            {"cat":"coin","at":[324.5,531.5],"id":"sixth-street-coin-evening-12"},
+            {"cat":"coin","at":[219,635.5],"id":"sixth-street-coin-evening-13"},
+            {"cat":"coin","at":[616.5,684.5],"id":"sixth-street-coin-evening-14"},
+            {"cat":"bangboo","at":[576.5,79.5],"id":"sixth-street-bangboo-evening-5"},
+            {"cat":"bangboo","at":[560,578.5],"id":"sixth-street-bangboo-evening-6"},
+            {"cat":"bangboo","at":[481,71],"id":"sixth-street-bangboo-evening-8","facts":["From Inter-Knot Lv. 30"]},
+            {"cat":"bangboo","at":[278.5,295],"id":"sixth-street-bangboo-evening-9","facts":["From Inter-Knot Lv. 30"]},
+            {"cat":"bangboo","at":[541.5,377],"id":"sixth-street-bangboo-evening-10","facts":["From Inter-Knot Lv. 30"]}
+          ]
+        },
+        {
+          "id": "midnight",
+          "name": "Midnight",
+          "markers": [
+            {"cat":"coin","at":[497.5,171.5],"id":"sixth-street-coin-midnight-15"},
+            {"cat":"coin","at":[445.5,896.5],"id":"sixth-street-coin-midnight-16"},
+            {"cat":"bangboo","at":[295.5,608.5],"id":"sixth-street-bangboo-midnight-7"}
+          ]
+        }
+      ],
+      "markers": [
+        {"cat":"truck","at":[849.5,78.5],"id":"sixth-street-truck-1"},
+        {"cat":"truck","at":[266.5,316.5],"id":"sixth-street-truck-2"},
+        {"cat":"truck","at":[966.5,316.5],"id":"sixth-street-truck-3"},
+        {"cat":"truck","at":[140.5,582.5],"id":"sixth-street-truck-4"},
+        {"cat":"truck","at":[525.5,801.5],"id":"sixth-street-truck-5"},
+        {"cat":"truck","at":[293.5,840.5],"id":"sixth-street-truck-6"}
+      ]
+    },
+    {
+      "id": "lumina-square",
+      "name": "Lumina Square",
+      "sub": "New Eridu",
+      "about": "The shopping square of New Eridu, with more coins than any other street map. On this map: 25 HIA Coins, 18 Bangboo in need and 6 Mini Cargo Trucks. The coins and Bangboo change with the time of day: pick one on the map.",
+      "pic": {
+        "src": "/art/games/zenless-zone-zero/map/pics/lumina-square.webp?v=c36bc0c3",
+        "w": 640,
+        "h": 572,
+        "alt": "Lumina Square"
+      },
+      "base": {"image":"/art/games/zenless-zone-zero/map/lumina-square.webp?v=573a705d","size":[1019,911]},
+      "versions": [
+        {
+          "id": "morning",
+          "name": "Morning",
+          "markers": [
+            {"cat":"coin","at":[632,289.5],"id":"lumina-square-coin-morning-1"},
+            {"cat":"coin","at":[502.5,446],"id":"lumina-square-coin-morning-2"},
+            {"cat":"coin","at":[484.5,505.5],"id":"lumina-square-coin-morning-3"},
+            {"cat":"coin","at":[398,778.5],"id":"lumina-square-coin-morning-4"},
+            {"cat":"coin","at":[517,834.5],"id":"lumina-square-coin-morning-5"},
+            {"cat":"coin","at":[788,870.5],"id":"lumina-square-coin-morning-6"},
+            {"cat":"bangboo","at":[526.5,170.5],"id":"lumina-square-bangboo-morning-1"},
+            {"cat":"bangboo","at":[497,576.5],"id":"lumina-square-bangboo-morning-2"},
+            {"cat":"bangboo","at":[215.5,666.5],"id":"lumina-square-bangboo-morning-3"},
+            {"cat":"bangboo","at":[805.5,678],"id":"lumina-square-bangboo-morning-4"},
+            {"cat":"bangboo","at":[544.5,715.5],"id":"lumina-square-bangboo-morning-5"},
+            {"cat":"bangboo","at":[790.5,814.5],"id":"lumina-square-bangboo-morning-6"}
+          ]
+        },
+        {
+          "id": "afternoon",
+          "name": "Afternoon",
+          "markers": [
+            {"cat":"coin","at":[423,234.5],"id":"lumina-square-coin-afternoon-7"},
+            {"cat":"coin","at":[324,259.5],"id":"lumina-square-coin-afternoon-8"},
+            {"cat":"coin","at":[517.5,442],"id":"lumina-square-coin-afternoon-9"},
+            {"cat":"coin","at":[468,467.5],"id":"lumina-square-coin-afternoon-10"},
+            {"cat":"coin","at":[307,540.5],"id":"lumina-square-coin-afternoon-11"},
+            {"cat":"coin","at":[388,569.5],"id":"lumina-square-coin-afternoon-12"},
+            {"cat":"coin","at":[981,866.5],"id":"lumina-square-coin-afternoon-13"},
+            {"cat":"bangboo","at":[787,281.5],"id":"lumina-square-bangboo-afternoon-7"},
+            {"cat":"bangboo","at":[74.5,568.5],"id":"lumina-square-bangboo-afternoon-8"},
+            {"cat":"bangboo","at":[494.5,617.5],"id":"lumina-square-bangboo-afternoon-9"},
+            {"cat":"bangboo","at":[757,808.5],"id":"lumina-square-bangboo-afternoon-10"}
+          ]
+        },
+        {
+          "id": "evening",
+          "name": "Evening",
+          "markers": [
+            {"cat":"coin","at":[682.5,454.5],"id":"lumina-square-coin-evening-14"},
+            {"cat":"coin","at":[485,485.5],"id":"lumina-square-coin-evening-15"},
+            {"cat":"coin","at":[542.5,492],"id":"lumina-square-coin-evening-16"},
+            {"cat":"coin","at":[434,716.5],"id":"lumina-square-coin-evening-17"},
+            {"cat":"coin","at":[902,806.5],"id":"lumina-square-coin-evening-18"},
+            {"cat":"coin","at":[501,835.5],"id":"lumina-square-coin-evening-19"},
+            {"cat":"bangboo","at":[606,276.5],"id":"lumina-square-bangboo-evening-11"},
+            {"cat":"bangboo","at":[754.5,432],"id":"lumina-square-bangboo-evening-12"},
+            {"cat":"bangboo","at":[724,451.5],"id":"lumina-square-bangboo-evening-13"},
+            {"cat":"bangboo","at":[229.5,475],"id":"lumina-square-bangboo-evening-14"}
+          ]
+        },
+        {
+          "id": "midnight",
+          "name": "Midnight",
+          "markers": [
+            {"cat":"coin","at":[484,485.5],"id":"lumina-square-coin-midnight-20"},
+            {"cat":"coin","at":[380.5,492],"id":"lumina-square-coin-midnight-21"},
+            {"cat":"coin","at":[738,614.5],"id":"lumina-square-coin-midnight-22"},
+            {"cat":"coin","at":[310,630.5],"id":"lumina-square-coin-midnight-23"},
+            {"cat":"coin","at":[391,746.5],"id":"lumina-square-coin-midnight-24"},
+            {"cat":"coin","at":[558,839.5],"id":"lumina-square-coin-midnight-25"},
+            {"cat":"bangboo","at":[521,413],"id":"lumina-square-bangboo-midnight-15"},
+            {"cat":"bangboo","at":[418,566],"id":"lumina-square-bangboo-midnight-16"},
+            {"cat":"bangboo","at":[910,781],"id":"lumina-square-bangboo-midnight-17"},
+            {"cat":"bangboo","at":[517.5,804],"id":"lumina-square-bangboo-midnight-18"}
+          ]
+        }
+      ],
+      "markers": [
+        {"cat":"truck","at":[524.5,69.5],"id":"lumina-square-truck-1"},
+        {"cat":"truck","at":[653.5,240.5],"id":"lumina-square-truck-2"},
+        {"cat":"truck","at":[524.5,589.5],"id":"lumina-square-truck-3"},
+        {"cat":"truck","at":[863.5,746.5],"id":"lumina-square-truck-4"},
+        {"cat":"truck","at":[524.5,770.5],"id":"lumina-square-truck-5"},
+        {"cat":"truck","at":[958.5,861.5],"id":"lumina-square-truck-6"}
+      ]
+    },
+    {
+      "id": "brant-street",
+      "name": "Brant Street Construction Site",
+      "sub": "New Eridu",
+      "about": "The old construction site where Belobog Heavy Industries works. On this map: 10 HIA Coins, 8 Bangboo in need and 4 Mini Cargo Trucks. The coins and Bangboo change with the time of day: pick one on the map. 2 parts, one picture each: switch with the buttons on the map.",
+      "pic": {
+        "src": "/art/games/zenless-zone-zero/map/pics/brant-street.webp?v=5c2886d6",
+        "w": 640,
+        "h": 552,
+        "alt": "Brant Street Construction Site"
+      },
+      "base": {"image":"/art/games/zenless-zone-zero/map/brant-street-1f.webp?v=a78d9dc8","size":[1182,1019]},
+      "floors": [
+        {
+          "id": "2f",
+          "name": "Upper level",
+          "short": "2F",
+          "base": {"image":"/art/games/zenless-zone-zero/map/brant-street-2f.webp?v=5c730df0","size":[1182,1019]}
+        },
+        {
+          "id": "1f",
+          "name": "Ground level",
+          "short": "1F",
+          "base": {"image":"/art/games/zenless-zone-zero/map/brant-street-1f.webp?v=a78d9dc8","size":[1182,1019]}
+        }
+      ],
+      "floor": "1f",
+      "versions": [
+        {
+          "id": "morning",
+          "name": "Morning",
+          "markers": [
+            {"cat":"coin","at":[941.5,75.5],"id":"brant-street-coin-morning-1","floor":"1f"},
+            {"cat":"coin","at":[1020.5,75.5],"id":"brant-street-coin-morning-2","floor":"1f"},
+            {"cat":"coin","at":[1028.5,443.5],"id":"brant-street-coin-morning-3","floor":"1f"},
+            {"cat":"coin","at":[983.5,645.5],"id":"brant-street-coin-morning-4","floor":"1f"},
+            {"cat":"bangboo","at":[963.5,369],"id":"brant-street-bangboo-morning-1","floor":"1f"},
+            {"cat":"bangboo","at":[109.5,721],"id":"brant-street-bangboo-morning-2","floor":"1f"}
+          ]
+        },
+        {
+          "id": "afternoon",
+          "name": "Afternoon",
+          "markers": [
+            {"cat":"coin","at":[495.5,242.5],"id":"brant-street-coin-afternoon-5","floor":"1f"},
+            {"cat":"coin","at":[222.5,354.5],"id":"brant-street-coin-afternoon-6","floor":"1f"},
+            {"cat":"coin","at":[30.5,779.5],"id":"brant-street-coin-afternoon-7","floor":"1f"},
+            {"cat":"bangboo","at":[511.5,546],"id":"brant-street-bangboo-afternoon-3","floor":"1f"},
+            {"cat":"bangboo","at":[257.5,599],"id":"brant-street-bangboo-afternoon-4","floor":"1f"}
+          ]
+        },
+        {
+          "id": "evening",
+          "name": "Evening",
+          "markers": [
+            {"cat":"coin","at":[440.5,137.5],"id":"brant-street-coin-evening-8","floor":"1f"},
+            {"cat":"coin","at":[495.5,242.5],"id":"brant-street-coin-evening-9","floor":"1f"},
+            {"cat":"coin","at":[1033.5,397.5],"id":"brant-street-coin-evening-10","floor":"1f"},
+            {"cat":"bangboo","at":[1055.5,99],"id":"brant-street-bangboo-evening-5","floor":"1f"},
+            {"cat":"bangboo","at":[1134.5,234.5],"id":"brant-street-bangboo-evening-6","floor":"1f"}
+          ]
+        },
+        {
+          "id": "midnight",
+          "name": "Midnight",
+          "markers": [
+            {"cat":"bangboo","at":[320.5,137],"id":"brant-street-bangboo-midnight-7","floor":"1f"},
+            {"cat":"bangboo","at":[1055.5,376.5],"id":"brant-street-bangboo-midnight-8","floor":"1f"}
+          ]
+        }
+      ],
+      "markers": [
+        {"cat":"truck","at":[929.5,110],"id":"brant-street-truck-1","floor":"1f"},
+        {"cat":"truck","at":[533.5,392],"id":"brant-street-truck-2","floor":"1f"},
+        {"cat":"truck","at":[37.5,459],"id":"brant-street-truck-3","floor":"1f"},
+        {"cat":"truck","at":[49.5,777],"id":"brant-street-truck-4","floor":"1f"}
+      ]
+    },
+    {
+      "id": "ballet-twins-road",
+      "name": "Ballet Twins Road",
+      "sub": "New Eridu",
+      "about": "The road in front of the Ballet Twins, on two levels. On this map: 10 HIA Coins, 8 Bangboo in need and 4 Mini Cargo Trucks. The coins and Bangboo change with the time of day: pick one on the map. 2 parts, one picture each: switch with the buttons on the map.",
+      "pic": {
+        "src": "/art/games/zenless-zone-zero/map/pics/ballet-twins-road.webp?v=bd3c3c58",
+        "w": 640,
+        "h": 582,
+        "alt": "Ballet Twins Road"
+      },
+      "base": {"image":"/art/games/zenless-zone-zero/map/ballet-twins-road-1f.webp?v=cf84f19d","size":[767,698]},
+      "floors": [
+        {
+          "id": "2f",
+          "name": "Upper level",
+          "short": "2F",
+          "base": {"image":"/art/games/zenless-zone-zero/map/ballet-twins-road-2f.webp?v=7454b9ea","size":[767,698]}
+        },
+        {
+          "id": "1f",
+          "name": "Ground level",
+          "short": "1F",
+          "base": {"image":"/art/games/zenless-zone-zero/map/ballet-twins-road-1f.webp?v=cf84f19d","size":[767,698]}
+        }
+      ],
+      "floor": "1f",
+      "versions": [
+        {
+          "id": "morning",
+          "name": "Morning",
+          "markers": [
+            {"cat":"coin","at":[648.9,422.9],"id":"ballet-twins-road-coin-morning-1","floor":"2f"},
+            {"cat":"coin","at":[222.6,285.2],"id":"ballet-twins-road-coin-morning-2","floor":"1f"},
+            {"cat":"bangboo","at":[582.1,302.7],"id":"ballet-twins-road-bangboo-morning-1","floor":"1f"}
+          ]
+        },
+        {
+          "id": "afternoon",
+          "name": "Afternoon",
+          "markers": [
+            {"cat":"coin","at":[450.6,451.3],"id":"ballet-twins-road-coin-afternoon-3","floor":"2f"},
+            {"cat":"coin","at":[609.1,279.4],"id":"ballet-twins-road-coin-afternoon-4","floor":"1f"},
+            {"cat":"coin","at":[319.5,489.6],"id":"ballet-twins-road-coin-afternoon-5","floor":"1f"},
+            {"cat":"bangboo","at":[477,253.7],"id":"ballet-twins-road-bangboo-afternoon-2","floor":"1f"}
+          ]
+        },
+        {
+          "id": "evening",
+          "name": "Evening",
+          "markers": [
+            {"cat":"coin","at":[220.5,366.7],"id":"ballet-twins-road-coin-evening-6","floor":"2f"},
+            {"cat":"coin","at":[312.3,493.4],"id":"ballet-twins-road-coin-evening-7","floor":"2f"},
+            {"cat":"coin","at":[596.5,418.8],"id":"ballet-twins-road-coin-evening-8","floor":"1f"},
+            {"cat":"bangboo","at":[210.6,421.5],"id":"ballet-twins-road-bangboo-evening-3","floor":"2f"},
+            {"cat":"bangboo","at":[611.9,476.6],"id":"ballet-twins-road-bangboo-evening-4","floor":"1f"}
+          ]
+        },
+        {
+          "id": "midnight",
+          "name": "Midnight",
+          "markers": [
+            {"cat":"coin","at":[364,103.1],"id":"ballet-twins-road-coin-midnight-9","floor":"1f"},
+            {"cat":"coin","at":[484.5,111.3],"id":"ballet-twins-road-coin-midnight-10","floor":"1f"},
+            {"cat":"bangboo","at":[597.8,335.9],"id":"ballet-twins-road-bangboo-midnight-5","floor":"2f"},
+            {"cat":"bangboo","at":[168.8,441],"id":"ballet-twins-road-bangboo-midnight-6","floor":"2f"},
+            {"cat":"bangboo","at":[381.1,473.9],"id":"ballet-twins-road-bangboo-midnight-7","floor":"2f"},
+            {"cat":"bangboo","at":[240.7,236.3],"id":"ballet-twins-road-bangboo-midnight-8","floor":"1f"}
+          ]
+        }
+      ],
+      "markers": [
+        {"cat":"truck","at":[156.5,476],"id":"ballet-twins-road-truck-1","floor":"2f"},
+        {"cat":"truck","at":[472.2,247.9],"id":"ballet-twins-road-truck-2","floor":"1f"},
+        {"cat":"truck","at":[233.2,430.8],"id":"ballet-twins-road-truck-3","floor":"1f"},
+        {"cat":"truck","at":[585.9,430.8],"id":"ballet-twins-road-truck-4","floor":"1f"}
+      ]
+    },
+    {
+      "id": "blazewood",
+      "name": "Blazewood",
+      "sub": "Outer Ring",
+      "about": "The Sons of Calydon's town in the Outer Ring of New Eridu. On this map: 8 HIA Coins, 8 Bangboo in need and 4 Mini Cargo Trucks. The coins and Bangboo change with the time of day: pick one on the map.",
+      "pic": {
+        "src": "/art/games/zenless-zone-zero/map/pics/blazewood.webp?v=7ede7f1d",
+        "w": 640,
+        "h": 774,
+        "alt": "Blazewood"
+      },
+      "base": {"image":"/art/games/zenless-zone-zero/map/blazewood.webp?v=7e7ed382","size":[753,911]},
+      "versions": [
+        {
+          "id": "morning",
+          "name": "Morning",
+          "markers": [
+            {"cat":"coin","at":[415,170.5],"id":"blazewood-coin-morning-1"},
+            {"cat":"coin","at":[157,600.5],"id":"blazewood-coin-morning-2"},
+            {"cat":"coin","at":[463,613.5],"id":"blazewood-coin-morning-3"},
+            {"cat":"bangboo","at":[629.5,102.5],"id":"blazewood-bangboo-morning-1"},
+            {"cat":"bangboo","at":[296.5,448.5],"id":"blazewood-bangboo-morning-2"}
+          ]
+        },
+        {
+          "id": "afternoon",
+          "name": "Afternoon",
+          "markers": [
+            {"cat":"coin","at":[273.5,772.5],"id":"blazewood-coin-afternoon-4"},
+            {"cat":"bangboo","at":[296.5,117],"id":"blazewood-bangboo-afternoon-3"},
+            {"cat":"bangboo","at":[463.5,641.5],"id":"blazewood-bangboo-afternoon-4"}
+          ]
+        },
+        {
+          "id": "evening",
+          "name": "Evening",
+          "markers": [
+            {"cat":"coin","at":[627,109.5],"id":"blazewood-coin-evening-5"},
+            {"cat":"coin","at":[219,398.5],"id":"blazewood-coin-evening-6"},
+            {"cat":"coin","at":[297,432.5],"id":"blazewood-coin-evening-7"},
+            {"cat":"bangboo","at":[131.5,511.5],"id":"blazewood-bangboo-evening-5"},
+            {"cat":"bangboo","at":[511.5,546],"id":"blazewood-bangboo-evening-6"}
+          ]
+        },
+        {
+          "id": "midnight",
+          "name": "Midnight",
+          "markers": [
+            {"cat":"coin","at":[627,257.5],"id":"blazewood-coin-midnight-8"},
+            {"cat":"bangboo","at":[500.5,226],"id":"blazewood-bangboo-midnight-7"},
+            {"cat":"bangboo","at":[423.5,251.5],"id":"blazewood-bangboo-midnight-8"}
+          ]
+        }
+      ],
+      "markers": [
+        {"cat":"truck","at":[304.5,173.5],"id":"blazewood-truck-1"},
+        {"cat":"truck","at":[225.5,306.5],"id":"blazewood-truck-2"},
+        {"cat":"truck","at":[126.5,589.5],"id":"blazewood-truck-3"},
+        {"cat":"truck","at":[142.5,753.5],"id":"blazewood-truck-4"}
+      ]
+    },
+    {
+      "id": "port-elpis",
+      "name": "Port Elpis",
+      "sub": "New Eridu",
+      "about": "New Eridu's port, opened with Chapter 5. On this map: 10 HIA Coins, 8 Bangboo in need and 4 Mini Cargo Trucks. The coins and Bangboo change with the time of day: pick one on the map.",
+      "pic": {
+        "src": "/art/games/zenless-zone-zero/map/pics/port-elpis.webp?v=5f3fd164",
+        "w": 640,
+        "h": 445,
+        "alt": "Port Elpis"
+      },
+      "base": {"image":"/art/games/zenless-zone-zero/map/port-elpis.webp?v=91c8d39f","size":[3353,2332]},
+      "versions": [
+        {
+          "id": "morning",
+          "name": "Morning",
+          "markers": [
+            {"cat":"coin","at":[1263,1178.5],"id":"port-elpis-coin-morning-1"},
+            {"cat":"coin","at":[2605.5,1528],"id":"port-elpis-coin-morning-2"},
+            {"cat":"coin","at":[2742.5,1968.5],"id":"port-elpis-coin-morning-3"},
+            {"cat":"bangboo","at":[1962.5,585.5],"id":"port-elpis-bangboo-morning-1"},
+            {"cat":"bangboo","at":[2180,1303.5],"id":"port-elpis-bangboo-morning-2"}
+          ]
+        },
+        {
+          "id": "afternoon",
+          "name": "Afternoon",
+          "markers": [
+            {"cat":"coin","at":[2355.5,1738],"id":"port-elpis-coin-afternoon-4"},
+            {"cat":"coin","at":[2520.5,1866.5],"id":"port-elpis-coin-afternoon-5"},
+            {"cat":"coin","at":[1491.5,1878],"id":"port-elpis-coin-afternoon-6"},
+            {"cat":"bangboo","at":[2567,1511.5],"id":"port-elpis-bangboo-afternoon-3"},
+            {"cat":"bangboo","at":[2359.5,1968],"id":"port-elpis-bangboo-afternoon-4"}
+          ]
+        },
+        {
+          "id": "evening",
+          "name": "Evening",
+          "markers": [
+            {"cat":"coin","at":[2195.5,1330],"id":"port-elpis-coin-evening-7"},
+            {"cat":"coin","at":[2359.5,1971.5],"id":"port-elpis-coin-evening-8"},
+            {"cat":"bangboo","at":[2206.5,1595],"id":"port-elpis-bangboo-evening-5"},
+            {"cat":"bangboo","at":[2701.5,2053],"id":"port-elpis-bangboo-evening-6"}
+          ]
+        },
+        {
+          "id": "midnight",
+          "name": "Midnight",
+          "markers": [
+            {"cat":"coin","at":[2700,1531],"id":"port-elpis-coin-midnight-9"},
+            {"cat":"coin","at":[2719.5,1760],"id":"port-elpis-coin-midnight-10"},
+            {"cat":"bangboo","at":[712.5,366.5],"id":"port-elpis-bangboo-midnight-7"},
+            {"cat":"bangboo","at":[2959.5,1872],"id":"port-elpis-bangboo-midnight-8"}
+          ]
+        }
+      ],
+      "markers": [
+        {"cat":"truck","at":[915,556.5],"id":"port-elpis-truck-1"},
+        {"cat":"truck","at":[658,1757.5],"id":"port-elpis-truck-2"},
+        {"cat":"truck","at":[2526,2070.5],"id":"port-elpis-truck-3"},
+        {"cat":"truck","at":[2220,2151.5],"id":"port-elpis-truck-4"}
+      ]
+    },
+    {
+      "id": "failume-heights",
+      "name": "Failume Heights",
+      "sub": "Waifei Peninsula",
+      "about": "The hub town of Waifei Peninsula, home of Suibian Temple. On this map: 6 Mini Cargo Trucks.",
+      "pic": {
+        "src": "/art/games/zenless-zone-zero/map/pics/failume-heights.webp?v=cc104cf4",
+        "w": 640,
+        "h": 552,
+        "alt": "Failume Heights"
+      },
+      "base": {"image":"/art/games/zenless-zone-zero/map/failume-heights.webp?v=64fb9d0d","size":[1182,1019]},
+      "markers": [
+        {"cat":"truck","at":[465,42.5],"id":"failume-heights-truck-1"},
+        {"cat":"truck","at":[204,322],"id":"failume-heights-truck-2"},
+        {"cat":"truck","at":[241,679.5],"id":"failume-heights-truck-3"},
+        {"cat":"truck","at":[606.5,741],"id":"failume-heights-truck-4"},
+        {"cat":"truck","at":[151,743.5],"id":"failume-heights-truck-5"},
+        {"cat":"truck","at":[262,829.5],"id":"failume-heights-truck-6"}
+      ]
+    },
+    {
+      "id": "sailume-bay",
+      "name": "Sailume Bay",
+      "sub": "Waifei Peninsula",
+      "about": "The lower district on the coast below the cliffs of Failume Heights. On this map: 4 Mini Cargo Trucks.",
+      "pic": {
+        "src": "/art/games/zenless-zone-zero/map/pics/sailume-bay.webp?v=e7740328",
+        "w": 640,
+        "h": 552,
+        "alt": "Sailume Bay"
+      },
+      "base": {"image":"/art/games/zenless-zone-zero/map/sailume-bay.webp?v=6f02cf2a","size":[1182,1019]},
+      "view": [0,206,1182,806],
+      "markers": [
+        {"cat":"truck","at":[913.5,328],"id":"sailume-bay-truck-1"},
+        {"cat":"truck","at":[480,393],"id":"sailume-bay-truck-2"},
+        {"cat":"truck","at":[200,703],"id":"sailume-bay-truck-3"},
+        {"cat":"truck","at":[413.5,725.5],"id":"sailume-bay-truck-4"}
+      ]
+    },
+    {
+      "id": "central-production-area",
+      "name": "Central Production Area",
+      "sub": "Aerospace City",
+      "about": "An Investigation Zone of Aerospace City, in the Lemnian Hollow. On this map: 19 Mini Cargo Trucks, 1 Wandering Bangboo and 1 Supply Collection Point. 4 parts, one picture each: switch with the buttons on the map.",
+      "pic": {
+        "src": "/art/games/zenless-zone-zero/map/pics/central-production-area.webp?v=dddf12bb",
+        "w": 640,
+        "h": 552,
+        "alt": "Central Production Area"
+      },
+      "base": {
+        "image": "/art/games/zenless-zone-zero/map/central-production-area-east.webp?v=1b1b405c",
+        "size": [1182,1019]
+      },
+      "floors": [
+        {
+          "id": "roof",
+          "name": "Rooftop",
+          "short": "Roof",
+          "base": {
+            "image": "/art/games/zenless-zone-zero/map/central-production-area-roof.webp?v=46d44844",
+            "size": [1182,1019]
+          }
+        },
+        {
+          "id": "east",
+          "name": "East side of the building",
+          "short": "East",
+          "base": {
+            "image": "/art/games/zenless-zone-zero/map/central-production-area-east.webp?v=1b1b405c",
+            "size": [1182,1019]
+          }
+        },
+        {
+          "id": "west",
+          "name": "West side of the building",
+          "short": "West",
+          "base": {
+            "image": "/art/games/zenless-zone-zero/map/central-production-area-west.webp?v=eeb1d3e3",
+            "size": [1182,1019]
+          }
+        },
+        {
+          "id": "storage",
+          "name": "Logistics storage",
+          "short": "Storage",
+          "base": {
+            "image": "/art/games/zenless-zone-zero/map/central-production-area-storage.webp?v=81ff8d40",
+            "size": [1182,1019]
+          }
+        }
+      ],
+      "floor": "east",
+      "markers": [
+        {"cat":"truck","at":[584.5,881.5],"id":"central-production-area-truck-1","floor":"east"},
+        {"cat":"truck","at":[522,345.3],"id":"central-production-area-truck-2","floor":"east"},
+        {"cat":"truck","at":[562.5,197.5],"id":"central-production-area-truck-3","floor":"east"},
+        {"cat":"truck","at":[534.4,219.2],"id":"central-production-area-truck-4","floor":"east"},
+        {"cat":"truck","at":[540.5,822.5],"id":"central-production-area-truck-5","floor":"east"},
+        {"cat":"truck","at":[702,184.5],"id":"central-production-area-truck-6","floor":"east"},
+        {"cat":"truck","at":[679,536.5],"id":"central-production-area-truck-7","floor":"east"},
+        {"cat":"truck","at":[654.5,822.5],"id":"central-production-area-truck-8","floor":"east"},
+        {"cat":"truck","at":[635.5,304.5],"id":"central-production-area-truck-9","floor":"east"},
+        {"cat":"truck","at":[609,452.5],"id":"central-production-area-truck-10","floor":"west"},
+        {"cat":"truck","at":[579,493],"id":"central-production-area-truck-11","floor":"west"},
+        {"cat":"truck","at":[498,484.5],"id":"central-production-area-truck-12","floor":"west"},
+        {"cat":"wander","at":[498,408],"id":"central-production-area-wander-1","floor":"west"},
+        {"cat":"truck","at":[534,685.5],"id":"central-production-area-truck-13","floor":"roof"},
+        {"cat":"supply","at":[865,347],"id":"central-production-area-supply-1","floor":"storage"},
+        {"cat":"truck","at":[1053.5,494.5],"id":"central-production-area-truck-14","floor":"storage"},
+        {"cat":"truck","at":[796.5,388.5],"id":"central-production-area-truck-15","floor":"storage"},
+        {"cat":"truck","at":[820,578],"id":"central-production-area-truck-16","floor":"storage"},
+        {"cat":"truck","at":[447,484],"id":"central-production-area-truck-17","floor":"storage"},
+        {"cat":"truck","at":[843.5,488.5],"id":"central-production-area-truck-18","floor":"storage"},
+        {"cat":"truck","at":[1078.5,388.5],"id":"central-production-area-truck-19","floor":"storage"}
+      ]
+    },
+    {
+      "id": "former-employee-community",
+      "name": "Former Employee Community",
+      "sub": "Aerospace City",
+      "about": "An Investigation Zone of Aerospace City, in the Lemnian Hollow. On this map: 16 Mini Cargo Trucks.",
+      "pic": {
+        "src": "/art/games/zenless-zone-zero/map/pics/former-employee-community.webp?v=02ad5ee3",
+        "w": 640,
+        "h": 552,
+        "alt": "Former Employee Community"
+      },
+      "base": {"image":"/art/games/zenless-zone-zero/map/former-employee-community.webp?v=22d40ce7","size":[1182,1019]},
+      "view": [56,26,1136,994],
+      "markers": [
+        {"cat":"truck","at":[822,189.5],"id":"former-employee-community-truck-1"},
+        {"cat":"truck","at":[380,565],"id":"former-employee-community-truck-2"},
+        {"cat":"truck","at":[836,696],"id":"former-employee-community-truck-3"},
+        {"cat":"truck","at":[375,429.5],"id":"former-employee-community-truck-4"},
+        {"cat":"truck","at":[835,437.5],"id":"former-employee-community-truck-5"},
+        {"cat":"truck","at":[749,174.5],"id":"former-employee-community-truck-6"},
+        {"cat":"truck","at":[170,437.5],"id":"former-employee-community-truck-7"},
+        {"cat":"truck","at":[614,438.5],"id":"former-employee-community-truck-8"},
+        {"cat":"truck","at":[980,575.5],"id":"former-employee-community-truck-9"},
+        {"cat":"truck","at":[926,778.5],"id":"former-employee-community-truck-10"},
+        {"cat":"truck","at":[465,335.5],"id":"former-employee-community-truck-11"},
+        {"cat":"truck","at":[599,718],"id":"former-employee-community-truck-12"},
+        {"cat":"truck","at":[312,727],"id":"former-employee-community-truck-13"},
+        {"cat":"truck","at":[778,662.5],"id":"former-employee-community-truck-14"},
+        {"cat":"truck","at":[788,792.5],"id":"former-employee-community-truck-15"},
+        {"cat":"truck","at":[312,503],"id":"former-employee-community-truck-16"}
+      ]
+    },
+    {
+      "id": "former-research-institute",
+      "name": "Former Research Institute",
+      "sub": "Aerospace City",
+      "about": "An Investigation Zone of Aerospace City, in the Lemnian Hollow. On this map: 19 Mini Cargo Trucks. Its English name is ours: HoYoverse's notes do not give one.",
+      "pic": {
+        "src": "/art/games/zenless-zone-zero/map/pics/former-research-institute.webp?v=d8c4baef",
+        "w": 640,
+        "h": 552,
+        "alt": "Former Research Institute"
+      },
+      "base": {"image":"/art/games/zenless-zone-zero/map/former-research-institute.webp?v=a14afd01","size":[1182,1019]},
+      "markers": [
+        {"cat":"truck","at":[727,193.3],"id":"former-research-institute-truck-1"},
+        {"cat":"truck","at":[808,404.5],"id":"former-research-institute-truck-2"},
+        {"cat":"truck","at":[764.5,861.5],"id":"former-research-institute-truck-3"},
+        {"cat":"truck","at":[590.5,458.5],"id":"former-research-institute-truck-4"},
+        {"cat":"truck","at":[620.5,592.5],"id":"former-research-institute-truck-5"},
+        {"cat":"truck","at":[743.5,368.5],"id":"former-research-institute-truck-6"},
+        {"cat":"truck","at":[438.5,215.5],"id":"former-research-institute-truck-7"},
+        {"cat":"truck","at":[726.9,215.5],"id":"former-research-institute-truck-8"},
+        {"cat":"truck","at":[613.5,199.5],"id":"former-research-institute-truck-9"},
+        {"cat":"truck","at":[801.5,543],"id":"former-research-institute-truck-10"},
+        {"cat":"truck","at":[318,774.5],"id":"former-research-institute-truck-11"},
+        {"cat":"truck","at":[380,774.5],"id":"former-research-institute-truck-12"},
+        {"cat":"truck","at":[157.5,695.5],"id":"former-research-institute-truck-13"},
+        {"cat":"truck","at":[357.5,80.5],"id":"former-research-institute-truck-14"},
+        {"cat":"truck","at":[193.5,830.5],"id":"former-research-institute-truck-15"},
+        {"cat":"truck","at":[280.5,204.5],"id":"former-research-institute-truck-16"},
+        {"cat":"truck","at":[250.5,520.5],"id":"former-research-institute-truck-17"},
+        {"cat":"truck","at":[227.5,356.5],"id":"former-research-institute-truck-18"},
+        {"cat":"truck","at":[341.5,283.5],"id":"former-research-institute-truck-19"}
+      ]
+    },
+    {
+      "id": "machining-center",
+      "name": "Machining Center",
+      "sub": "Aerospace City",
+      "about": "An Investigation Zone of Aerospace City, in the Lemnian Hollow. On this map: 12 Mini Cargo Trucks.",
+      "pic": {
+        "src": "/art/games/zenless-zone-zero/map/pics/machining-center.webp?v=00aa772d",
+        "w": 640,
+        "h": 552,
+        "alt": "Machining Center"
+      },
+      "base": {"image":"/art/games/zenless-zone-zero/map/machining-center.webp?v=c0ce7d05","size":[1182,1019]},
+      "view": [262,0,930,1019],
+      "markers": [
+        {"cat":"truck","at":[538,838],"id":"machining-center-truck-1"},
+        {"cat":"truck","at":[766,29],"id":"machining-center-truck-2"},
+        {"cat":"truck","at":[452,959.5],"id":"machining-center-truck-3"},
+        {"cat":"truck","at":[327.5,732.5],"id":"machining-center-truck-4"},
+        {"cat":"truck","at":[432,761.5],"id":"machining-center-truck-5"},
+        {"cat":"truck","at":[423,329.5],"id":"machining-center-truck-6"},
+        {"cat":"truck","at":[737,393.5],"id":"machining-center-truck-7"},
+        {"cat":"truck","at":[462,847.5],"id":"machining-center-truck-8"},
+        {"cat":"truck","at":[492,387],"id":"machining-center-truck-9"},
+        {"cat":"truck","at":[790,761.5],"id":"machining-center-truck-10"},
+        {"cat":"truck","at":[840,340],"id":"machining-center-truck-11"},
+        {"cat":"truck","at":[647,262.5],"id":"machining-center-truck-12"}
+      ]
+    },
+    {
+      "id": "carefree-apartments",
+      "name": "Carefree Apartments",
+      "sub": "Aerospace City",
+      "about": "An Investigation Zone of Aerospace City, in the Lemnian Hollow. On this map: 12 Mini Cargo Trucks.",
+      "pic": {
+        "src": "/art/games/zenless-zone-zero/map/pics/carefree-apartments.webp?v=629eb2fe",
+        "w": 640,
+        "h": 552,
+        "alt": "Carefree Apartments"
+      },
+      "base": {"image":"/art/games/zenless-zone-zero/map/carefree-apartments.webp?v=51ea2a18","size":[1182,1019]},
+      "view": [0,62,1182,958],
+      "markers": [
+        {"cat":"truck","at":[1041.5,619],"id":"carefree-apartments-truck-1"},
+        {"cat":"truck","at":[1151,194.5],"id":"carefree-apartments-truck-2"},
+        {"cat":"truck","at":[794.5,794],"id":"carefree-apartments-truck-3"},
+        {"cat":"truck","at":[47,626],"id":"carefree-apartments-truck-4"},
+        {"cat":"truck","at":[209,607.5],"id":"carefree-apartments-truck-5"},
+        {"cat":"truck","at":[61,401],"id":"carefree-apartments-truck-6"},
+        {"cat":"truck","at":[175,794],"id":"carefree-apartments-truck-7"},
+        {"cat":"truck","at":[498,750],"id":"carefree-apartments-truck-8"},
+        {"cat":"truck","at":[878,597],"id":"carefree-apartments-truck-9"},
+        {"cat":"truck","at":[108,511],"id":"carefree-apartments-truck-10"},
+        {"cat":"truck","at":[1092,386.5],"id":"carefree-apartments-truck-11"},
+        {"cat":"truck","at":[199,415.5],"id":"carefree-apartments-truck-12"}
+      ]
+    },
+    {
+      "id": "aerospace-station",
+      "name": "Aerospace Station",
+      "sub": "Aerospace City",
+      "about": "An Investigation Zone of Aerospace City, in the Lemnian Hollow. On this map: 13 Mini Cargo Trucks.",
+      "pic": {
+        "src": "/art/games/zenless-zone-zero/map/pics/aerospace-station.webp?v=38898994",
+        "w": 640,
+        "h": 552,
+        "alt": "Aerospace Station"
+      },
+      "base": {"image":"/art/games/zenless-zone-zero/map/aerospace-station.webp?v=43647c73","size":[1182,1019]},
+      "view": [149,0,1071,1019],
+      "markers": [
+        {"cat":"truck","at":[769,213.5],"id":"aerospace-station-truck-1"},
+        {"cat":"truck","at":[403,315],"id":"aerospace-station-truck-2"},
+        {"cat":"truck","at":[546,137.5],"id":"aerospace-station-truck-3"},
+        {"cat":"truck","at":[286,594.5],"id":"aerospace-station-truck-4"},
+        {"cat":"truck","at":[409,837],"id":"aerospace-station-truck-5"},
+        {"cat":"truck","at":[403,922.5],"id":"aerospace-station-truck-6"},
+        {"cat":"truck","at":[590,277],"id":"aerospace-station-truck-7"},
+        {"cat":"truck","at":[418,609],"id":"aerospace-station-truck-8"},
+        {"cat":"truck","at":[379,184.5],"id":"aerospace-station-truck-9"},
+        {"cat":"truck","at":[636,652],"id":"aerospace-station-truck-10"},
+        {"cat":"truck","at":[621,837],"id":"aerospace-station-truck-11"},
+        {"cat":"truck","at":[893,641.5],"id":"aerospace-station-truck-12"},
+        {"cat":"truck","at":[636,517.5],"id":"aerospace-station-truck-13"}
+      ]
+    },
+    {
+      "id": "old-buildings",
+      "name": "Old Buildings",
+      "sub": "Aerospace City",
+      "about": "An Investigation Zone of Aerospace City, in the Lemnian Hollow. On this map: 14 Mini Cargo Trucks. Its English name is ours: HoYoverse's notes do not give one.",
+      "pic": {
+        "src": "/art/games/zenless-zone-zero/map/pics/old-buildings.webp?v=1c0bb7e3",
+        "w": 640,
+        "h": 552,
+        "alt": "Old Buildings"
+      },
+      "base": {"image":"/art/games/zenless-zone-zero/map/old-buildings.webp?v=d72d801e","size":[1182,1019]},
+      "view": [0,57,1182,967],
+      "markers": [
+        {"cat":"truck","at":[124.5,572],"id":"old-buildings-truck-1"},
+        {"cat":"truck","at":[564.5,833.5],"id":"old-buildings-truck-2"},
+        {"cat":"truck","at":[742.5,826],"id":"old-buildings-truck-3"},
+        {"cat":"truck","at":[281,850],"id":"old-buildings-truck-4"},
+        {"cat":"truck","at":[365,700.5],"id":"old-buildings-truck-5"},
+        {"cat":"truck","at":[59.5,725],"id":"old-buildings-truck-6"},
+        {"cat":"truck","at":[425.5,884],"id":"old-buildings-truck-7"},
+        {"cat":"truck","at":[927,769.8],"id":"old-buildings-truck-8"},
+        {"cat":"truck","at":[767,875.5],"id":"old-buildings-truck-9"},
+        {"cat":"truck","at":[926,556],"id":"old-buildings-truck-10"},
+        {"cat":"truck","at":[181.5,618],"id":"old-buildings-truck-11"},
+        {"cat":"truck","at":[525,867],"id":"old-buildings-truck-12"},
+        {"cat":"truck","at":[926,740.3],"id":"old-buildings-truck-13"},
+        {"cat":"truck","at":[759.5,626],"id":"old-buildings-truck-14"}
+      ]
+    },
+    {
+      "id": "community-shipping-depot",
+      "name": "Community Shipping Depot",
+      "sub": "Aerospace City",
+      "about": "An Investigation Zone of Aerospace City, in the Lemnian Hollow. On this map: 6 Mini Cargo Trucks.",
+      "pic": {
+        "src": "/art/games/zenless-zone-zero/map/pics/community-shipping-depot.webp?v=76dcc789",
+        "w": 640,
+        "h": 592,
+        "alt": "Community Shipping Depot"
+      },
+      "base": {"image":"/art/games/zenless-zone-zero/map/community-shipping-depot.webp?v=c51a5276","size":[1120,1036]},
+      "markers": [
+        {"cat":"truck","at":[708.5,555.5],"id":"community-shipping-depot-truck-1"},
+        {"cat":"truck","at":[307.5,328.5],"id":"community-shipping-depot-truck-2"},
+        {"cat":"truck","at":[434.5,469.5],"id":"community-shipping-depot-truck-3"},
+        {"cat":"truck","at":[393.5,895.5],"id":"community-shipping-depot-truck-4"},
+        {"cat":"truck","at":[82.5,590.5],"id":"community-shipping-depot-truck-5"},
+        {"cat":"truck","at":[567.5,46.5],"id":"community-shipping-depot-truck-6"}
+      ]
+    },
+    {
+      "id": "timesworn-hills",
+      "name": "Timesworn Hills",
+      "sub": "Lemnian Hollow",
+      "about": "The Exploration Area of the Lemnian Hollow opened in Version 2.3. On this map: 21 Mini Cargo Trucks.",
+      "pic": {
+        "src": "/art/games/zenless-zone-zero/map/pics/timesworn-hills.webp?v=9bbe27d9",
+        "w": 640,
+        "h": 552,
+        "alt": "Timesworn Hills"
+      },
+      "base": {"image":"/art/games/zenless-zone-zero/map/timesworn-hills.webp?v=df25317c","size":[1182,1019]},
+      "view": [0,133,1182,903],
+      "markers": [
+        {"cat":"truck","at":[86.5,197],"id":"timesworn-hills-truck-1"},
+        {"cat":"truck","at":[570,614],"id":"timesworn-hills-truck-2"},
+        {"cat":"truck","at":[721.5,767],"id":"timesworn-hills-truck-3"},
+        {"cat":"truck","at":[298.5,225],"id":"timesworn-hills-truck-4"},
+        {"cat":"truck","at":[598.5,409.5],"id":"timesworn-hills-truck-5"},
+        {"cat":"truck","at":[321.5,399.5],"id":"timesworn-hills-truck-6"},
+        {"cat":"truck","at":[338.5,529],"id":"timesworn-hills-truck-7"},
+        {"cat":"truck","at":[885,829.5],"id":"timesworn-hills-truck-8"},
+        {"cat":"truck","at":[512,597],"id":"timesworn-hills-truck-9"},
+        {"cat":"truck","at":[665.5,363],"id":"timesworn-hills-truck-10"},
+        {"cat":"truck","at":[994.5,391],"id":"timesworn-hills-truck-11"},
+        {"cat":"truck","at":[905.5,559],"id":"timesworn-hills-truck-12"},
+        {"cat":"truck","at":[1067,361],"id":"timesworn-hills-truck-13"},
+        {"cat":"truck","at":[1067,753],"id":"timesworn-hills-truck-14"},
+        {"cat":"truck","at":[533,307],"id":"timesworn-hills-truck-15"},
+        {"cat":"truck","at":[871,625.5],"id":"timesworn-hills-truck-16"},
+        {"cat":"truck","at":[1029,569],"id":"timesworn-hills-truck-17"},
+        {"cat":"truck","at":[807.5,266.5],"id":"timesworn-hills-truck-18"},
+        {"cat":"truck","at":[679.5,495],"id":"timesworn-hills-truck-19"},
+        {
+          "cat": "truck",
+          "at": [748.5,557.5],
+          "id": "timesworn-hills-truck-20",
+          "note": "The game's map shows a fight at this spot."
+        },
+        {"cat":"truck","at":[1009,516],"id":"timesworn-hills-truck-21"}
+      ]
+    },
+    {
+      "id": "qingming-realm",
+      "name": "Qingming Realm",
+      "sub": "Event scene",
+      "about": "An event scene added in Version 2.5. On this map: 28 Mini Cargo Trucks.",
+      "pic": {
+        "src": "/art/games/zenless-zone-zero/map/pics/qingming-realm.webp?v=a7e10745",
+        "w": 640,
+        "h": 705,
+        "alt": "Qingming Realm"
+      },
+      "base": {"image":"/art/games/zenless-zone-zero/map/qingming-realm.webp?v=02381dbc","size":[2124,2340]},
+      "markers": [
+        {"cat":"truck","at":[1457.4,1804.6],"id":"qingming-realm-truck-1"},
+        {"cat":"truck","at":[159.5,869],"id":"qingming-realm-truck-2"},
+        {"cat":"truck","at":[521,359.5],"id":"qingming-realm-truck-3"},
+        {"cat":"truck","at":[401.5,507],"id":"qingming-realm-truck-4"},
+        {"cat":"truck","at":[1763,432.5],"id":"qingming-realm-truck-5"},
+        {"cat":"truck","at":[1215.5,866],"id":"qingming-realm-truck-6"},
+        {"cat":"truck","at":[1658,1734.6],"id":"qingming-realm-truck-7"},
+        {"cat":"truck","at":[733.5,541],"id":"qingming-realm-truck-8"},
+        {"cat":"truck","at":[159.5,1450],"id":"qingming-realm-truck-9"},
+        {"cat":"truck","at":[617.5,541],"id":"qingming-realm-truck-10"},
+        {"cat":"truck","at":[1094.5,324],"id":"qingming-realm-truck-11"},
+        {"cat":"truck","at":[157.5,970],"id":"qingming-realm-truck-12"},
+        {"cat":"truck","at":[1161.5,993],"id":"qingming-realm-truck-13"},
+        {"cat":"truck","at":[1860.5,507],"id":"qingming-realm-truck-14"},
+        {"cat":"truck","at":[878,1164.5],"id":"qingming-realm-truck-15"},
+        {"cat":"truck","at":[1728.5,668],"id":"qingming-realm-truck-16"},
+        {"cat":"truck","at":[1517.5,602],"id":"qingming-realm-truck-17"},
+        {"cat":"truck","at":[838.5,1627],"id":"qingming-realm-truck-18"},
+        {"cat":"truck","at":[1425.5,474],"id":"qingming-realm-truck-19"},
+        {"cat":"truck","at":[239,1446.5],"id":"qingming-realm-truck-20"},
+        {"cat":"truck","at":[1482.1,1844],"id":"qingming-realm-truck-21"},
+        {"cat":"truck","at":[1616.1,1763],"id":"qingming-realm-truck-22"},
+        {"cat":"truck","at":[1622.5,324],"id":"qingming-realm-truck-23"},
+        {"cat":"truck","at":[844.5,474],"id":"qingming-realm-truck-24"},
+        {"cat":"truck","at":[998.5,734],"id":"qingming-realm-truck-25"},
+        {"cat":"truck","at":[769,1303.5],"id":"qingming-realm-truck-26"},
+        {"cat":"truck","at":[1553,1303.5],"id":"qingming-realm-truck-27"},
+        {"cat":"truck","at":[1527.3,1875.9],"id":"qingming-realm-truck-28"}
+      ]
+    },
+    {
+      "id": "central-computing-department",
+      "name": "Central Computing Department",
+      "sub": "Restricted Area",
+      "about": "A Restricted Area of Roscaelifer. On this map: 15 Mini Cargo Trucks, 3 Corrosion-Resistant Locked Boxes, 1 Aberrant Locked Box and 1 Phantom Terminal. 6 parts, one picture each: switch with the buttons on the map.",
+      "pic": {
+        "src": "/art/games/zenless-zone-zero/map/pics/central-computing-department.webp?v=2ad11765",
+        "w": 640,
+        "h": 592,
+        "alt": "Central Computing Department"
+      },
+      "base": {
+        "image": "/art/games/zenless-zone-zero/map/central-computing-department-3f-1.webp?v=f5b57241",
+        "size": [3193,2955]
+      },
+      "floors": [
+        {
+          "id": "4f",
+          "name": "4F Main Control",
+          "short": "4F",
+          "base": {
+            "image": "/art/games/zenless-zone-zero/map/central-computing-department-4f.webp?v=7e948c37",
+            "size": [3193,2955]
+          }
+        },
+        {
+          "id": "3f-2",
+          "name": "3F Skyway, second part",
+          "short": "3F B",
+          "base": {
+            "image": "/art/games/zenless-zone-zero/map/central-computing-department-3f-2.webp?v=746d423d",
+            "size": [3193,2955]
+          }
+        },
+        {
+          "id": "3f-1",
+          "name": "3F Skyway",
+          "short": "3F A",
+          "base": {
+            "image": "/art/games/zenless-zone-zero/map/central-computing-department-3f-1.webp?v=f5b57241",
+            "size": [3193,2955]
+          }
+        },
+        {
+          "id": "2f",
+          "name": "2F Computing Area",
+          "short": "2F",
+          "base": {
+            "image": "/art/games/zenless-zone-zero/map/central-computing-department-2f.webp?v=1137c664",
+            "size": [3193,2955]
+          }
+        },
+        {
+          "id": "1f",
+          "name": "1F Reception Hall",
+          "short": "1F",
+          "base": {
+            "image": "/art/games/zenless-zone-zero/map/central-computing-department-1f.webp?v=da862326",
+            "size": [3193,2955]
+          }
+        },
+        {
+          "id": "sim",
+          "name": "Simulation Space",
+          "short": "Sim",
+          "base": {
+            "image": "/art/games/zenless-zone-zero/map/central-computing-department-sim.webp?v=f237c082",
+            "size": [3193,2955]
+          }
+        }
+      ],
+      "floor": "3f-1",
+      "markers": [
+        {"cat":"truck","at":[1870.5,2599.5],"id":"central-computing-department-truck-1","floor":"1f"},
+        {
+          "cat": "cr-box",
+          "at": [1497.1,2843],
+          "id": "central-computing-department-cr-box-1",
+          "floor": "1f",
+          "note": "The wiki marks this one with its number only, no icon on its map, so it sits where the number is."
+        },
+        {"cat":"truck","at":[1362.5,2429.5],"id":"central-computing-department-truck-2","floor":"1f"},
+        {"cat":"truck","at":[2318.5,2181.5],"id":"central-computing-department-truck-3","floor":"1f"},
+        {"cat":"truck","at":[1517.5,610.5],"id":"central-computing-department-truck-4","floor":"1f"},
+        {"cat":"truck","at":[1479.5,2274.5],"id":"central-computing-department-truck-5","floor":"2f"},
+        {"cat":"cr-box","at":[2602.5,2073.5],"id":"central-computing-department-cr-box-2","floor":"2f"},
+        {"cat":"truck","at":[2701.5,1807.5],"id":"central-computing-department-truck-6","floor":"2f"},
+        {"cat":"truck","at":[1521.5,272.5],"id":"central-computing-department-truck-7","floor":"2f"},
+        {"cat":"truck","at":[2583.5,571.5],"id":"central-computing-department-truck-8","floor":"3f-1"},
+        {"cat":"truck","at":[2003.5,422.5],"id":"central-computing-department-truck-9","floor":"3f-1"},
+        {"cat":"truck","at":[2483.5,2362.5],"id":"central-computing-department-truck-10","floor":"3f-1"},
+        {"cat":"truck","at":[2717.5,1754.5],"id":"central-computing-department-truck-11","floor":"3f-1"},
+        {"cat":"ab-box","at":[994.5,1759.5],"id":"central-computing-department-ab-box-1","floor":"3f-1"},
+        {"cat":"cr-box","at":[1648.5,2203.5],"id":"central-computing-department-cr-box-3","floor":"3f-1"},
+        {
+          "cat": "terminal",
+          "at": [876.4,1473.6],
+          "id": "central-computing-department-terminal-1",
+          "floor": "3f-1",
+          "note": "The wiki marks this one with its number only, no icon on its map, so it sits where the number is."
+        },
+        {
+          "cat": "truck",
+          "at": [965.7,1246.9],
+          "id": "central-computing-department-truck-12",
+          "floor": "3f-1",
+          "note": "The wiki marks these three with its number only, no icon on its map, so they sit where the number is."
+        },
+        {
+          "cat": "truck",
+          "at": [965.7,1246.9],
+          "id": "central-computing-department-truck-13",
+          "floor": "3f-1",
+          "note": "The wiki marks these three with its number only, no icon on its map, so they sit where the number is."
+        },
+        {
+          "cat": "truck",
+          "at": [965.7,1246.9],
+          "id": "central-computing-department-truck-14",
+          "floor": "3f-1",
+          "note": "The wiki marks these three with its number only, no icon on its map, so they sit where the number is."
+        },
+        {"cat":"truck","at":[2609.5,2044.5],"id":"central-computing-department-truck-15","floor":"4f"}
+      ]
+    },
+    {
+      "id": "energy-hub",
+      "name": "Energy Hub",
+      "sub": "Restricted Area",
+      "about": "A Restricted Area of Roscaelifer. On this map: 13 Mini Cargo Trucks, 2 Corrosion-Resistant Locked Boxes, 1 Phantom Terminal and 1 Aberrant Locked Box. 6 parts, one picture each: switch with the buttons on the map.",
+      "pic": {
+        "src": "/art/games/zenless-zone-zero/map/pics/energy-hub.webp?v=382697c9",
+        "w": 640,
+        "h": 592,
+        "alt": "Energy Hub"
+      },
+      "base": {"image":"/art/games/zenless-zone-zero/map/energy-hub-towers-1.webp?v=98e8fd35","size":[3193,2955]},
+      "floors": [
+        {
+          "id": "towers-1",
+          "name": "Shiyu Tower Cluster",
+          "short": "Tower 1",
+          "base": {"image":"/art/games/zenless-zone-zero/map/energy-hub-towers-1.webp?v=98e8fd35","size":[3193,2955]}
+        },
+        {
+          "id": "towers-2",
+          "name": "Shiyu Tower Cluster, second part",
+          "short": "Tower 2",
+          "base": {"image":"/art/games/zenless-zone-zero/map/energy-hub-towers-2.webp?v=d57b3792","size":[3193,2955]}
+        },
+        {
+          "id": "freight",
+          "name": "Freight Area",
+          "short": "Freight",
+          "base": {"image":"/art/games/zenless-zone-zero/map/energy-hub-freight.webp?v=13856dfa","size":[3193,2955]}
+        },
+        {
+          "id": "passage",
+          "name": "Down Passage",
+          "short": "Passage",
+          "base": {"image":"/art/games/zenless-zone-zero/map/energy-hub-passage.webp?v=fe48e6e5","size":[3193,2955]}
+        },
+        {
+          "id": "outpost-1",
+          "name": "Lower Outpost",
+          "short": "Outpost 1",
+          "base": {"image":"/art/games/zenless-zone-zero/map/energy-hub-outpost-1.webp?v=2071443a","size":[3193,2955]}
+        },
+        {
+          "id": "outpost-2",
+          "name": "Lower Outpost, second part",
+          "short": "Outpost 2",
+          "base": {"image":"/art/games/zenless-zone-zero/map/energy-hub-outpost-2.webp?v=656c0e8a","size":[3193,2955]}
+        }
+      ],
+      "floor": "towers-1",
+      "markers": [
+        {"cat":"truck","at":[1464.5,822.5],"id":"energy-hub-truck-1","floor":"passage"},
+        {"cat":"truck","at":[2057.5,2320.5],"id":"energy-hub-truck-2","floor":"freight"},
+        {"cat":"truck","at":[975.5,1923.5],"id":"energy-hub-truck-3","floor":"freight"},
+        {"cat":"truck","at":[358.5,2447.5],"id":"energy-hub-truck-4","floor":"freight"},
+        {"cat":"truck","at":[2572.5,1495.5],"id":"energy-hub-truck-5","floor":"freight"},
+        {"cat":"truck","at":[2973.5,984.5],"id":"energy-hub-truck-6","floor":"freight"},
+        {"cat":"cr-box","at":[1695.5,2637.5],"id":"energy-hub-cr-box-1","floor":"towers-1"},
+        {
+          "cat": "truck",
+          "at": [1149.5,2488.5],
+          "id": "energy-hub-truck-7",
+          "floor": "towers-1",
+          "note": "One of three trucks at this spot."
+        },
+        {
+          "cat": "truck",
+          "at": [1100.5,2624.5],
+          "id": "energy-hub-truck-8",
+          "floor": "towers-1",
+          "note": "One of three trucks at this spot."
+        },
+        {
+          "cat": "truck",
+          "at": [1160.5,2720.5],
+          "id": "energy-hub-truck-9",
+          "floor": "towers-1",
+          "note": "One of three trucks at this spot."
+        },
+        {"cat":"terminal","at":[1266,2751.5],"id":"energy-hub-terminal-1","floor":"towers-1"},
+        {"cat":"truck","at":[2169.5,2512.5],"id":"energy-hub-truck-10","floor":"towers-1"},
+        {"cat":"ab-box","at":[2814.5,459.5],"id":"energy-hub-ab-box-1","floor":"towers-2"},
+        {"cat":"truck","at":[2594.5,140.5],"id":"energy-hub-truck-11","floor":"towers-2"},
+        {"cat":"cr-box","at":[565.5,1188.5],"id":"energy-hub-cr-box-2","floor":"towers-2"},
+        {"cat":"truck","at":[201.5,951.5],"id":"energy-hub-truck-12","floor":"towers-2"},
+        {"cat":"truck","at":[1523.5,836.5],"id":"energy-hub-truck-13","floor":"outpost-1"}
+      ]
+    },
+    {
+      "id": "sunken-corridor",
+      "name": "Sunken Corridor",
+      "sub": "Hollow, Roscaelifer",
+      "about": "A Hollow of Roscaelifer. On this map: 5 Mini Cargo Trucks, 1 Aberrant Locked Box and 1 Corrosion-Resistant Locked Box. 4 parts, one picture each: switch with the buttons on the map.",
+      "pic": {
+        "src": "/art/games/zenless-zone-zero/map/pics/sunken-corridor.webp?v=1f01c9e7",
+        "w": 640,
+        "h": 592,
+        "alt": "Sunken Corridor"
+      },
+      "base": {"image":"/art/games/zenless-zone-zero/map/sunken-corridor-plant.webp?v=0a9786ca","size":[3193,2955]},
+      "view": [302,263,2986,2955],
+      "floors": [
+        {
+          "id": "tower",
+          "name": "Rift Stabilizer Tower",
+          "short": "Tower",
+          "base": {"image":"/art/games/zenless-zone-zero/map/sunken-corridor-tower.webp?v=c02c96ac","size":[3193,2955]}
+        },
+        {
+          "id": "outpost",
+          "name": "Hollow Outpost",
+          "short": "Outpost",
+          "base": {"image":"/art/games/zenless-zone-zero/map/sunken-corridor-outpost.webp?v=49bf3676","size":[3193,2955]}
+        },
+        {
+          "id": "plant",
+          "name": "Abandoned Plant",
+          "short": "Plant",
+          "base": {"image":"/art/games/zenless-zone-zero/map/sunken-corridor-plant.webp?v=0a9786ca","size":[3193,2955]}
+        },
+        {
+          "id": "lost",
+          "name": "Lost Corridor",
+          "short": "Lost",
+          "base": {"image":"/art/games/zenless-zone-zero/map/sunken-corridor-lost.webp?v=c13ab822","size":[3193,2955]}
+        }
+      ],
+      "floor": "plant",
+      "markers": [
+        {"cat":"ab-box","at":[1424.5,742.5],"id":"sunken-corridor-ab-box-1","floor":"outpost"},
+        {"cat":"truck","at":[1623.5,1179.5],"id":"sunken-corridor-truck-1","floor":"outpost"},
+        {"cat":"truck","at":[2181.5,1012.5],"id":"sunken-corridor-truck-2","floor":"outpost"},
+        {"cat":"truck","at":[2334,1532],"id":"sunken-corridor-truck-3","floor":"plant"},
+        {"cat":"truck","at":[2326,1294],"id":"sunken-corridor-truck-4","floor":"plant"},
+        {"cat":"cr-box","at":[2327.5,2144],"id":"sunken-corridor-cr-box-1","floor":"plant"},
+        {"cat":"truck","at":[2221,2302],"id":"sunken-corridor-truck-5","floor":"plant"}
+      ]
+    },
+    {
+      "id": "sunken-corridor-outpost",
+      "name": "Sunken Corridor: Hollow Outpost levels",
+      "sub": "Hollow, Roscaelifer",
+      "about": "A Hollow of Roscaelifer. On this map: 5 Mini Cargo Trucks and 1 Corrosion-Resistant Locked Box. 2 parts, one picture each: switch with the buttons on the map.",
+      "pic": {
+        "src": "/art/games/zenless-zone-zero/map/pics/sunken-corridor-outpost.webp?v=6d084bfd",
+        "w": 640,
+        "h": 549,
+        "alt": "Sunken Corridor: Hollow Outpost levels"
+      },
+      "base": {
+        "image": "/art/games/zenless-zone-zero/map/sunken-corridor-outpost-outpost-2f.webp?v=d80eb5f6",
+        "size": [1668,1430]
+      },
+      "view": [25,111,1471,1361],
+      "floors": [
+        {
+          "id": "outpost-2f",
+          "name": "Hollow Outpost 2F",
+          "short": "2F",
+          "base": {
+            "image": "/art/games/zenless-zone-zero/map/sunken-corridor-outpost-outpost-2f.webp?v=d80eb5f6",
+            "size": [1668,1430]
+          }
+        },
+        {
+          "id": "outpost-b",
+          "name": "Hollow Outpost bottom level",
+          "short": "Bottom",
+          "base": {
+            "image": "/art/games/zenless-zone-zero/map/sunken-corridor-outpost-outpost-b.webp?v=cbee0bbc",
+            "size": [1668,1430]
+          }
+        }
+      ],
+      "floor": "outpost-2f",
+      "markers": [
+        {"cat":"truck","at":[948.5,715.5],"id":"sunken-corridor-outpost-truck-1","floor":"outpost-2f"},
+        {"cat":"truck","at":[1097,246.5],"id":"sunken-corridor-outpost-truck-2","floor":"outpost-2f"},
+        {"cat":"cr-box","at":[1151.5,803],"id":"sunken-corridor-outpost-cr-box-1","floor":"outpost-2f"},
+        {"cat":"truck","at":[1234,1220.5],"id":"sunken-corridor-outpost-truck-3","floor":"outpost-2f"},
+        {"cat":"truck","at":[1207.5,956],"id":"sunken-corridor-outpost-truck-4","floor":"outpost-b"},
+        {"cat":"truck","at":[639.5,577],"id":"sunken-corridor-outpost-truck-5","floor":"outpost-b"}
+      ]
+    },
+    {
+      "id": "backflow-zone",
+      "name": "Backflow Zone",
+      "sub": "Restricted Area",
+      "about": "A Restricted Area of Roscaelifer. On this map: 10 Mini Cargo Trucks, 2 Corrosion-Resistant Locked Boxes and 1 Phantom Terminal. 2 parts, one picture each: switch with the buttons on the map.",
+      "pic": {
+        "src": "/art/games/zenless-zone-zero/map/pics/backflow-zone.webp?v=1c54f0d4",
+        "w": 640,
+        "h": 592,
+        "alt": "Backflow Zone"
+      },
+      "base": {"image":"/art/games/zenless-zone-zero/map/backflow-zone-lower.webp?v=7febdba7","size":[3193,2955]},
+      "floors": [
+        {
+          "id": "upper",
+          "name": "Upper level",
+          "short": "Upper",
+          "base": {"image":"/art/games/zenless-zone-zero/map/backflow-zone-upper.webp?v=50e89b4f","size":[3193,2955]}
+        },
+        {
+          "id": "lower",
+          "name": "Lower level",
+          "short": "Lower",
+          "base": {"image":"/art/games/zenless-zone-zero/map/backflow-zone-lower.webp?v=7febdba7","size":[3193,2955]}
+        }
+      ],
+      "floor": "lower",
+      "markers": [
+        {"cat":"truck","at":[2757.5,1298.5],"id":"backflow-zone-truck-1","floor":"upper"},
+        {"cat":"cr-box","at":[2296.5,2476.5],"id":"backflow-zone-cr-box-1","floor":"upper"},
+        {"cat":"truck","at":[2319.5,264.5],"id":"backflow-zone-truck-2","floor":"lower"},
+        {"cat":"truck","at":[2793.5,751.5],"id":"backflow-zone-truck-3","floor":"lower"},
+        {"cat":"truck","at":[2408.5,1166.5],"id":"backflow-zone-truck-4","floor":"lower"},
+        {"cat":"truck","at":[2118.5,1227.5],"id":"backflow-zone-truck-5","floor":"lower"},
+        {"cat":"truck","at":[1588.5,2084.5],"id":"backflow-zone-truck-6","floor":"lower"},
+        {
+          "cat": "terminal",
+          "at": [1312.5,2470.6],
+          "id": "backflow-zone-terminal-1",
+          "floor": "lower",
+          "note": "The wiki marks this one with its number only, no icon on its map, so it sits where the number is."
+        },
+        {"cat":"truck","at":[1441.1,2440.1],"id":"backflow-zone-truck-7","floor":"lower"},
+        {"cat":"truck","at":[1500.6,2445],"id":"backflow-zone-truck-8","floor":"lower"},
+        {"cat":"truck","at":[1321.5,2010.5],"id":"backflow-zone-truck-9","floor":"lower"},
+        {"cat":"truck","at":[1107.5,1899.5],"id":"backflow-zone-truck-10","floor":"lower"},
+        {"cat":"cr-box","at":[1668.5,1790.5],"id":"backflow-zone-cr-box-2","floor":"lower"}
+      ]
+    },
+    {
+      "id": "roswick",
+      "name": "Roswick",
+      "sub": "Hollow, Roscaelifer",
+      "about": "A Hollow of Roscaelifer. On this map: 14 Mini Cargo Trucks, 2 Corrosion-Resistant Locked Boxes, 1 Aberrant Locked Box and 1 Phantom Terminal. 3 parts, one picture each: switch with the buttons on the map.",
+      "pic": {"src":"/art/games/zenless-zone-zero/map/pics/roswick.webp?v=4a381ffc","w":640,"h":592,"alt":"Roswick"},
+      "base": {"image":"/art/games/zenless-zone-zero/map/roswick-bus.webp?v=c826ed95","size":[3193,2955]},
+      "view": [126,117,2970,2908],
+      "floors": [
+        {
+          "id": "tunnel",
+          "name": "Old Tunnel",
+          "short": "Tunnel",
+          "base": {"image":"/art/games/zenless-zone-zero/map/roswick-tunnel.webp?v=15437c4e","size":[3193,2955]}
+        },
+        {
+          "id": "meridian",
+          "name": "Meridian Hall",
+          "short": "Meridian",
+          "base": {"image":"/art/games/zenless-zone-zero/map/roswick-meridian.webp?v=b839d1a7","size":[3193,2955]}
+        },
+        {
+          "id": "bus",
+          "name": "Old Bus Depot",
+          "short": "Bus",
+          "base": {"image":"/art/games/zenless-zone-zero/map/roswick-bus.webp?v=c826ed95","size":[3193,2955]}
+        }
+      ],
+      "floor": "bus",
+      "markers": [
+        {"cat":"truck","at":[1793.5,1261.5],"id":"roswick-truck-1","floor":"tunnel"},
+        {"cat":"truck","at":[878.5,2440.5],"id":"roswick-truck-2","floor":"tunnel"},
+        {"cat":"truck","at":[620.5,2114.5],"id":"roswick-truck-3","floor":"meridian"},
+        {
+          "cat": "truck",
+          "at": [296.5,1966.8],
+          "id": "roswick-truck-4",
+          "floor": "meridian",
+          "note": "The wiki marks this one with its number only, no icon on its map, so it sits where the number is."
+        },
+        {"cat":"truck","at":[914.5,735.5],"id":"roswick-truck-5","floor":"meridian"},
+        {"cat":"truck","at":[1444.5,625.5],"id":"roswick-truck-6","floor":"meridian"},
+        {"cat":"ab-box","at":[1184.5,656.5],"id":"roswick-ab-box-1","floor":"meridian"},
+        {"cat":"truck","at":[1683.5,349.5],"id":"roswick-truck-7","floor":"meridian"},
+        {"cat":"cr-box","at":[1619.5,1135.5],"id":"roswick-cr-box-1","floor":"meridian"},
+        {"cat":"cr-box","at":[1216.5,1302.5],"id":"roswick-cr-box-2","floor":"bus"},
+        {"cat":"truck","at":[852.5,2055.5],"id":"roswick-truck-8","floor":"bus"},
+        {"cat":"truck","at":[1722.5,1057.5],"id":"roswick-truck-9","floor":"bus"},
+        {"cat":"truck","at":[2771.5,1573],"id":"roswick-truck-10","floor":"bus"},
+        {"cat":"truck","at":[2586.5,1810.5],"id":"roswick-truck-11","floor":"bus"},
+        {"cat":"terminal","at":[2213,913.5],"id":"roswick-terminal-1","floor":"bus"},
+        {"cat":"truck","at":[2021.5,808.5],"id":"roswick-truck-12","floor":"bus"},
+        {"cat":"truck","at":[1894.5,2144.5],"id":"roswick-truck-13","floor":"bus"},
+        {
+          "cat": "truck",
+          "at": [2573.2,2740.8],
+          "id": "roswick-truck-14",
+          "floor": "bus",
+          "note": "The wiki marks this one with its number only, no icon on its map, so it sits where the number is."
+        }
+      ]
+    }
+  ]
+}

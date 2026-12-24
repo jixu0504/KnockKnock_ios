@@ -1,0 +1,14 @@
+  if h.area>350:
+   # Consume the original random draw, keeping unrelated parcels stable.
+   r=rng.random()
+   a,b,U,V=h.bounds;dx=U-a;dy=V-b
+   def rect(l,t,r,bottom):return box(a+l*dx,b+t*dy,a+r*dx,b+bottom*dy)
+   if r<.17:cut=rect(.56,.53,1.1,1.1)
+   elif r<.34:cut=rect(.31,-.1,.69,.45)
+   elif r<.47:cut=rect(.24,.32,.76,.68) if min(dx,dy)>18 else rect(-.1,.35,.29,.65)
+   elif r<.60:cut=rect(-.1,.42,.29,1.1).union(rect(.71,.42,1.1,1.1))
+   elif r<.72:cut=rect(-.1,-.1,.33,.33).union(rect(.67,.67,1.1,1.1))
+   elif r<.84:cut=rect(.45,-.1,.55,1.1) if dx>dy else rect(-.1,.45,1.1,.55)
+   else:cut=Polygon()
+   choice=h.difference(rotate(cut,90*(int(abs(a*7+b*11))%4),origin=((a+U)/2,(b+V)/2)))
+   if choice.area>.49*h.area and all(t.area>50 for t in parts(choice)):h=choice

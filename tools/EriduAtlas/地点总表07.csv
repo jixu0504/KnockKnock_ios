@@ -1,0 +1,669 @@
+﻿编号,名称,地区,类别,地址,营业时间,联络编号,坐标X,坐标Y,名称依据,依据链接,位置依据
+poi-001,141 杂货店,六分街,商店,新艾利都 · 六分街 · 1 号,09:00—21:00,ER-0001,828.5,1083.5,map,https://senseos.gg/wiki/zenless-zone-zero/interactive-map/,reference-traced
+poi-002,盒玩店,六分街,商店,新艾利都 · 六分街 · 2 号,09:00—21:00,ER-0002,916.0,1077.5,map,https://senseos.gg/wiki/zenless-zone-zero/interactive-map/,reference-traced
+poi-003,COFF CAFE,六分街,餐饮,新艾利都 · 六分街 · 3 号,09:00—21:00,ER-0003,883.0,1099.0,map,https://senseos.gg/wiki/zenless-zone-zero/interactive-map/,reference-traced
+poi-004,金手指电玩店,六分街,商店,新艾利都 · 六分街 · 4 号,09:00—21:00,ER-0004,831.0,1145.5,map,https://senseos.gg/wiki/zenless-zone-zero/interactive-map/,reference-traced
+poi-005,瀑汤谷-锦鲤,六分街,餐饮,新艾利都 · 六分街 · 5 号,09:00—21:00,ER-0005,885.0,1158.5,map,https://senseos.gg/wiki/zenless-zone-zero/interactive-map/,reference-traced
+poi-006,吟游唱针,六分街,商店,新艾利都 · 六分街 · 6 号,09:00—21:00,ER-0006,818.5,1202.5,map,https://senseos.gg/wiki/zenless-zone-zero/interactive-map/,reference-traced
+poi-007,Random Play,六分街,商店,新艾利都 · 六分街 · 7 号,09:00—21:00,ER-0007,915.0,1201.5,map,https://senseos.gg/wiki/zenless-zone-zero/interactive-map/,reference-traced
+poi-008,涡轮改装店,六分街,商店,新艾利都 · 六分街 · 8 号,09:00—21:00,ER-0008,885.0,1257.5,map,https://senseos.gg/wiki/zenless-zone-zero/interactive-map/,reference-traced
+poi-009,报刊亭,六分街,商店,新艾利都 · 六分街 · 9 号,09:00—21:00,ER-0009,838.0,1184.0,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-010,煮釜火锅店,光映广场,餐饮,新艾利都 · 光映广场 · 10 号,09:00—21:00,ER-0010,1289.43,681.7,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-011,三Z设计工作室,光映广场,公共,新艾利都 · 光映广场 · 11 号,09:00—21:00,ER-0011,1441.54,682.76,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-012,引力电影院,光映广场,公共,新艾利都 · 光映广场 · 12 号,09:00—21:00,ER-0012,1430.94,789.82,record,,estimated
+poi-013,治安局办事处,光映广场,公共,新艾利都 · 光映广场 · 13 号,09:00—21:00,ER-0013,1492.95,832.22,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-014,HIA俱乐部,HIA俱乐部,公共,新艾利都 · 光映广场 · 14 号,09:00—21:00,ER-0014,1144,604,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-015,光映站,光映广场,地铁,新艾利都 · 光映广场 · 15 号,06:00—23:30（全线模拟时刻）,ER-0015,1390,780,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-016,光映广场停车场,光映广场,交通,新艾利都 · 光映广场 · 16 号,全天开放,ER-0016,1269.82,864.55,invented,,reference-traced
+poi-017,黑雁工地旧址,黑雁工地旧址,地区,新艾利都 · 黑雁工地旧址 · 17 号,区域概览，无营业时间,ER-0017,539.88,818.92,verified,https://senseos.gg/wiki/zenless-zone-zero/interactive-map/,reference-traced
+poi-018,工地升降平台,黑雁工地旧址,交通,新艾利都 · 黑雁工地旧址 · 18 号,全天开放,ER-0018,615.06,799.6,invented,,reference-traced
+poi-019,机械维修区,黑雁工地旧址,工业,新艾利都 · 黑雁工地旧址 · 19 号,09:00—21:00,ER-0019,420.6,815.98,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-020,施工管理用房,黑雁工地旧址,公共,新艾利都 · 黑雁工地旧址 · 20 号,09:00—21:00,ER-0020,447.48,916.36,invented,,reference-traced
+poi-021,芭莱大厦,芭莱大厦前,地标,新艾利都 · 芭莱大厦前 · 21 号,全天开放,ER-0021,1317.2,446.0,record,,estimated
+poi-022,芭莱临水广场,芭莱大厦前,公园,新艾利都 · 芭莱大厦前 · 22 号,全天开放,ER-0022,1401.6,445.6,invented,,reference-traced
+poi-023,芭莱广场雕像,芭莱大厦前,地标,新艾利都 · 芭莱大厦前 · 23 号,全天开放,ER-0023,1401.6,404.8,invented,,reference-traced
+poi-024,芭莱东侧步梯,芭莱大厦前,交通,新艾利都 · 芭莱大厦前 · 24 号,全天开放,ER-0024,1440.0,511.2,invented,,reference-traced
+poi-025,芭莱西侧步梯,芭莱大厦前,交通,新艾利都 · 芭莱大厦前 · 25 号,全天开放,ER-0025,1358.0,511.2,invented,,reference-traced
+poi-026,芝托邦餐厅,野火镇,餐饮,新艾利都 · 野火镇 · 26 号,09:00—21:00,ER-0026,153.55,557.01,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-027,野火镇升降梯,野火镇,交通,新艾利都 · 野火镇 · 27 号,全天开放,ER-0027,143.5,373.43,invented,,reference-traced
+poi-028,野火镇停车场,野火镇,交通,新艾利都 · 野火镇 · 28 号,全天开放,ER-0028,95.93,388.17,invented,,reference-traced
+poi-029,厄匹斯港,厄匹斯港,地区,新艾利都 · 厄匹斯港 · 29 号,区域概览，无营业时间,ER-0029,1919.6,635.48,verified,https://senseos.gg/wiki/zenless-zone-zero/interactive-map/,reference-traced
+poi-030,热望角,热望角,地标,新艾利都 · 厄匹斯港 · 30 号,全天开放,ER-0030,2029,666,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-031,厄匹斯港西栈桥,厄匹斯港,交通,新艾利都 · 厄匹斯港 · 31 号,全天开放,ER-0031,1699.96,530.08,invented,,reference-traced
+poi-032,厄匹斯港东栈桥,厄匹斯港,交通,新艾利都 · 厄匹斯港 · 32 号,全天开放,ER-0032,1876.76,536.88,invented,,reference-traced
+poi-033,港区储物柜,厄匹斯港,公共,新艾利都 · 厄匹斯港 · 33 号,09:00—21:00,ER-0033,1899.88,618.48,invented,,reference-traced
+poi-034,随便观,澄辉坪,地标,新艾利都 · 澄辉坪 · 34 号,全天开放,ER-0034,1704.4,31.0,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-035,饮茶仙,澄辉坪,餐饮,新艾利都 · 澄辉坪 · 35 号,09:00—21:00,ER-0035,1642.8,110.6,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-036,德丰大押,澄辉坪,商店,新艾利都 · 澄辉坪 · 36 号,09:00—21:00,ER-0036,1634.4,139.4,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-037,不掩小铺,澄辉坪,商店,新艾利都 · 澄辉坪 · 37 号,09:00—21:00,ER-0037,1623.6,63.8,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-038,辉瓷集市,澄辉坪,商店,新艾利都 · 澄辉坪 · 38 号,09:00—21:00,ER-0038,1681.2,153.8,record,,estimated
+poi-039,邦巢柜,澄辉坪,住宅,新艾利都 · 澄辉坪 · 39 号,全天开放,ER-0039,1672.8,110.6,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-040,平心堂,澄辉坪,餐饮,新艾利都 · 澄辉坪 · 40 号,09:00—21:00,ER-0040,1711.6,123.4,record,,estimated
+poi-041,映诉湾,映诉湾,地区,新艾利都 · 映诉湾 · 41 号,区域概览，无营业时间,ER-0041,2227.42,207.14,verified,https://senseos.gg/wiki/zenless-zone-zero/interactive-map/,reference-traced
+poi-042,光映东街公交站,光映广场,交通,新艾利都 · 光映广场 · 42 号,全天开放,ER-0042,1468.04,767.03,invented,,invented
+poi-043,城市书房,光映广场,公共,新艾利都 · 光映广场 · 43 号,09:00—21:00,ER-0043,1398.08,847.59,invented,,invented
+poi-044,便民药房,光映广场,医疗,新艾利都 · 光映广场 · 44 号,09:00—21:00,ER-0044,1248.62,860.84,invented,,invented
+poi-045,广场饮水点,光映广场,公共,新艾利都 · 光映广场 · 45 号,09:00—21:00,ER-0045,1355.68,811.02,invented,,invented
+poi-046,工人食堂,黑雁工地旧址,餐饮,新艾利都 · 黑雁工地旧址 · 46 号,09:00—21:00,ER-0046,562.98,740.38,invented,,invented
+poi-047,劳保物资站,黑雁工地旧址,商店,新艾利都 · 黑雁工地旧址 · 47 号,09:00—21:00,ER-0047,415.56,759.28,invented,,invented
+poi-048,芭莱游客服务处,芭莱大厦前,公共,新艾利都 · 芭莱大厦前 · 48 号,09:00—21:00,ER-0048,1344.0,461.6,invented,,invented
+poi-049,滨水茶歇,芭莱大厦前,餐饮,新艾利都 · 芭莱大厦前 · 49 号,09:00—21:00,ER-0049,1458.4,483.6,invented,,invented
+poi-050,公路修车棚,野火镇,工业,新艾利都 · 野火镇 · 50 号,09:00—21:00,ER-0050,279.51,423.68,invented,,invented
+poi-051,车队补给站,野火镇,商店,新艾利都 · 野火镇 · 51 号,09:00—21:00,ER-0051,232.61,496.71,invented,,invented
+poi-052,野火镇诊所,野火镇,医疗,新艾利都 · 野火镇 · 52 号,09:00—21:00,ER-0052,120.72,473.26,invented,,invented
+poi-053,海风小食铺,厄匹斯港,餐饮,新艾利都 · 厄匹斯港 · 53 号,09:00—21:00,ER-0053,1935.24,633.44,invented,,invented
+poi-054,港务值班室,厄匹斯港,公共,新艾利都 · 厄匹斯港 · 54 号,09:00—21:00,ER-0054,1965.16,659.96,invented,,invented
+poi-055,渔具与绳索,厄匹斯港,商店,新艾利都 · 厄匹斯港 · 55 号,09:00—21:00,ER-0055,1859.08,627.32,invented,,invented
+poi-056,青石巷便民铺,澄辉坪,商店,新艾利都 · 澄辉坪 · 56 号,09:00—21:00,ER-0056,1607.6,155.8,invented,,invented
+poi-057,山门旅舍,澄辉坪,住宅,新艾利都 · 澄辉坪 · 57 号,全天开放,ER-0057,1638.4,41.8,invented,,invented
+poi-058,映诉湾观潮台,映诉湾,地标,新艾利都 · 映诉湾 · 58 号,全天开放,ER-0058,2277.4,197.9,invented,,invented
+poi-059,湾口茶摊,映诉湾,餐饮,新艾利都 · 映诉湾 · 59 号,09:00—21:00,ER-0059,2153.92,215.12,invented,,invented
+poi-060,临湾修理铺,映诉湾,工业,新艾利都 · 映诉湾 · 60 号,09:00—21:00,ER-0060,2120.74,203.36,invented,,invented
+poi-061,渡头候船亭,映诉湾,交通,新艾利都 · 映诉湾 · 61 号,全天开放,ER-0061,2316.88,179.84,invented,,invented
+poi-062,桐荫里,六分街,住宅,新艾利都 · 六分街 · 62 号,全天开放,ER-0062,552,1398,invented,,invented
+poi-063,桐荫里社区公园,六分街,公园,新艾利都 · 六分街 · 63 号,全天开放,ER-0063,604.43,1421.24,invented,,invented
+poi-064,桐荫里综合门诊,六分街,医疗,新艾利都 · 六分街 · 64 号,09:00—21:00,ER-0064,559.86,1463.79,invented,,invented
+poi-065,桐荫里邻里中心,六分街,公共,新艾利都 · 六分街 · 65 号,09:00—21:00,ER-0065,497.34,1433.24,invented,,invented
+poi-066,桐荫里便利店,六分街,商店,新艾利都 · 六分街 · 66 号,09:00—21:00,ER-0066,482.33,1377.08,invented,,invented
+poi-067,桐荫里社区食堂,六分街,餐饮,新艾利都 · 六分街 · 67 号,09:00—21:00,ER-0067,542.92,1341.99,invented,,invented
+poi-068,桐荫里快递驿站,六分街,公共,新艾利都 · 六分街 · 68 号,09:00—21:00,ER-0068,607.74,1357.38,invented,,invented
+poi-069,白栎学园片区,六分街,住宅,新艾利都 · 六分街 · 69 号,全天开放,ER-0069,950,1495,invented,,invented
+poi-070,白栎学园社区公园,六分街,公园,新艾利都 · 六分街 · 70 号,全天开放,ER-0070,1017.01,1518.4,invented,,invented
+poi-071,白栎学园综合门诊,六分街,医疗,新艾利都 · 六分街 · 71 号,09:00—21:00,ER-0071,958.97,1543.12,invented,,invented
+poi-072,白栎学园邻里中心,六分街,公共,新艾利都 · 六分街 · 72 号,09:00—21:00,ER-0072,898.6,1534.31,invented,,invented
+poi-073,白栎学园便利店,六分街,商店,新艾利都 · 六分街 · 73 号,09:00—21:00,ER-0073,884.08,1472.79,invented,,invented
+poi-074,白栎学园社区食堂,六分街,餐饮,新艾利都 · 六分街 · 74 号,09:00—21:00,ER-0074,942.6,1440.48,invented,,invented
+poi-075,环城机务片区,黑雁工地旧址,工业,新艾利都 · 黑雁工地旧址 · 75 号,09:00—21:00,ER-0075,560,565,invented,,invented
+poi-076,环城机务社区公园,黑雁工地旧址,公园,新艾利都 · 黑雁工地旧址 · 76 号,全天开放,ER-0076,619.37,584.59,invented,,invented
+poi-077,环城机务综合门诊,黑雁工地旧址,医疗,新艾利都 · 黑雁工地旧址 · 77 号,09:00—21:00,ER-0077,569.32,625.49,invented,,invented
+poi-078,环城机务邻里中心,黑雁工地旧址,公共,新艾利都 · 黑雁工地旧址 · 78 号,09:00—21:00,ER-0078,506.82,596.14,invented,,invented
+poi-079,环城机务便利店,黑雁工地旧址,商店,新艾利都 · 黑雁工地旧址 · 79 号,09:00—21:00,ER-0079,502.81,543.1,invented,,invented
+poi-080,环城机务社区食堂,黑雁工地旧址,餐饮,新艾利都 · 黑雁工地旧址 · 80 号,09:00—21:00,ER-0080,552.82,510.73,invented,,invented
+poi-081,环城机务快递驿站,黑雁工地旧址,公共,新艾利都 · 黑雁工地旧址 · 81 号,09:00—21:00,ER-0081,610.3,527.18,invented,,invented
+poi-082,北岸坡地,澄辉坪,住宅,新艾利都 · 澄辉坪 · 82 号,全天开放,ER-0082,1865,190,invented,,invented
+poi-083,北岸坡地社区公园,澄辉坪,公园,新艾利都 · 澄辉坪 · 83 号,全天开放,ER-0083,1934.04,208.76,invented,,invented
+poi-084,北岸坡地综合门诊,澄辉坪,医疗,新艾利都 · 澄辉坪 · 84 号,09:00—21:00,ER-0084,1872.15,254.61,invented,,invented
+poi-085,北岸坡地邻里中心,澄辉坪,公共,新艾利都 · 澄辉坪 · 85 号,09:00—21:00,ER-0085,1820.95,222.06,invented,,invented
+poi-086,北岸坡地便利店,澄辉坪,商店,新艾利都 · 澄辉坪 · 86 号,09:00—21:00,ER-0086,1802.92,167.16,invented,,invented
+poi-087,北岸坡地社区食堂,澄辉坪,餐饮,新艾利都 · 澄辉坪 · 87 号,09:00—21:00,ER-0087,1857.63,127.41,invented,,invented
+poi-088,风铃里,澄辉坪,住宅,新艾利都 · 澄辉坪 · 88 号,全天开放,ER-0088,1991,152,invented,,invented
+poi-089,风铃里社区公园,澄辉坪,公园,新艾利都 · 澄辉坪 · 89 号,全天开放,ER-0089,2056.1,170.73,invented,,invented
+poi-090,风铃里综合门诊,澄辉坪,医疗,新艾利都 · 澄辉坪 · 90 号,09:00—21:00,ER-0090,1999.71,207.11,invented,,invented
+poi-091,风铃里邻里中心,澄辉坪,公共,新艾利都 · 澄辉坪 · 91 号,09:00—21:00,ER-0091,1938.48,187.9,invented,,invented
+poi-092,风铃里便利店,澄辉坪,商店,新艾利都 · 澄辉坪 · 92 号,09:00—21:00,ER-0092,1927.15,127.06,invented,,invented
+poi-093,风铃里社区食堂,澄辉坪,餐饮,新艾利都 · 澄辉坪 · 93 号,09:00—21:00,ER-0093,1983.73,100.58,invented,,invented
+poi-094,风铃里快递驿站,澄辉坪,公共,新艾利都 · 澄辉坪 · 94 号,09:00—21:00,ER-0094,2038.48,120.86,invented,,invented
+poi-095,望潮居,映诉湾,住宅,新艾利都 · 映诉湾 · 95 号,全天开放,ER-0095,2315,405,invented,,invented
+poi-096,望潮居社区公园,映诉湾,公园,新艾利都 · 映诉湾 · 96 号,全天开放,ER-0096,2381.65,430.39,invented,,invented
+poi-097,望潮居邻里中心,映诉湾,公共,新艾利都 · 映诉湾 · 97 号,09:00—21:00,ER-0097,2257.23,444.33,invented,,invented
+poi-098,望潮居便利店,映诉湾,商店,新艾利都 · 映诉湾 · 98 号,09:00—21:00,ER-0098,2248.74,381.78,invented,,invented
+poi-099,望潮居社区食堂,映诉湾,餐饮,新艾利都 · 映诉湾 · 99 号,09:00—21:00,ER-0099,2306.05,350.92,invented,,invented
+poi-100,南港仓储区,厄匹斯港,工业,新艾利都 · 厄匹斯港 · 100 号,09:00—21:00,ER-0100,2130,1091,invented,,invented
+poi-101,南港仓储区社区公园,厄匹斯港,公园,新艾利都 · 厄匹斯港 · 101 号,全天开放,ER-0101,2192.7,1111.8,invented,,invented
+poi-102,南港仓储区综合门诊,厄匹斯港,医疗,新艾利都 · 厄匹斯港 · 102 号,09:00—21:00,ER-0102,2137.88,1146.16,invented,,invented
+poi-103,南港仓储区邻里中心,厄匹斯港,公共,新艾利都 · 厄匹斯港 · 103 号,09:00—21:00,ER-0103,2077.39,1119.96,invented,,invented
+poi-104,南港仓储区便利店,厄匹斯港,商店,新艾利都 · 厄匹斯港 · 104 号,09:00—21:00,ER-0104,2070.48,1068.44,invented,,invented
+poi-105,南港仓储区社区食堂,厄匹斯港,餐饮,新艾利都 · 厄匹斯港 · 105 号,09:00—21:00,ER-0105,2120.75,1029.29,invented,,invented
+poi-106,南港仓储区快递驿站,厄匹斯港,公共,新艾利都 · 厄匹斯港 · 106 号,09:00—21:00,ER-0106,2176.53,1057.32,invented,,invented
+poi-107,灯桥商圈,光映广场,住宅,新艾利都 · 光映广场 · 107 号,全天开放,ER-0107,1453,1355,invented,,invented
+poi-108,灯桥商圈社区公园,光映广场,公园,新艾利都 · 光映广场 · 108 号,全天开放,ER-0108,1518.98,1374.34,invented,,invented
+poi-109,灯桥商圈综合门诊,光映广场,医疗,新艾利都 · 光映广场 · 109 号,09:00—21:00,ER-0109,1462.12,1403.57,invented,,invented
+poi-110,灯桥商圈邻里中心,光映广场,公共,新艾利都 · 光映广场 · 110 号,09:00—21:00,ER-0110,1397.29,1390.76,invented,,invented
+poi-111,灯桥商圈便利店,光映广场,商店,新艾利都 · 光映广场 · 111 号,09:00—21:00,ER-0111,1382.93,1333.43,invented,,invented
+poi-112,灯桥商圈社区食堂,光映广场,餐饮,新艾利都 · 光映广场 · 112 号,09:00—21:00,ER-0112,1445.38,1303.8,invented,,invented
+poi-113,河畔文体区,芭莱大厦前,住宅,新艾利都 · 芭莱大厦前 · 113 号,全天开放,ER-0113,1098,585,invented,,invented
+poi-114,河畔文体区社区公园,芭莱大厦前,公园,新艾利都 · 芭莱大厦前 · 114 号,全天开放,ER-0114,1154.28,606.16,invented,,invented
+poi-115,河畔文体区综合门诊,芭莱大厦前,医疗,新艾利都 · 芭莱大厦前 · 115 号,09:00—21:00,ER-0115,1106.35,638.16,invented,,invented
+poi-116,河畔文体区邻里中心,芭莱大厦前,公共,新艾利都 · 芭莱大厦前 · 116 号,09:00—21:00,ER-0116,1050.97,624.39,invented,,invented
+poi-117,河畔文体区便利店,芭莱大厦前,商店,新艾利都 · 芭莱大厦前 · 117 号,09:00—21:00,ER-0117,1045.95,558.86,invented,,invented
+poi-118,河畔文体区社区食堂,芭莱大厦前,餐饮,新艾利都 · 芭莱大厦前 · 118 号,09:00—21:00,ER-0118,1090.52,522.18,invented,,invented
+poi-119,河畔文体区快递驿站,芭莱大厦前,公共,新艾利都 · 芭莱大厦前 · 119 号,09:00—21:00,ER-0119,1154.77,544.54,invented,,invented
+poi-120,青禾社区,六分街,住宅,新艾利都 · 六分街 · 120 号,全天开放,ER-0120,915,855,invented,,invented
+poi-121,青禾社区公园,六分街,公园,新艾利都 · 六分街 · 121 号,全天开放,ER-0121,981.27,873.76,invented,,invented
+poi-122,青禾综合门诊,六分街,医疗,新艾利都 · 六分街 · 122 号,09:00—21:00,ER-0122,923.84,921.87,invented,,invented
+poi-123,青禾邻里中心,六分街,公共,新艾利都 · 六分街 · 123 号,09:00—21:00,ER-0123,857.29,890.2,invented,,invented
+poi-124,青禾便利店,六分街,商店,新艾利都 · 六分街 · 124 号,09:00—21:00,ER-0124,863.38,836.14,invented,,invented
+poi-125,青禾社区食堂,六分街,餐饮,新艾利都 · 六分街 · 125 号,09:00—21:00,ER-0125,907.55,793.04,invented,,invented
+poi-126,外环驿路,野火镇,工业,新艾利都 · 野火镇 · 126 号,09:00—21:00,ER-0126,213,824,invented,,invented
+poi-127,外环驿路社区公园,野火镇,公园,新艾利都 · 野火镇 · 127 号,全天开放,ER-0127,266.8,847.06,invented,,invented
+poi-128,外环驿路综合门诊,野火镇,医疗,新艾利都 · 野火镇 · 128 号,09:00—21:00,ER-0128,221.82,882.89,invented,,invented
+poi-129,外环驿路邻里中心,野火镇,公共,新艾利都 · 野火镇 · 129 号,09:00—21:00,ER-0129,156.32,862.6,invented,,invented
+poi-130,外环驿路便利店,野火镇,商店,新艾利都 · 野火镇 · 130 号,09:00—21:00,ER-0130,147.67,805.26,invented,,invented
+poi-131,外环驿路社区食堂,野火镇,餐饮,新艾利都 · 野火镇 · 131 号,09:00—21:00,ER-0131,204.43,764.96,invented,,invented
+poi-132,外环驿路快递驿站,野火镇,公共,新艾利都 · 野火镇 · 132 号,09:00—21:00,ER-0132,271.28,791.95,invented,,invented
+poi-133,岬湾物流园,厄匹斯港,工业,新艾利都 · 厄匹斯港 · 133 号,09:00—21:00,ER-0133,2258,1418,invented,,invented
+poi-134,岬湾物流园社区公园,厄匹斯港,公园,新艾利都 · 厄匹斯港 · 134 号,全天开放,ER-0134,2311.56,1437.09,invented,,invented
+poi-135,岬湾物流园综合门诊,厄匹斯港,医疗,新艾利都 · 厄匹斯港 · 135 号,09:00—21:00,ER-0135,2266.0,1468.86,invented,,invented
+poi-136,岬湾物流园邻里中心,厄匹斯港,公共,新艾利都 · 厄匹斯港 · 136 号,09:00—21:00,ER-0136,2200.58,1453.98,invented,,invented
+poi-137,岬湾物流园便利店,厄匹斯港,商店,新艾利都 · 厄匹斯港 · 137 号,09:00—21:00,ER-0137,2199.72,1396.66,invented,,invented
+poi-138,岬湾物流园社区食堂,厄匹斯港,餐饮,新艾利都 · 厄匹斯港 · 138 号,09:00—21:00,ER-0138,2250.97,1367.75,invented,,invented
+poi-139,机务街站,新艾利都,地铁,新艾利都 · 轨道交通 · 139 号,06:00—23:30（全线模拟时刻）,ER-0139,477,973,invented,,invented
+poi-140,六分街站,新艾利都,地铁,新艾利都 · 轨道交通 · 140 号,06:00—23:30（全线模拟时刻）,ER-0140,850,1210,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-141,白栎学园站,新艾利都,地铁,新艾利都 · 轨道交通 · 141 号,06:00—23:30（全线模拟时刻）,ER-0141,1070,1400,invented,,invented
+poi-142,灯桥站,新艾利都,地铁,新艾利都 · 轨道交通 · 142 号,06:00—23:30（全线模拟时刻）,ER-0142,1510,1400,invented,,invented
+poi-143,南港西站,新艾利都,地铁,新艾利都 · 轨道交通 · 143 号,06:00—23:30（全线模拟时刻）,ER-0143,1730,1200,invented,,invented
+poi-144,南港货场站,新艾利都,地铁,新艾利都 · 轨道交通 · 144 号,06:00—23:30（全线模拟时刻）,ER-0144,2030,1200,invented,,invented
+poi-145,青禾里站,新艾利都,地铁,新艾利都 · 轨道交通 · 145 号,06:00—23:30（全线模拟时刻）,ER-0145,950,890,invented,,invented
+poi-146,滨海路站,新艾利都,地铁,新艾利都 · 轨道交通 · 147 号,06:00—23:30（全线模拟时刻）,ER-0146,1570,800,invented,,invented
+poi-147,厄匹斯港站,新艾利都,地铁,新艾利都 · 轨道交通 · 148 号,06:00—23:30（全线模拟时刻）,ER-0147,1795,730,invented,,invented
+poi-148,南港北站,新艾利都,地铁,新艾利都 · 轨道交通 · 149 号,06:00—23:30（全线模拟时刻）,ER-0148,2010,730,invented,,invented
+poi-149,物流园站,新艾利都,地铁,新艾利都 · 轨道交通 · 150 号,06:00—23:30（全线模拟时刻）,ER-0149,2350,1400,invented,,invented
+poi-150,光映西站,新艾利都,地铁,新艾利都 · 轨道交通 · 151 号,06:00—23:30（全线模拟时刻）,ER-0150,1150,770,invented,,invented
+poi-151,芭莱广场站,新艾利都,地铁,新艾利都 · 轨道交通 · 152 号,06:00—23:30（全线模拟时刻）,ER-0151,1360,570,invented,,invented
+poi-152,北岸站,新艾利都,地铁,新艾利都 · 轨道交通 · 153 号,06:00—23:30（全线模拟时刻）,ER-0152,1530,145,invented,,invented
+poi-153,澄辉坪站,新艾利都,地铁,新艾利都 · 轨道交通 · 154 号,06:00—23:30（全线模拟时刻）,ER-0153,1680,85,invented,,invented
+poi-154,风铃里站,新艾利都,地铁,新艾利都 · 轨道交通 · 155 号,06:00—23:30（全线模拟时刻）,ER-0154,1850,90,invented,,invented
+poi-155,映诉湾站,新艾利都,地铁,新艾利都 · 轨道交通 · 156 号,06:00—23:30（全线模拟时刻）,ER-0155,2235,180,invented,,invented
+poi-156,城西客运站,新艾利都,地铁,新艾利都 · 轨道交通 · 157 号,06:00—23:30（全线模拟时刻）,ER-0156,310,1330,invented,,invented
+poi-157,桐荫北站,新艾利都,地铁,新艾利都 · 轨道交通 · 158 号,06:00—23:30（全线模拟时刻）,ER-0157,630,1210,invented,,invented
+poi-158,南城枢纽站,新艾利都,地铁,新艾利都 · 轨道交通 · 159 号,06:00—23:30（全线模拟时刻）,ER-0158,1070,1200,invented,,invented
+poi-159,灯桥北站,新艾利都,地铁,新艾利都 · 轨道交通 · 160 号,06:00—23:30（全线模拟时刻）,ER-0159,1350,1200,invented,,invented
+poi-160,文体南站,新艾利都,地铁,新艾利都 · 轨道交通 · 161 号,06:00—23:30（全线模拟时刻）,ER-0160,1860,1520,invented,,invented
+poi-161,岬湾站,新艾利都,地铁,新艾利都 · 轨道交通 · 162 号,06:00—23:30（全线模拟时刻）,ER-0161,2200,1520,invented,,invented
+poi-162,404演播厅,六分街,公共,新艾利都 · 六分街 · 163 号,09:00—21:00,ER-0162,972.0,1262.5,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-163,噪点水吧,六分街,餐饮,新艾利都 · 六分街 · 164 号,09:00—21:00,ER-0163,981.0,1253.5,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-164,咖啡店,光映广场,餐饮,新艾利都 · 光映广场 · 166 号,09:00—21:00,ER-0164,1407.09,823.21,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-165,报刊亭,光映广场,商店,新艾利都 · 光映广场 · 167 号,09:00—21:00,ER-0165,1344.02,830.1,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-166,拉面店,光映广场,餐饮,新艾利都 · 光映广场 · 168 号,09:00—21:00,ER-0166,1430.41,858.19,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-167,杂货店,光映广场,商店,新艾利都 · 光映广场 · 169 号,09:00—21:00,ER-0167,1519.45,878.33,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-168,花店,光映广场,商店,新艾利都 · 光映广场 · 170 号,09:00—21:00,ER-0168,1245.44,862.43,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-169,步行区域,光映广场,公园,新艾利都 · 光映广场 · 171 号,全天开放,ER-0169,1377.94,874.09,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-170,仓储区,黑雁工地旧址,工业,新艾利都 · 黑雁工地旧址 · 172 号,09:00—21:00,ER-0170,427.74,776.5,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-171,广场步道,芭莱大厦前,公园,新艾利都 · 芭莱大厦前 · 173 号,全天开放,ER-0171,1400.8,478.0,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-172,上层区域,野火镇,地标,新艾利都 · 野火镇 · 174 号,全天开放,ER-0172,185.71,363.38,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-173,下层区域,野火镇,地标,新艾利都 · 野火镇 · 175 号,全天开放,ER-0173,206.48,525.52,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-174,港口步道,厄匹斯港,公园,新艾利都 · 厄匹斯港 · 176 号,全天开放,ER-0174,1780.88,646.36,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-175,近海石礁,厄匹斯港,地标,新艾利都 · 厄匹斯港 · 177 号,全天开放,ER-0175,1733.28,669.48,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-176,汀曼咖啡,澄辉坪,餐饮,新艾利都 · 澄辉坪 · 178 号,09:00—21:00,ER-0176,1746.4,41.0,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-177,好物铺,澄辉坪,商店,新艾利都 · 澄辉坪 · 179 号,09:00—21:00,ER-0177,1657.6,137.4,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-178,缆车-澄辉坪站,澄辉坪,交通,新艾利都 · 澄辉坪 · 180 号,全天开放,ER-0178,1781.6,62.6,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-179,览海道,澄辉坪,公园,新艾利都 · 澄辉坪 · 181 号,全天开放,ER-0179,1628.8,34.2,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-180,随便观外庭,澄辉坪,公园,新艾利都 · 澄辉坪 · 182 号,全天开放,ER-0180,1710.4,60.2,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-181,回声室,澄辉坪,公共,新艾利都 · 澄辉坪 · 183 号,09:00—21:00,ER-0181,1598.8,152.6,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-182,六分街,六分街,地区,新艾利都 · 六分街 · 184 号,区域概览，无营业时间,ER-0182,885.0,1155.0,verified,https://senseos.gg/wiki/zenless-zone-zero/interactive-map/,reference-traced
+poi-183,光映广场,光映广场,地区,新艾利都 · 光映广场 · 185 号,区域概览，无营业时间,ER-0183,1379.8,777.1,verified,https://senseos.gg/wiki/zenless-zone-zero/interactive-map/,reference-traced
+poi-184,芭莱大厦前,芭莱大厦前,地区,新艾利都 · 芭莱大厦前 · 187 号,区域概览，无营业时间,ER-0184,1392.6,454.0,verified,https://senseos.gg/wiki/zenless-zone-zero/interactive-map/,reference-traced
+poi-185,野火镇,野火镇,地区,新艾利都 · 野火镇 · 188 号,区域概览，无营业时间,ER-0185,192.41,467.9,verified,https://senseos.gg/wiki/zenless-zone-zero/interactive-map/,reference-traced
+poi-186,澄辉坪,澄辉坪,地区,新艾利都 · 澄辉坪 · 190 号,区域概览，无营业时间,ER-0186,1674.0,102.0,verified,https://senseos.gg/wiki/zenless-zone-zero/interactive-map/,reference-traced
+poi-187,桐荫针线社,六分街,商店,新艾利都 · 六分街 · 192 号,09:00—21:00,ER-0187,516,1383,invented,,invented
+poi-188,旧影修复室,六分街,公共,新艾利都 · 六分街 · 193 号,09:00—21:00,ER-0188,592,1381,invented,,invented
+poi-189,白栎中学,六分街,公共,新艾利都 · 六分街 · 194 号,09:00—21:00,ER-0189,912,1460,invented,,invented
+poi-190,白栎体育场,六分街,公共,新艾利都 · 六分街 · 195 号,09:00—21:00,ER-0190,975,1478,invented,,invented
+poi-191,青禾夜读屋,六分街,公共,新艾利都 · 六分街 · 196 号,09:00—21:00,ER-0191,882,819,invented,,invented
+poi-192,黑雁液压工坊,黑雁工地旧址,工业,新艾利都 · 黑雁工地旧址 · 197 号,09:00—21:00,ER-0192,602,544,invented,,invented
+poi-193,齿轨零件行,黑雁工地旧址,商店,新艾利都 · 黑雁工地旧址 · 198 号,09:00—21:00,ER-0193,510,602,invented,,invented
+poi-194,车辙补给铺,野火镇,商店,新艾利都 · 野火镇 · 199 号,09:00—21:00,ER-0194,194,844,invented,,invented
+poi-195,落日轮胎屋,野火镇,工业,新艾利都 · 野火镇 · 200 号,09:00—21:00,ER-0195,247,792,invented,,invented
+poi-196,长途车队休息院,野火镇,住宅,新艾利都 · 野火镇 · 201 号,全天开放,ER-0196,164,785,invented,,invented
+poi-197,海雾船具行,厄匹斯港,商店,新艾利都 · 厄匹斯港 · 202 号,09:00—21:00,ER-0197,2074,1064,invented,,invented
+poi-198,潮汐冷链仓,厄匹斯港,工业,新艾利都 · 厄匹斯港 · 203 号,09:00—21:00,ER-0198,2181,1111,invented,,invented
+poi-199,岬湾转运中心,厄匹斯港,工业,新艾利都 · 厄匹斯港 · 204 号,09:00—21:00,ER-0199,2266,1445,invented,,invented
+poi-200,北岸茶器作坊,澄辉坪,商店,新艾利都 · 澄辉坪 · 205 号,09:00—21:00,ER-0200,1839,217,invented,,invented
+poi-201,听风石阶,澄辉坪,公园,新艾利都 · 澄辉坪 · 206 号,全天开放,ER-0201,1911,211,invented,,invented
+poi-202,风铃竹编铺,澄辉坪,商店,新艾利都 · 澄辉坪 · 207 号,09:00—21:00,ER-0202,1972,115,invented,,invented
+poi-203,望潮鱼汤铺,映诉湾,餐饮,新艾利都 · 映诉湾 · 208 号,09:00—21:00,ER-0203,2295,429,invented,,invented
+poi-204,归帆灯具修理,映诉湾,工业,新艾利都 · 映诉湾 · 209 号,09:00—21:00,ER-0204,2360,368,invented,,invented
+poi-205,灯桥旧书集,光映广场,商店,新艾利都 · 光映广场 · 210 号,09:00—21:00,ER-0205,1413,1320,invented,,invented
+poi-206,海风展览馆,芭莱大厦前,公共,新艾利都 · 芭莱大厦前 · 211 号,09:00—21:00,ER-0206,1071,571,invented,,invented
+poi-207,海堤剧场,芭莱大厦前,公共,新艾利都 · 芭莱大厦前 · 212 号,09:00—21:00,ER-0207,1144,549,invented,,invented
+poi-208,141 杂货店·南港分店,厄匹斯港,商店,新艾利都 · 厄匹斯港 · 208 号,09:00—21:00,ER-0208,2085,1145,invented,,invented
+poi-209,141 杂货店·灯桥分店,光映广场,商店,新艾利都 · 光映广场 · 209 号,09:00—21:00,ER-0209,1468,1328,invented,,invented
+poi-210,141 杂货店·青禾分店,六分街,商店,新艾利都 · 六分街 · 210 号,09:00—21:00,ER-0210,920,812,invented,,invented
+poi-211,罗斯凯利法,罗斯凯利法,地区,罗斯凯利法 · 布亚斯特城区 18 号,全天开放,ER-0211,3030,315,verified,https://zenless.hoyoverse.com/zh-cn/news/164775,estimated
+poi-212,布亚斯特城区,布亚斯特城区,街区,罗斯凯利法 · 齿轮街 19 号,全天开放,ER-0212,3020,380,verified,https://zenless.hoyoverse.com/zh-cn/news/164775,estimated
+poi-213,未来邦布研究室,布亚斯特城区,科研,罗斯凯利法 · 贝克福德街 20 号,全天开放,ER-0213,3290,190,verified,https://zenless.hoyoverse.com/zh-cn/news/164775,estimated
+poi-214,吼吼饼铺,布亚斯特城区,餐饮,罗斯凯利法 · 齿轮街 21 号,07:00—22:00,ER-0214,2910,350,verified,https://zenless.hoyoverse.com/zh-cn/news/164775,estimated
+poi-215,片刻闲,布亚斯特城区,餐饮,罗斯凯利法 · 齿轮街 22 号,09:00—21:00,ER-0215,2880,265,verified,https://zenless.hoyoverse.com/zh-cn/news/164775,estimated
+poi-216,录像店营业点,布亚斯特城区,商店,罗斯凯利法 · 齿轮街 23 号,09:00—21:00,ER-0216,2980,205,verified,https://zenless.hoyoverse.com/zh-cn/news/164775,estimated
+poi-217,布连邦雕像,布亚斯特城区,地标,罗斯凯利法 · 齿轮街 24 号,全天开放,ER-0217,3030,315,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-218,齿轮街,布亚斯特城区,地标,罗斯凯利法 · 齿轮街 25 号,全天开放,ER-0218,2785,315,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-219,贝克福德街,布亚斯特城区,地标,罗斯凯利法 · 贝克福德街 26 号,全天开放,ER-0219,3190,235,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-220,奥蕾莉亚学院,布亚斯特城区,教育,罗斯凯利法 · 贝克福德街 27 号,全天开放,ER-0220,3210,110,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-221,渡口哨站,布亚斯特城区,交通,罗斯凯利法 · 齿轮街 28 号,全天开放,ER-0221,2950,653,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-222,艾玫尔中央公园,布亚斯特城区,公园,罗斯凯利法 · 齿轮街 29 号,全天开放,ER-0222,3040,287,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-223,算枢广场,布亚斯特城区,地标,罗斯凯利法 · 贝克福德街 30 号,全天开放,ER-0223,3190,315,verified,https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/b6e6a4c547bc163b0ba927e946aefc4b6549a324/assets/game_data/map_area.yml,estimated
+poi-224,算理中枢局,布亚斯特城区,科研,罗斯凯利法 · 贝克福德街 31 号,全天开放,ER-0224,3270,353,verified,https://zenless.hoyoverse.com/zh-cn/news/164775,estimated
+poi-225,能源区,布亚斯特城区,工业,罗斯凯利法 · 贝克福德街 32 号,08:00—17:30,ER-0225,3380,322,verified,https://zenless.hoyoverse.com/zh-cn/news/164775,estimated
+poi-226,西风车场,西风车场,街区,新艾利都 · 扳手巷 33 号,全天开放,ER-0226,395,1945,invented,,estimated
+poi-227,杏林南苑,杏林南苑,街区,新艾利都 · 杏林路 34 号,全天开放,ER-0227,870,2020,invented,,estimated
+poi-228,纸鸢坊,纸鸢坊,街区,新艾利都 · 版画街 35 号,全天开放,ER-0228,1230,1810,invented,,estimated
+poi-229,榆树坡,榆树坡,街区,新艾利都 · 榆树西路 36 号,全天开放,ER-0229,1420,2140,invented,,estimated
+poi-230,南堤剧场区,南堤剧场区,街区,新艾利都 · 幕场路 37 号,全天开放,ER-0230,1820,1895,invented,,estimated
+poi-231,鲜集南市,鲜集南市,街区,新艾利都 · 南堤大道 38 号,全天开放,ER-0231,2160,2120,invented,,estimated
+poi-232,铜帆里,铜帆里,街区,新艾利都 · 铜帆南路 39 号,全天开放,ER-0232,2490,1840,invented,,estimated
+poi-233,东岬船厂,东岬船厂,街区,新艾利都 · 铜帆路 40 号,全天开放,ER-0233,2780,1210,invented,,estimated
+poi-234,双湾新街,双湾新街,街区,新艾利都 · 双湾街 41 号,全天开放,ER-0234,2880,1590,invented,,estimated
+poi-235,赤陶园,赤陶园,街区,新艾利都 · 窑火路 42 号,全天开放,ER-0235,3120,2050,invented,,estimated
+poi-236,白沙埠,白沙埠,街区,新艾利都 · 鱼行街 43 号,全天开放,ER-0236,3300,1320,invented,,estimated
+poi-237,星轨社区,星轨社区,街区,新艾利都 · 星轨东路 44 号,全天开放,ER-0237,3330,1730,invented,,estimated
+poi-238,拾光录像带修复室,六分街,商店,新艾利都 · 六分街支路 45 号,09:00—21:00,ER-0238,910.57,1153.09,invented,,estimated
+poi-239,合记豆花店,六分街,餐饮,新艾利都 · 六分街支路 46 号,07:00—22:00,ER-0239,885.56,1078.86,invented,,estimated
+poi-240,木棉洗衣坊,六分街,商店,新艾利都 · 六分街支路 47 号,09:00—21:00,ER-0240,936.03,1103.42,invented,,estimated
+poi-241,老街快餐店,六分街,餐饮,新艾利都 · 六分街支路 48 号,07:00—22:00,ER-0241,802.86,1108.41,invented,,estimated
+poi-242,小路牙科诊所,六分街,医疗,新艾利都 · 六分街支路 49 号,08:00—18:00,ER-0242,916.9,1230.24,invented,,estimated
+poi-243,初见服务中心,六分街,公共服务,新艾利都 · 六分街支路 50 号,09:00—17:00,ER-0243,963.96,1102.47,invented,,estimated
+poi-244,向阳旧物店,六分街,商店,新艾利都 · 六分街支路 51 号,09:00—21:00,ER-0244,955.48,1148.31,invented,,estimated
+poi-245,云朵咖啡馆,六分街,餐饮,新艾利都 · 六分街支路 52 号,07:00—22:00,ER-0245,791.2,1200.31,invented,,estimated
+poi-246,小巷停车场,六分街,交通,新艾利都 · 六分街支路 53 号,全天开放,ER-0246,909.97,1102.79,invented,,estimated
+poi-247,日和果品行,六分街,商店,新艾利都 · 六分街支路 54 号,09:00—21:00,ER-0247,826.16,1224.67,invented,,estimated
+poi-248,放映机电器维修部,六分街,工业,新艾利都 · 六分街支路 55 号,08:00—17:30,ER-0248,762.32,1146.55,invented,,estimated
+poi-249,风车公寓,六分街,住宅,新艾利都 · 六分街支路 56 号,全天开放,ER-0249,982.01,1137.17,invented,,estimated
+poi-250,霓虹潮牌寄卖店,光映广场,商店,新艾利都 · 光映广场支路 57 号,09:00—21:00,ER-0250,1402.96,807.26,invented,,estimated
+poi-251,金鱼烤饼摊,光映广场,餐饮,新艾利都 · 光映广场支路 58 号,07:00—22:00,ER-0251,1426.01,820.66,invented,,estimated
+poi-252,小鹿眼镜行,光映广场,商店,新艾利都 · 光映广场支路 59 号,09:00—21:00,ER-0252,1280.92,777.77,invented,,estimated
+poi-253,福满鱼丸铺,光映广场,餐饮,新艾利都 · 光映广场支路 60 号,07:00—22:00,ER-0253,1310.41,886.65,invented,,estimated
+poi-254,燕子牙科诊所,光映广场,医疗,新艾利都 · 光映广场支路 61 号,08:00—18:00,ER-0254,1268.22,808.63,invented,,estimated
+poi-255,阿木包裹站,光映广场,公共服务,新艾利都 · 光映广场支路 62 号,09:00—17:00,ER-0255,1472.22,800.34,invented,,estimated
+poi-256,小丘照相馆,光映广场,商店,新艾利都 · 光映广场支路 63 号,09:00—21:00,ER-0256,1497.65,799.84,invented,,estimated
+poi-257,双喜糖水铺,光映广场,餐饮,新艾利都 · 光映广场支路 64 号,07:00—22:00,ER-0257,1480.95,775.83,invented,,estimated
+poi-258,南风充电站,光映广场,交通,新艾利都 · 光映广场支路 65 号,全天开放,ER-0258,1481.1,891.99,invented,,estimated
+poi-259,四季钥匙铺,光映广场,商店,新艾利都 · 光映广场支路 66 号,09:00—21:00,ER-0259,1549.83,787.29,invented,,estimated
+poi-260,141 杂货店·光映广场店,光映广场,商店,新艾利都 · 光映广场支路 67 号,09:00—21:00,ER-0260,1316.55,948.02,invented,,estimated
+poi-261,橘子青年旅舍,光映广场,住宅,新艾利都 · 光映广场支路 68 号,全天开放,ER-0261,1410.82,881.89,invented,,estimated
+poi-262,铆钉安全帽专营店,黑雁工地旧址,商店,新艾利都 · 黑雁工地旧址支路 69 号,09:00—21:00,ER-0262,493.3,811.65,invented,,estimated
+poi-263,石榴烤饼摊,黑雁工地旧址,餐饮,新艾利都 · 黑雁工地旧址支路 70 号,07:00—22:00,ER-0263,475.66,907.42,invented,,estimated
+poi-264,轻舟生鲜店,黑雁工地旧址,商店,新艾利都 · 黑雁工地旧址支路 71 号,09:00—21:00,ER-0264,607.64,810.58,invented,,estimated
+poi-265,拂晓鱼丸铺,黑雁工地旧址,餐饮,新艾利都 · 黑雁工地旧址支路 72 号,07:00—22:00,ER-0265,452.66,739.83,invented,,estimated
+poi-266,来福牙科诊所,黑雁工地旧址,医疗,新艾利都 · 黑雁工地旧址支路 73 号,08:00—18:00,ER-0266,501.0,957.6,invented,,estimated
+poi-267,好邻公共阅览室,黑雁工地旧址,公共服务,新艾利都 · 黑雁工地旧址支路 74 号,09:00—17:00,ER-0267,451.82,940.49,invented,,estimated
+poi-268,小熊旧物店,黑雁工地旧址,商店,新艾利都 · 黑雁工地旧址支路 75 号,09:00—21:00,ER-0268,638.75,824.31,invented,,estimated
+poi-269,平安面包房,黑雁工地旧址,餐饮,新艾利都 · 黑雁工地旧址支路 76 号,07:00—22:00,ER-0269,471.13,873.62,invented,,estimated
+poi-270,远山充电站,黑雁工地旧址,交通,新艾利都 · 黑雁工地旧址支路 77 号,全天开放,ER-0270,399.43,808.27,invented,,estimated
+poi-271,山猫钥匙铺,黑雁工地旧址,商店,新艾利都 · 黑雁工地旧址支路 78 号,09:00—21:00,ER-0271,398.0,913.96,invented,,estimated
+poi-272,龙门吊电器维修部,黑雁工地旧址,工业,新艾利都 · 黑雁工地旧址支路 79 号,08:00—17:30,ER-0272,566.0,957.6,invented,,estimated
+poi-273,秋实青年旅舍,黑雁工地旧址,住宅,新艾利都 · 黑雁工地旧址支路 80 号,全天开放,ER-0273,640.05,890.62,invented,,estimated
+poi-274,幕间舞鞋工坊,芭莱大厦前,商店,新艾利都 · 芭莱大厦前支路 81 号,09:00—21:00,ER-0274,1315.92,493.93,invented,,estimated
+poi-275,同心烤饼摊,芭莱大厦前,餐饮,新艾利都 · 芭莱大厦前支路 82 号,07:00—22:00,ER-0275,1488.93,449.33,invented,,estimated
+poi-276,点点眼镜行,芭莱大厦前,商店,新艾利都 · 芭莱大厦前支路 83 号,09:00—21:00,ER-0276,1457.06,460.16,invented,,estimated
+poi-277,灯下炖菜馆,芭莱大厦前,餐饮,新艾利都 · 芭莱大厦前支路 84 号,07:00—22:00,ER-0277,1489.73,405.79,invented,,estimated
+poi-278,新月药房,芭莱大厦前,医疗,新艾利都 · 芭莱大厦前支路 85 号,08:00—18:00,ER-0278,1260.43,502.91,invented,,estimated
+poi-279,丰年公共阅览室,芭莱大厦前,公共服务,新艾利都 · 芭莱大厦前支路 86 号,09:00—17:00,ER-0279,1320.93,406.74,invented,,estimated
+poi-280,常来文具铺,芭莱大厦前,商店,新艾利都 · 芭莱大厦前支路 87 号,09:00—21:00,ER-0280,1528.42,469.95,invented,,estimated
+poi-281,满仓茶座,芭莱大厦前,餐饮,新艾利都 · 芭莱大厦前支路 88 号,07:00—22:00,ER-0281,1532.37,494.68,invented,,estimated
+poi-282,小圆停车场,芭莱大厦前,交通,新艾利都 · 芭莱大厦前支路 89 号,全天开放,ER-0282,1485.81,493.37,invented,,estimated
+poi-283,八方果品行,芭莱大厦前,商店,新艾利都 · 芭莱大厦前支路 90 号,09:00—21:00,ER-0283,1268.5,458.54,invented,,estimated
+poi-284,红砂摩托改装铺,野火镇,商店,新艾利都 · 野火镇支路 91 号,09:00—21:00,ER-0284,261.01,461.94,invented,,estimated
+poi-285,老陈煎饺铺,野火镇,餐饮,新艾利都 · 野火镇支路 92 号,07:00—22:00,ER-0285,125.99,503.44,invented,,estimated
+poi-286,阿吉洗衣坊,野火镇,商店,新艾利都 · 野火镇支路 93 号,09:00—21:00,ER-0286,267.74,557.92,invented,,estimated
+poi-287,雨后快餐店,野火镇,餐饮,新艾利都 · 野火镇支路 94 号,07:00—22:00,ER-0287,129.41,583.38,invented,,estimated
+poi-288,一角社区门诊,野火镇,医疗,新艾利都 · 野火镇支路 95 号,08:00—18:00,ER-0288,203.11,326.32,invented,,estimated
+poi-289,明记公共阅览室,野火镇,公共服务,新艾利都 · 野火镇支路 96 号,09:00—17:00,ER-0289,198.42,370.47,invented,,estimated
+poi-290,久安文具铺,野火镇,商店,新艾利都 · 野火镇支路 97 号,09:00—21:00,ER-0290,255.91,485.46,invented,,estimated
+poi-291,白桃咖啡馆,野火镇,餐饮,新艾利都 · 野火镇支路 1 号,07:00—22:00,ER-0291,69.08,399.41,invented,,estimated
+poi-292,阿婆停车场,野火镇,交通,新艾利都 · 野火镇支路 2 号,全天开放,ER-0292,289.31,453.6,invented,,estimated
+poi-293,拾光果品行,野火镇,商店,新艾利都 · 野火镇支路 3 号,09:00—21:00,ER-0293,152.81,322.26,invented,,estimated
+poi-294,荒原修车铺,野火镇,工业,新艾利都 · 野火镇支路 4 号,08:00—17:30,ER-0294,93.11,344.45,invented,,estimated
+poi-295,长乐公寓,野火镇,住宅,新艾利都 · 野火镇支路 5 号,全天开放,ER-0295,193.11,301.78,invented,,estimated
+poi-296,灯塔船用电台维修,厄匹斯港,商店,新艾利都 · 厄匹斯港支路 6 号,09:00—21:00,ER-0296,1585.7,616.0,invented,,estimated
+poi-297,小满煎饺铺,厄匹斯港,餐饮,新艾利都 · 厄匹斯港支路 7 号,07:00—22:00,ER-0297,1790.55,780.94,invented,,estimated
+poi-298,合记眼镜行,厄匹斯港,商店,新艾利都 · 厄匹斯港支路 8 号,09:00—21:00,ER-0298,1746.11,788.55,invented,,estimated
+poi-299,木棉鱼丸铺,厄匹斯港,餐饮,新艾利都 · 厄匹斯港支路 9 号,07:00—22:00,ER-0299,1866.07,713.11,invented,,estimated
+poi-300,老街社区门诊,厄匹斯港,医疗,新艾利都 · 厄匹斯港支路 10 号,08:00—18:00,ER-0300,1824.3,760.82,invented,,estimated
+poi-301,小路邮务所,厄匹斯港,公共服务,新艾利都 · 厄匹斯港支路 11 号,09:00—17:00,ER-0301,1834.19,811.19,invented,,estimated
+poi-302,初见理发室,厄匹斯港,商店,新艾利都 · 厄匹斯港支路 12 号,09:00—21:00,ER-0302,1592.03,675.69,invented,,estimated
+poi-303,向阳面包房,厄匹斯港,餐饮,新艾利都 · 厄匹斯港支路 13 号,07:00—22:00,ER-0303,1835.27,783.71,invented,,estimated
+poi-304,云朵充电站,厄匹斯港,交通,新艾利都 · 厄匹斯港支路 14 号,全天开放,ER-0304,1897.61,800.56,invented,,estimated
+poi-305,小巷便利店,厄匹斯港,商店,新艾利都 · 厄匹斯港支路 15 号,09:00—21:00,ER-0305,1793.03,811.64,invented,,estimated
+poi-306,竹笼茶具行,澄辉坪,商店,新艾利都 · 澄辉坪支路 16 号,09:00—21:00,ER-0306,1654.37,98.64,invented,,estimated
+poi-307,小麦煎饺铺,澄辉坪,餐饮,新艾利都 · 澄辉坪支路 17 号,07:00—22:00,ER-0307,1705.75,189.67,invented,,estimated
+poi-308,金鱼眼镜行,澄辉坪,商店,新艾利都 · 澄辉坪支路 18 号,09:00—21:00,ER-0308,1580.8,158.73,invented,,estimated
+poi-309,小鹿鱼丸铺,澄辉坪,餐饮,新艾利都 · 澄辉坪支路 19 号,07:00—22:00,ER-0309,1663.33,200.21,invented,,estimated
+poi-310,福满药房,澄辉坪,医疗,新艾利都 · 澄辉坪支路 20 号,08:00—18:00,ER-0310,1742.59,160.69,invented,,estimated
+poi-311,燕子服务中心,澄辉坪,公共服务,新艾利都 · 澄辉坪支路 21 号,09:00—17:00,ER-0311,1673.02,-31.86,invented,,estimated
+poi-312,阿木文具铺,澄辉坪,商店,新艾利都 · 澄辉坪支路 22 号,09:00—21:00,ER-0312,1526.69,121.93,invented,,estimated
+poi-313,小丘面包房,澄辉坪,餐饮,新艾利都 · 澄辉坪支路 23 号,07:00—22:00,ER-0313,1773.33,13.23,invented,,estimated
+poi-314,双喜充电站,澄辉坪,交通,新艾利都 · 澄辉坪支路 24 号,全天开放,ER-0314,1713.14,-35.34,invented,,estimated
+poi-315,南风便利店,澄辉坪,商店,新艾利都 · 澄辉坪支路 25 号,09:00—21:00,ER-0315,1580.74,-11.61,invented,,estimated
+poi-316,山泉零件行,澄辉坪,工业,新艾利都 · 澄辉坪支路 26 号,08:00—17:30,ER-0316,1640.69,-34.7,invented,,estimated
+poi-317,青鸟公寓,澄辉坪,住宅,新艾利都 · 澄辉坪支路 27 号,全天开放,ER-0317,1611.23,-29.62,invented,,estimated
+poi-318,潮音渡船票亭,映诉湾,商店,新艾利都 · 映诉湾支路 28 号,09:00—21:00,ER-0318,2192.98,206.3,invented,,estimated
+poi-319,银河豆花店,映诉湾,餐饮,新艾利都 · 映诉湾支路 29 号,07:00—22:00,ER-0319,2231.99,280.83,invented,,estimated
+poi-320,石榴洗衣坊,映诉湾,商店,新艾利都 · 映诉湾支路 30 号,09:00—21:00,ER-0320,2198.04,322.95,invented,,estimated
+poi-321,发条精密钟表行,布亚斯特城区,商店,罗斯凯利法 · 齿轮街 31 号,09:00—21:00,ER-0321,3090.57,364.62,invented,,estimated
+poi-322,福来煎饺铺,布亚斯特城区,餐饮,罗斯凯利法 · 齿轮街 32 号,07:00—22:00,ER-0322,3054.71,421.3,invented,,estimated
+poi-323,同心眼镜行,布亚斯特城区,商店,罗斯凯利法 · 齿轮街 33 号,09:00—21:00,ER-0323,2969.43,364.62,invented,,estimated
+poi-324,点点炖菜馆,布亚斯特城区,餐饮,罗斯凯利法 · 贝克福德街 34 号,07:00—22:00,ER-0324,3136.09,340.05,invented,,estimated
+poi-325,灯下药房,布亚斯特城区,医疗,罗斯凯利法 · 齿轮街 35 号,08:00—18:00,ER-0325,2926.0,401.32,invented,,estimated
+poi-326,新月包裹站,布亚斯特城区,公共服务,罗斯凯利法 · 齿轮街 36 号,09:00—17:00,ER-0326,2929.57,282.88,invented,,estimated
+poi-327,丰年理发室,布亚斯特城区,商店,罗斯凯利法 · 齿轮街 37 号,09:00—21:00,ER-0327,3077.76,179.75,invented,,estimated
+poi-328,常来糖水铺,布亚斯特城区,餐饮,罗斯凯利法 · 齿轮街 38 号,07:00—22:00,ER-0328,3090.57,265.38,invented,,estimated
+poi-329,满仓停车场,布亚斯特城区,交通,罗斯凯利法 · 齿轮街 39 号,全天开放,ER-0329,2926.0,228.68,invented,,estimated
+poi-330,小圆果品行,布亚斯特城区,商店,罗斯凯利法 · 贝克福德街 40 号,09:00—21:00,ER-0330,3130.42,450.03,invented,,estimated
+poi-331,黄铜修车铺,布亚斯特城区,工业,罗斯凯利法 · 贝克福德街 41 号,08:00—17:30,ER-0331,3171.5,152.14,invented,,estimated
+poi-332,青石公寓,布亚斯特城区,住宅,罗斯凯利法 · 贝克福德街 42 号,全天开放,ER-0332,3151.69,379.48,invented,,estimated
+poi-333,三叶烧烤屋,布亚斯特城区,餐饮,罗斯凯利法 · 齿轮街 43 号,07:00—22:00,ER-0333,2853.47,398.49,invented,,estimated
+poi-334,知行鞋店,布亚斯特城区,商店,罗斯凯利法 · 齿轮街 44 号,09:00—21:00,ER-0334,3093.88,547.53,invented,,estimated
+poi-335,白鹭消防分站,布亚斯特城区,公共服务,罗斯凯利法 · 齿轮街 45 号,09:00—17:00,ER-0335,2929.71,347.51,invented,,estimated
+poi-336,乐活早茶铺,布亚斯特城区,餐饮,罗斯凯利法 · 贝克福德街 46 号,07:00—22:00,ER-0336,3116.17,74.88,invented,,estimated
+poi-337,小满生鲜店,布亚斯特城区,商店,罗斯凯利法 · 齿轮街 47 号,09:00—21:00,ER-0337,2930.17,197.49,invented,,estimated
+poi-338,合记饭团铺,布亚斯特城区,餐饮,罗斯凯利法 · 齿轮街 48 号,07:00—22:00,ER-0338,2969.43,265.38,invented,,estimated
+poi-339,木棉药房,布亚斯特城区,医疗,罗斯凯利法 · 贝克福德街 49 号,08:00—18:00,ER-0339,3282.7,368.36,invented,,estimated
+poi-340,老街公共阅览室,布亚斯特城区,公共服务,罗斯凯利法 · 贝克福德街 50 号,09:00—17:00,ER-0340,3219.43,267.55,invented,,estimated
+poi-341,小路旧物店,布亚斯特城区,商店,罗斯凯利法 · 贝克福德街 51 号,09:00—21:00,ER-0341,3219.43,362.45,invented,,estimated
+poi-342,初见冰室,布亚斯特城区,餐饮,罗斯凯利法 · 齿轮街 52 号,07:00—22:00,ER-0342,2767.4,278.95,invented,,estimated
+poi-343,向阳自行车租赁点,布亚斯特城区,交通,罗斯凯利法 · 齿轮街 53 号,全天开放,ER-0343,2985.76,181.08,invented,,estimated
+poi-344,云朵果品行,布亚斯特城区,商店,罗斯凯利法 · 齿轮街 54 号,09:00—21:00,ER-0344,2847.34,160.99,invented,,estimated
+poi-345,小巷电器维修部,布亚斯特城区,工业,罗斯凯利法 · 齿轮街 55 号,08:00—17:30,ER-0345,2760.04,223.23,invented,,estimated
+poi-346,日和公寓,布亚斯特城区,住宅,罗斯凯利法 · 贝克福德街 56 号,全天开放,ER-0346,3273.49,196.16,invented,,estimated
+poi-347,飞鸟烩饭馆,布亚斯特城区,餐饮,罗斯凯利法 · 贝克福德街 57 号,07:00—22:00,ER-0347,3169.47,98.98,invented,,estimated
+poi-348,风车鞋店,布亚斯特城区,商店,罗斯凯利法 · 贝克福德街 58 号,09:00—21:00,ER-0348,3187.16,525.23,invented,,estimated
+poi-349,早安消防分站,布亚斯特城区,公共服务,罗斯凯利法 · 齿轮街 59 号,09:00—17:00,ER-0349,2928.36,88.26,invented,,estimated
+poi-350,常青烤饼摊,布亚斯特城区,餐饮,罗斯凯利法 · 齿轮街 60 号,07:00—22:00,ER-0350,2935.98,12.54,invented,,estimated
+poi-351,银河生鲜店,布亚斯特城区,商店,罗斯凯利法 · 齿轮街 61 号,09:00—21:00,ER-0351,2736.27,516.05,invented,,estimated
+poi-352,石榴饭团铺,布亚斯特城区,餐饮,罗斯凯利法 · 齿轮街 62 号,07:00—22:00,ER-0352,2838.25,34.59,invented,,estimated
+poi-353,轻舟药房,布亚斯特城区,医疗,罗斯凯利法 · 贝克福德街 63 号,08:00—18:00,ER-0353,3138.25,477.42,invented,,estimated
+poi-354,拂晓邮务所,布亚斯特城区,公共服务,罗斯凯利法 · 贝克福德街 64 号,09:00—17:00,ER-0354,3280.71,268.04,invented,,estimated
+poi-355,来福照相馆,布亚斯特城区,商店,罗斯凯利法 · 齿轮街 65 号,09:00—21:00,ER-0355,2930.08,432.59,invented,,estimated
+poi-356,好邻糖水铺,布亚斯特城区,餐饮,罗斯凯利法 · 齿轮街 66 号,07:00—22:00,ER-0356,2919.36,154.17,invented,,estimated
+poi-357,小熊停车场,布亚斯特城区,交通,罗斯凯利法 · 贝克福德街 67 号,全天开放,ER-0357,3173.37,46.76,invented,,estimated
+poi-358,平安钥匙铺,布亚斯特城区,商店,罗斯凯利法 · 齿轮街 68 号,09:00—21:00,ER-0358,2933.55,628.62,invented,,estimated
+poi-359,远山零件行,布亚斯特城区,工业,罗斯凯利法 · 贝克福德街 69 号,08:00—17:30,ER-0359,3325.0,509.08,invented,,estimated
+poi-360,山猫客栈,布亚斯特城区,住宅,罗斯凯利法 · 齿轮街 70 号,全天开放,ER-0360,2759.82,557.52,invented,,estimated
+poi-361,七点宵夜档,布亚斯特城区,餐饮,罗斯凯利法 · 齿轮街 71 号,07:00—22:00,ER-0361,2738.28,438.32,invented,,estimated
+poi-362,秋实衣料行,布亚斯特城区,商店,罗斯凯利法 · 贝克福德街 72 号,09:00—21:00,ER-0362,3263.47,452.28,invented,,estimated
+poi-363,桐叶裁缝铺,桐荫里,商店,新艾利都 · 桐荫里路 73 号,09:00—21:00,ER-0363,554.43,1427.32,invented,,estimated
+poi-364,栖木汤面馆,桐荫里,餐饮,新艾利都 · 桐荫里路 74 号,07:00—22:00,ER-0364,604.42,1458.16,invented,,estimated
+poi-365,老陈洗衣坊,桐荫里,商店,新艾利都 · 桐荫里路 75 号,09:00—21:00,ER-0365,613.61,1378.16,invented,,estimated
+poi-366,阿吉快餐店,桐荫里,餐饮,新艾利都 · 桐荫里路 76 号,07:00—22:00,ER-0366,537.56,1447.14,invented,,estimated
+poi-367,雨后社区门诊,桐荫里,医疗,新艾利都 · 桐荫里路 77 号,08:00—18:00,ER-0367,500.67,1475.46,invented,,estimated
+poi-368,一角包裹站,桐荫里,公共服务,新艾利都 · 桐荫里路 78 号,09:00—17:00,ER-0368,600.44,1490.04,invented,,estimated
+poi-369,明记旧物店,桐荫里,商店,新艾利都 · 桐荫里路 79 号,09:00—21:00,ER-0369,464.84,1507.56,invented,,estimated
+poi-370,久安糖水铺,桐荫里,餐饮,新艾利都 · 桐荫里路 80 号,07:00—22:00,ER-0370,522.68,1295.1,invented,,estimated
+poi-371,白桃充电站,桐荫里,交通,新艾利都 · 桐荫里路 81 号,全天开放,ER-0371,482.76,1491.51,invented,,estimated
+poi-372,阿婆报刊亭,桐荫里,商店,新艾利都 · 桐荫里路 82 号,09:00—21:00,ER-0372,594.59,1536.75,invented,,estimated
+poi-373,141 杂货店·桐荫里店,桐荫里,商店,新艾利都 · 桐荫里路 83 号,09:00—21:00,ER-0373,446.89,1523.52,invented,,estimated
+poi-374,课间二手书店,白栎学园片区,商店,新艾利都 · 白栎学园片区路 84 号,09:00—21:00,ER-0374,907.0,1446.0,invented,,estimated
+poi-375,乐活早茶铺·白栎学园片区店,白栎学园片区,餐饮,新艾利都 · 白栎学园片区路 85 号,07:00—22:00,ER-0375,1030.0,1461.0,invented,,estimated
+poi-376,小满生鲜店·白栎学园片区店,白栎学园片区,商店,新艾利都 · 白栎学园片区路 86 号,09:00—21:00,ER-0376,935.31,1601.5,invented,,estimated
+poi-377,合记饭团铺·白栎学园片区店,白栎学园片区,餐饮,新艾利都 · 白栎学园片区路 87 号,07:00—22:00,ER-0377,984.84,1376.25,invented,,estimated
+poi-378,木棉社区门诊,白栎学园片区,医疗,新艾利都 · 白栎学园片区路 88 号,08:00—18:00,ER-0378,1025.66,1594.81,invented,,estimated
+poi-379,老街邮务所,白栎学园片区,公共服务,新艾利都 · 白栎学园片区路 89 号,09:00—17:00,ER-0379,1039.65,1567.94,invented,,estimated
+poi-380,小路理发室,白栎学园片区,商店,新艾利都 · 白栎学园片区路 90 号,09:00—21:00,ER-0380,868.31,1608.25,invented,,estimated
+poi-381,初见面包房,白栎学园片区,餐饮,新艾利都 · 白栎学园片区路 91 号,07:00—22:00,ER-0381,981.57,1601.5,invented,,estimated
+poi-382,向阳充电站,白栎学园片区,交通,新艾利都 · 白栎学园片区路 92 号,全天开放,ER-0382,910.72,1374.5,invented,,estimated
+poi-383,云朵果品行·白栎学园片区店,白栎学园片区,商店,新艾利都 · 白栎学园片区路 93 号,09:00—21:00,ER-0383,1105.75,1448.95,invented,,estimated
+poi-384,141 杂货店·白栎学园片区店,白栎学园片区,商店,新艾利都 · 白栎学园片区路 94 号,09:00—21:00,ER-0384,879.91,1375.21,invented,,estimated
+poi-385,日和公寓·白栎学园片区店,白栎学园片区,住宅,新艾利都 · 白栎学园片区路 95 号,全天开放,ER-0385,1034.03,1376.25,invented,,estimated
+poi-386,机油轴承行,环城机务片区,商店,新艾利都 · 环城机务片区路 96 号,09:00—21:00,ER-0386,535.83,581.99,invented,,estimated
+poi-387,歇脚烤饼摊,环城机务片区,餐饮,新艾利都 · 环城机务片区路 97 号,07:00—22:00,ER-0387,627.95,594.36,invented,,estimated
+poi-388,小麦五金店,环城机务片区,商店,新艾利都 · 环城机务片区路 1 号,09:00—21:00,ER-0388,491.7,527.54,invented,,estimated
+poi-389,金鱼咖喱屋,环城机务片区,餐饮,新艾利都 · 环城机务片区路 2 号,07:00—22:00,ER-0389,547.66,609.48,invented,,estimated
+poi-390,小鹿药房,环城机务片区,医疗,新艾利都 · 环城机务片区路 3 号,08:00—18:00,ER-0390,619.06,566.98,invented,,estimated
+poi-391,福满服务中心,环城机务片区,公共服务,新艾利都 · 环城机务片区路 4 号,09:00—17:00,ER-0391,571.11,537.79,invented,,estimated
+poi-392,燕子理发室,环城机务片区,商店,新艾利都 · 环城机务片区路 5 号,09:00—21:00,ER-0392,603.91,664.61,invented,,estimated
+poi-393,阿木糖水铺,环城机务片区,餐饮,新艾利都 · 环城机务片区路 6 号,07:00—22:00,ER-0393,639.43,621.02,invented,,estimated
+poi-394,小丘自行车租赁点,环城机务片区,交通,新艾利都 · 环城机务片区路 7 号,全天开放,ER-0394,551.0,637.0,invented,,estimated
+poi-395,双喜报刊亭,环城机务片区,商店,新艾利都 · 环城机务片区路 8 号,09:00—21:00,ER-0395,442.97,608.71,invented,,estimated
+poi-396,道岔修车铺,环城机务片区,工业,新艾利都 · 环城机务片区路 9 号,08:00—17:30,ER-0396,486.0,609.0,invented,,estimated
+poi-397,四季客栈,环城机务片区,住宅,新艾利都 · 环城机务片区路 10 号,全天开放,ER-0397,684.0,567.0,invented,,estimated
+poi-398,北坡登山装备店,北岸坡地,商店,新艾利都 · 北岸坡地路 11 号,09:00—21:00,ER-0398,1820.1,185.44,invented,,estimated
+poi-399,常青早茶铺,北岸坡地,餐饮,新艾利都 · 北岸坡地路 12 号,07:00—22:00,ER-0399,1894.83,274.24,invented,,estimated
+poi-400,银河生鲜店·北岸坡地店,北岸坡地,商店,新艾利都 · 北岸坡地路 13 号,09:00—21:00,ER-0400,1907.68,148.02,invented,,estimated
+poi-401,石榴咖喱屋,北岸坡地,餐饮,新艾利都 · 北岸坡地路 14 号,07:00—22:00,ER-0401,1809.89,85.44,invented,,estimated
+poi-402,轻舟社区门诊,北岸坡地,医疗,新艾利都 · 北岸坡地路 15 号,08:00—18:00,ER-0402,1918.87,276.06,invented,,estimated
+poi-403,拂晓服务中心,北岸坡地,公共服务,新艾利都 · 北岸坡地路 16 号,09:00—17:00,ER-0403,1962.93,269.26,invented,,estimated
+poi-404,来福理发室,北岸坡地,商店,新艾利都 · 北岸坡地路 17 号,09:00—21:00,ER-0404,1763.47,153.4,invented,,estimated
+poi-405,好邻茶座,北岸坡地,餐饮,新艾利都 · 北岸坡地路 18 号,07:00—22:00,ER-0405,1725.68,178.79,invented,,estimated
+poi-406,风铃花艺教室,风铃里,商店,新艾利都 · 风铃里路 19 号,09:00—21:00,ER-0406,2046.14,160.01,invented,,estimated
+poi-407,半夏豆花店,风铃里,餐饮,新艾利都 · 风铃里路 20 号,07:00—22:00,ER-0407,2047.52,248.92,invented,,estimated
+poi-408,福来五金店,风铃里,商店,新艾利都 · 风铃里路 21 号,09:00—21:00,ER-0408,1984.96,266.65,invented,,estimated
+poi-409,同心饭团铺,风铃里,餐饮,新艾利都 · 风铃里路 22 号,07:00—22:00,ER-0409,1940.9,272.66,invented,,estimated
+poi-410,浪花观潮书屋,望潮居,商店,新艾利都 · 望潮居路 23 号,09:00—21:00,ER-0410,2332.23,405.84,invented,,estimated
+poi-411,春和汤面馆,望潮居,餐饮,新艾利都 · 望潮居路 24 号,07:00—22:00,ER-0411,2402.13,282.69,invented,,estimated
+poi-412,栖木洗衣坊,望潮居,商店,新艾利都 · 望潮居路 25 号,09:00—21:00,ER-0412,2436.5,423.77,invented,,estimated
+poi-413,南港叉车租赁,南港仓储区,商店,新艾利都 · 南港仓储区路 26 号,09:00—21:00,ER-0413,2120.08,1115.58,invented,,estimated
+poi-414,白鹭豆花店,南港仓储区,餐饮,新艾利都 · 南港仓储区路 27 号,07:00—22:00,ER-0414,2150.39,1071.16,invented,,estimated
+poi-415,乐活生鲜店,南港仓储区,商店,新艾利都 · 南港仓储区路 28 号,09:00—21:00,ER-0415,2139.32,1043.91,invented,,estimated
+poi-416,小满饭团铺,南港仓储区,餐饮,新艾利都 · 南港仓储区路 29 号,07:00—22:00,ER-0416,2202.77,1099.81,invented,,estimated
+poi-417,合记牙科诊所,南港仓储区,医疗,新艾利都 · 南港仓储区路 30 号,08:00—18:00,ER-0417,2204.1,1128.64,invented,,estimated
+poi-418,木棉公共阅览室,南港仓储区,公共服务,新艾利都 · 南港仓储区路 31 号,09:00—17:00,ER-0418,2204.0,1016.0,invented,,estimated
+poi-419,老街照相馆,南港仓储区,商店,新艾利都 · 南港仓储区路 32 号,09:00—21:00,ER-0419,2204.0,988.0,invented,,estimated
+poi-420,小路面包房,南港仓储区,餐饮,新艾利都 · 南港仓储区路 33 号,07:00—22:00,ER-0420,2080.87,1013.59,invented,,estimated
+poi-421,初见停车场,南港仓储区,交通,新艾利都 · 南港仓储区路 34 号,全天开放,ER-0421,2139.0,1016.0,invented,,estimated
+poi-422,向阳报刊亭,南港仓储区,商店,新艾利都 · 南港仓储区路 35 号,09:00—21:00,ER-0422,2072.43,1088.16,invented,,estimated
+poi-423,货栈电器维修部,南港仓储区,工业,新艾利都 · 南港仓储区路 36 号,08:00—17:30,ER-0423,2074.0,988.0,invented,,estimated
+poi-424,小巷公寓,南港仓储区,住宅,新艾利都 · 南港仓储区路 37 号,全天开放,ER-0424,2139.0,988.0,invented,,estimated
+poi-425,灯影夜间唱片行,灯桥商圈,商店,新艾利都 · 灯桥商圈路 38 号,09:00—21:00,ER-0425,1474.99,1367.45,invented,,estimated
+poi-426,丰登烤饼摊,灯桥商圈,餐饮,新艾利都 · 灯桥商圈路 39 号,07:00—22:00,ER-0426,1404.61,1358.15,invented,,estimated
+poi-427,歇脚生鲜店,灯桥商圈,商店,新艾利都 · 灯桥商圈路 40 号,09:00—21:00,ER-0427,1438.28,1355.27,invented,,estimated
+poi-428,小麦鱼丸铺,灯桥商圈,餐饮,新艾利都 · 灯桥商圈路 41 号,07:00—22:00,ER-0428,1412.82,1288.21,invented,,estimated
+poi-429,金鱼社区门诊,灯桥商圈,医疗,新艾利都 · 灯桥商圈路 42 号,08:00—18:00,ER-0429,1434.27,1314.66,invented,,estimated
+poi-430,小鹿邮务所,灯桥商圈,公共服务,新艾利都 · 灯桥商圈路 43 号,09:00—17:00,ER-0430,1374.74,1368.39,invented,,estimated
+poi-431,福满照相馆,灯桥商圈,商店,新艾利都 · 灯桥商圈路 44 号,09:00—21:00,ER-0431,1453.22,1286.83,invented,,estimated
+poi-432,燕子面包房,灯桥商圈,餐饮,新艾利都 · 灯桥商圈路 45 号,07:00—22:00,ER-0432,1438.33,1257.75,invented,,estimated
+poi-433,阿木自行车租赁点,灯桥商圈,交通,新艾利都 · 灯桥商圈路 46 号,全天开放,ER-0433,1483.76,1428.92,invented,,estimated
+poi-434,小丘报刊亭,灯桥商圈,商店,新艾利都 · 灯桥商圈路 47 号,09:00—21:00,ER-0434,1538.62,1289.22,invented,,estimated
+poi-435,141 杂货店·灯桥商圈店,灯桥商圈,商店,新艾利都 · 灯桥商圈路 48 号,09:00—21:00,ER-0435,1446.33,1462.94,invented,,estimated
+poi-436,南风客栈,灯桥商圈,住宅,新艾利都 · 灯桥商圈路 49 号,全天开放,ER-0436,1405.65,1262.44,invented,,estimated
+poi-437,绿茵球拍穿线店,河畔文体区,商店,新艾利都 · 河畔文体区路 50 号,09:00—21:00,ER-0437,1097.42,563.61,invented,,estimated
+poi-438,早安早茶铺,河畔文体区,餐饮,新艾利都 · 河畔文体区路 51 号,07:00—22:00,ER-0438,1103.5,617.99,invented,,estimated
+poi-439,常青五金店,河畔文体区,商店,新艾利都 · 河畔文体区路 52 号,09:00—21:00,ER-0439,1129.45,556.51,invented,,estimated
+poi-440,银河炖菜馆,河畔文体区,餐饮,新艾利都 · 河畔文体区路 53 号,07:00—22:00,ER-0440,1075.39,610.94,invented,,estimated
+poi-441,石榴药房,河畔文体区,医疗,新艾利都 · 河畔文体区路 54 号,08:00—18:00,ER-0441,1117.5,508.22,invented,,estimated
+poi-442,轻舟公共阅览室,河畔文体区,公共服务,新艾利都 · 河畔文体区路 55 号,09:00—17:00,ER-0442,1073.17,513.03,invented,,estimated
+poi-443,拂晓理发室,河畔文体区,商店,新艾利都 · 河畔文体区路 56 号,09:00—21:00,ER-0443,1135.59,650.71,invented,,estimated
+poi-444,来福茶座,河畔文体区,餐饮,新艾利都 · 河畔文体区路 57 号,07:00—22:00,ER-0444,1062.31,489.02,invented,,estimated
+poi-445,好邻充电站,河畔文体区,交通,新艾利都 · 河畔文体区路 58 号,全天开放,ER-0445,1154.2,508.72,invented,,estimated
+poi-446,小熊钥匙铺,河畔文体区,商店,新艾利都 · 河畔文体区路 59 号,09:00—21:00,ER-0446,1076.71,654.6,invented,,estimated
+poi-447,跑道修车铺,河畔文体区,工业,新艾利都 · 河畔文体区路 60 号,08:00—17:30,ER-0447,1117.76,583.96,invented,,estimated
+poi-448,远山公寓,河畔文体区,住宅,新艾利都 · 河畔文体区路 61 号,全天开放,ER-0448,1046.31,652.06,invented,,estimated
+poi-449,青禾鲜花店,青禾社区,商店,新艾利都 · 青禾社区路 62 号,09:00—21:00,ER-0449,894.79,882.46,invented,,estimated
+poi-450,周记豆花店,青禾社区,餐饮,新艾利都 · 青禾社区路 63 号,07:00—22:00,ER-0450,908.34,817.93,invented,,estimated
+poi-451,半夏五金店,青禾社区,商店,新艾利都 · 青禾社区路 64 号,09:00—21:00,ER-0451,867.9,795.26,invented,,estimated
+poi-452,福来饭团铺,青禾社区,餐饮,新艾利都 · 青禾社区路 65 号,07:00—22:00,ER-0452,987.49,823.79,invented,,estimated
+poi-453,同心药房,青禾社区,医疗,新艾利都 · 青禾社区路 66 号,08:00—18:00,ER-0453,833.06,811.31,invented,,estimated
+poi-454,点点服务中心,青禾社区,公共服务,新艾利都 · 青禾社区路 67 号,09:00—17:00,ER-0454,833.92,908.57,invented,,estimated
+poi-455,灯下花店,青禾社区,商店,新艾利都 · 青禾社区路 68 号,09:00—21:00,ER-0455,983.38,847.84,invented,,estimated
+poi-456,新月咖啡馆,青禾社区,餐饮,新艾利都 · 青禾社区路 69 号,07:00—22:00,ER-0456,956.48,911.75,invented,,estimated
+poi-457,丰年充电站,青禾社区,交通,新艾利都 · 青禾社区路 70 号,全天开放,ER-0457,1026.29,805.2,invented,,estimated
+poi-458,常来报刊亭,青禾社区,商店,新艾利都 · 青禾社区路 71 号,09:00—21:00,ER-0458,861.16,818.73,invented,,estimated
+poi-459,141 杂货店·青禾社区店,青禾社区,商店,新艾利都 · 青禾社区路 72 号,09:00—21:00,ER-0459,880.35,763.86,invented,,estimated
+poi-460,小圆客栈,青禾社区,住宅,新艾利都 · 青禾社区路 73 号,全天开放,ER-0460,977.47,728.73,invented,,estimated
+poi-461,岬角货物托运处,岬湾物流园,商店,新艾利都 · 岬湾物流园路 74 号,09:00—21:00,ER-0461,2244.01,1394.95,invented,,estimated
+poi-462,知行煎饺铺,岬湾物流园,餐饮,新艾利都 · 岬湾物流园路 75 号,07:00—22:00,ER-0462,2223.1,1439.69,invented,,estimated
+poi-463,白鹭生鲜店,岬湾物流园,商店,新艾利都 · 岬湾物流园路 76 号,09:00—21:00,ER-0463,2305.94,1451.48,invented,,estimated
+poi-464,乐活快餐店,岬湾物流园,餐饮,新艾利都 · 岬湾物流园路 77 号,07:00—22:00,ER-0464,2300.0,1367.0,invented,,estimated
+poi-465,小满牙科诊所,岬湾物流园,医疗,新艾利都 · 岬湾物流园路 78 号,08:00—18:00,ER-0465,2244.0,1311.0,invented,,estimated
+poi-466,合记包裹站,岬湾物流园,公共服务,新艾利都 · 岬湾物流园路 79 号,09:00—17:00,ER-0466,2300.0,1423.0,invented,,estimated
+poi-467,木棉花店,岬湾物流园,商店,新艾利都 · 岬湾物流园路 80 号,09:00—21:00,ER-0467,2292.48,1493.73,invented,,estimated
+poi-468,老街咖啡馆,岬湾物流园,餐饮,新艾利都 · 岬湾物流园路 81 号,07:00—22:00,ER-0468,2244.0,1339.0,invented,,estimated
+poi-469,小路充电站,岬湾物流园,交通,新艾利都 · 岬湾物流园路 82 号,全天开放,ER-0469,2238.62,1462.27,invented,,estimated
+poi-470,初见钥匙铺,岬湾物流园,商店,新艾利都 · 岬湾物流园路 83 号,09:00—21:00,ER-0470,2300.0,1395.0,invented,,estimated
+poi-471,货运电器维修部,岬湾物流园,工业,新艾利都 · 岬湾物流园路 84 号,08:00—17:30,ER-0471,2361.7,1369.58,invented,,estimated
+poi-472,云朵青年旅舍,岬湾物流园,住宅,新艾利都 · 岬湾物流园路 85 号,全天开放,ER-0472,2138.0,1483.0,invented,,estimated
+poi-473,重卡卡车维修站,西风车场,商店,新艾利都 · 扳手巷 86 号,09:00—21:00,ER-0473,401.83,1913.05,invented,,estimated
+poi-474,桥边汤面馆,西风车场,餐饮,新艾利都 · 扳手巷 87 号,07:00—22:00,ER-0474,435.55,1947.07,invented,,estimated
+poi-475,丰登干货铺,西风车场,商店,新艾利都 · 扳手巷 88 号,09:00—21:00,ER-0475,456.19,1983.06,invented,,estimated
+poi-476,歇脚快餐店,西风车场,餐饮,新艾利都 · 扳手巷 89 号,07:00—22:00,ER-0476,328.83,1910.1,invented,,estimated
+poi-477,小麦牙科诊所,西风车场,医疗,新艾利都 · 扳手巷 90 号,08:00—18:00,ER-0477,333.33,1869.14,invented,,estimated
+poi-478,金鱼公共阅览室,西风车场,公共服务,新艾利都 · 扳手巷 91 号,09:00—17:00,ER-0478,408.51,2024.99,invented,,estimated
+poi-479,小鹿花店,西风车场,商店,新艾利都 · 扳手巷 92 号,09:00—21:00,ER-0479,365.35,1872.24,invented,,estimated
+poi-480,福满冰室,西风车场,餐饮,新艾利都 · 扳手巷 93 号,07:00—22:00,ER-0480,470.74,1950.94,invented,,estimated
+poi-481,燕子自行车租赁点,西风车场,交通,新艾利都 · 扳手巷 94 号,全天开放,ER-0481,455.51,1917.66,invented,,estimated
+poi-482,阿木钥匙铺,西风车场,商店,新艾利都 · 扳手巷 95 号,09:00—21:00,ER-0482,295.49,1940.23,invented,,estimated
+poi-483,砂砾电器维修部,西风车场,工业,新艾利都 · 扳手巷 96 号,08:00—17:30,ER-0483,395.52,1871.65,invented,,estimated
+poi-484,双喜公寓,西风车场,住宅,新艾利都 · 扳手巷 97 号,全天开放,ER-0484,434.44,2020.88,invented,,estimated
+poi-485,南风烧烤屋,西风车场,餐饮,新艾利都 · 扳手巷 1 号,07:00—22:00,ER-0485,524.45,1964.09,invented,,estimated
+poi-486,四季鞋店,西风车场,商店,新艾利都 · 扳手巷 2 号,09:00—21:00,ER-0486,295.89,1868.38,invented,,estimated
+poi-487,青鸟消防分站,西风车场,公共服务,新艾利都 · 扳手巷 3 号,09:00—17:00,ER-0487,428.91,1991.18,invented,,estimated
+poi-488,橘子早茶铺,西风车场,餐饮,新艾利都 · 扳手巷 4 号,07:00—22:00,ER-0488,257.6,1957.64,invented,,estimated
+poi-489,杏花理疗室,杏林南苑,商店,新艾利都 · 杏林路 5 号,09:00—21:00,ER-0489,847.94,1987.63,invented,,estimated
+poi-490,风车豆花店,杏林南苑,餐饮,新艾利都 · 杏林路 6 号,07:00—22:00,ER-0490,853.22,2067.18,invented,,estimated
+poi-491,早安生鲜店,杏林南苑,商店,新艾利都 · 杏林路 7 号,09:00—21:00,ER-0491,917.52,2050.11,invented,,estimated
+poi-492,常青炖菜馆,杏林南苑,餐饮,新艾利都 · 杏林路 8 号,07:00—22:00,ER-0492,921.8,2088.76,invented,,estimated
+poi-493,银河社区门诊,杏林南苑,医疗,新艾利都 · 杏林路 9 号,08:00—18:00,ER-0493,867.13,1917.97,invented,,estimated
+poi-494,石榴邮务所,杏林南苑,公共服务,新艾利都 · 杏林路 10 号,09:00—17:00,ER-0494,963.48,2034.05,invented,,estimated
+poi-495,轻舟文具铺,杏林南苑,商店,新艾利都 · 杏林路 11 号,09:00—21:00,ER-0495,890.77,1988.72,invented,,estimated
+poi-496,拂晓咖啡馆,杏林南苑,餐饮,新艾利都 · 杏林路 12 号,07:00—22:00,ER-0496,961.7,2096.32,invented,,estimated
+poi-497,来福充电站,杏林南苑,交通,新艾利都 · 杏林路 13 号,全天开放,ER-0497,958.09,1980.07,invented,,estimated
+poi-498,好邻便利店,杏林南苑,商店,新艾利都 · 杏林路 14 号,09:00—21:00,ER-0498,888.7,2163.98,invented,,estimated
+poi-499,141 杂货店·杏林南苑店,杏林南苑,商店,新艾利都 · 杏林路 15 号,09:00—21:00,ER-0499,891.83,2101.65,invented,,estimated
+poi-500,平安青年旅舍,杏林南苑,住宅,新艾利都 · 杏林路 16 号,全天开放,ER-0500,890.23,2043.49,invented,,estimated
+poi-501,远山宵夜档,杏林南苑,餐饮,新艾利都 · 杏林路 17 号,07:00—22:00,ER-0501,926.26,2159.66,invented,,estimated
+poi-502,山猫玩具铺,杏林南苑,商店,新艾利都 · 杏林路 18 号,09:00—21:00,ER-0502,863.47,1860.54,invented,,estimated
+poi-503,七点社区图书馆,杏林南苑,公共服务,新艾利都 · 杏林路 19 号,09:00—17:00,ER-0503,866.09,1889.75,invented,,estimated
+poi-504,秋实烤饼摊,杏林南苑,餐饮,新艾利都 · 杏林路 20 号,07:00—22:00,ER-0504,892.9,1850.16,invented,,estimated
+poi-505,纸鸢活字印刷社,纸鸢坊,商店,新艾利都 · 版画街 21 号,09:00—21:00,ER-0505,1278.12,1843.8,invented,,estimated
+poi-506,橘子烤饼摊,纸鸢坊,餐饮,新艾利都 · 版画街 22 号,07:00—22:00,ER-0506,1254.1,1725.06,invented,,estimated
+poi-507,周记生鲜店,纸鸢坊,商店,新艾利都 · 版画街 23 号,09:00—21:00,ER-0507,1273.85,1769.42,invented,,estimated
+poi-508,半夏快餐店,纸鸢坊,餐饮,新艾利都 · 版画街 24 号,07:00—22:00,ER-0508,1107.14,1835.71,invented,,estimated
+poi-509,福来社区门诊,纸鸢坊,医疗,新艾利都 · 版画街 25 号,08:00—18:00,ER-0509,1144.41,1900.73,invented,,estimated
+poi-510,同心邮务所,纸鸢坊,公共服务,新艾利都 · 版画街 26 号,09:00—17:00,ER-0510,1306.62,1884.92,invented,,estimated
+poi-511,点点理发室,纸鸢坊,商店,新艾利都 · 版画街 27 号,09:00—21:00,ER-0511,1267.52,1897.78,invented,,estimated
+poi-512,灯下咖啡馆,纸鸢坊,餐饮,新艾利都 · 版画街 28 号,07:00—22:00,ER-0512,1125.38,1781.55,invented,,estimated
+poi-513,新月停车场,纸鸢坊,交通,新艾利都 · 版画街 29 号,全天开放,ER-0513,1321.1,1719.43,invented,,estimated
+poi-514,丰年钥匙铺,纸鸢坊,商店,新艾利都 · 版画街 30 号,09:00—21:00,ER-0514,1297.66,1691.25,invented,,estimated
+poi-515,铅字电器维修部,纸鸢坊,工业,新艾利都 · 版画街 31 号,08:00—17:30,ER-0515,1333.21,1894.03,invented,,estimated
+poi-516,满仓公寓,纸鸢坊,住宅,新艾利都 · 版画街 32 号,全天开放,ER-0516,1253.48,1836.81,invented,,estimated
+poi-517,小圆宵夜档,纸鸢坊,餐饮,新艾利都 · 版画街 33 号,07:00—22:00,ER-0517,1299.51,1859.61,invented,,estimated
+poi-518,八方鞋店,纸鸢坊,商店,新艾利都 · 版画街 34 号,09:00—21:00,ER-0518,1076.23,1902.64,invented,,estimated
+poi-519,青石消防分站,纸鸢坊,公共服务,新艾利都 · 版画街 35 号,09:00—17:00,ER-0519,1296.0,1720.36,invented,,estimated
+poi-520,三叶煎饺铺,纸鸢坊,餐饮,新艾利都 · 版画街 36 号,07:00—22:00,ER-0520,1382.02,1712.86,invented,,estimated
+poi-521,榆树木工坊,榆树坡,商店,新艾利都 · 榆树西路 37 号,09:00—21:00,ER-0521,1494.0,2137.22,invented,,estimated
+poi-522,秋实豆花店,榆树坡,餐饮,新艾利都 · 榆树西路 38 号,07:00—22:00,ER-0522,1476.6,2154.85,invented,,estimated
+poi-523,松子生鲜店,榆树坡,商店,新艾利都 · 榆树西路 39 号,09:00—21:00,ER-0523,1435.67,2077.43,invented,,estimated
+poi-524,春和咖喱屋,榆树坡,餐饮,新艾利都 · 榆树西路 40 号,07:00—22:00,ER-0524,1494.92,2198.84,invented,,estimated
+poi-525,栖木牙科诊所,榆树坡,医疗,新艾利都 · 榆树西路 41 号,08:00—18:00,ER-0525,1397.68,2230.59,invented,,estimated
+poi-526,老陈包裹站,榆树坡,公共服务,新艾利都 · 榆树西路 42 号,09:00—17:00,ER-0526,1425.06,2237.32,invented,,estimated
+poi-527,阿吉花店,榆树坡,商店,新艾利都 · 榆树西路 43 号,09:00—21:00,ER-0527,1328.63,2169.44,invented,,estimated
+poi-528,雨后冰室,榆树坡,餐饮,新艾利都 · 榆树西路 44 号,07:00—22:00,ER-0528,1459.95,2234.91,invented,,estimated
+poi-529,一角停车场,榆树坡,交通,新艾利都 · 榆树西路 45 号,全天开放,ER-0529,1488.78,2231.82,invented,,estimated
+poi-530,明记钥匙铺,榆树坡,商店,新艾利都 · 榆树西路 46 号,09:00—21:00,ER-0530,1542.69,2170.33,invented,,estimated
+poi-531,松果修车铺,榆树坡,工业,新艾利都 · 榆树西路 47 号,08:00—17:30,ER-0531,1338.97,2223.98,invented,,estimated
+poi-532,白桃客栈,榆树坡,住宅,新艾利都 · 榆树西路 48 号,全天开放,ER-0532,1558.29,2194.29,invented,,estimated
+poi-533,阿婆烩饭馆,榆树坡,餐饮,新艾利都 · 榆树西路 49 号,07:00—22:00,ER-0533,1289.11,2077.39,invented,,estimated
+poi-534,拾光玩具铺,榆树坡,商店,新艾利都 · 榆树西路 50 号,09:00—21:00,ER-0534,1391.83,2295.05,invented,,estimated
+poi-535,开元消防分站,榆树坡,公共服务,新艾利都 · 榆树西路 51 号,09:00—17:00,ER-0535,1418.74,2292.9,invented,,estimated
+poi-536,长乐汤面馆,榆树坡,餐饮,新艾利都 · 榆树西路 52 号,07:00—22:00,ER-0536,1412.59,2205.6,invented,,estimated
+poi-537,谢幕戏服租赁,南堤剧场区,商店,新艾利都 · 幕场路 53 号,09:00—21:00,ER-0537,1810.43,1914.53,invented,,estimated
+poi-538,三叶汤面馆,南堤剧场区,餐饮,新艾利都 · 幕场路 54 号,07:00—22:00,ER-0538,1845.89,1927.46,invented,,estimated
+poi-539,知行洗衣坊,南堤剧场区,商店,新艾利都 · 幕场路 55 号,09:00—21:00,ER-0539,1817.47,1948.02,invented,,estimated
+poi-540,白鹭咖喱屋,南堤剧场区,餐饮,新艾利都 · 幕场路 56 号,07:00—22:00,ER-0540,1765.55,1911.0,invented,,estimated
+poi-541,乐活药房,南堤剧场区,医疗,新艾利都 · 幕场路 57 号,08:00—18:00,ER-0541,1837.43,1880.06,invented,,estimated
+poi-542,小满公共阅览室,南堤剧场区,公共服务,新艾利都 · 幕场路 58 号,09:00—17:00,ER-0542,1769.0,1885.75,invented,,estimated
+poi-543,合记照相馆,南堤剧场区,商店,新艾利都 · 幕场路 59 号,09:00—21:00,ER-0543,1737.54,1879.87,invented,,estimated
+poi-544,木棉冰室,南堤剧场区,餐饮,新艾利都 · 幕场路 60 号,07:00—22:00,ER-0544,1829.68,1977.41,invented,,estimated
+poi-545,老街自行车租赁点,南堤剧场区,交通,新艾利都 · 幕场路 61 号,全天开放,ER-0545,1861.38,2000.5,invented,,estimated
+poi-546,小路钥匙铺,南堤剧场区,商店,新艾利都 · 幕场路 62 号,09:00—21:00,ER-0546,1909.5,1881.43,invented,,estimated
+poi-547,聚光修车铺,南堤剧场区,工业,新艾利都 · 幕场路 63 号,08:00—17:30,ER-0547,1737.79,1916.05,invented,,estimated
+poi-548,向阳公寓,南堤剧场区,住宅,新艾利都 · 幕场路 64 号,全天开放,ER-0548,1913.88,1936.67,invented,,estimated
+poi-549,云朵烧烤屋,南堤剧场区,餐饮,新艾利都 · 幕场路 65 号,07:00—22:00,ER-0549,1783.35,1822.45,invented,,estimated
+poi-550,小巷衣料行,南堤剧场区,商店,新艾利都 · 幕场路 66 号,09:00—21:00,ER-0550,1884.41,1824.11,invented,,estimated
+poi-551,日和消防分站,南堤剧场区,公共服务,新艾利都 · 幕场路 67 号,09:00—17:00,ER-0551,1761.82,2013.42,invented,,estimated
+poi-552,飞鸟早茶铺,南堤剧场区,餐饮,新艾利都 · 幕场路 68 号,07:00—22:00,ER-0552,1756.54,1973.25,invented,,estimated
+poi-553,鲜集果蔬批发部,鲜集南市,商店,新艾利都 · 南堤大道 69 号,09:00—21:00,ER-0553,2132.29,2145.72,invented,,estimated
+poi-554,长乐豆花店,鲜集南市,餐饮,新艾利都 · 南堤大道 70 号,07:00—22:00,ER-0554,2131.75,2118.0,invented,,estimated
+poi-555,桥边干货铺,鲜集南市,商店,新艾利都 · 南堤大道 71 号,09:00—21:00,ER-0555,2131.75,2062.0,invented,,estimated
+poi-556,丰登鱼丸铺,鲜集南市,餐饮,新艾利都 · 南堤大道 72 号,07:00—22:00,ER-0556,2214.0,2011.75,invented,,estimated
+poi-557,歇脚牙科诊所,鲜集南市,医疗,新艾利都 · 南堤大道 73 号,08:00—18:00,ER-0557,2214.0,2090.0,invented,,estimated
+poi-558,小麦邮务所,鲜集南市,公共服务,新艾利都 · 南堤大道 74 号,09:00—17:00,ER-0558,2131.75,2090.0,invented,,estimated
+poi-559,金鱼花店,鲜集南市,商店,新艾利都 · 南堤大道 75 号,09:00—21:00,ER-0559,2214.0,2129.0,invented,,estimated
+poi-560,小鹿面包房,鲜集南市,餐饮,新艾利都 · 南堤大道 76 号,07:00—22:00,ER-0560,2050.77,2062.19,invented,,estimated
+poi-561,福满停车场,鲜集南市,交通,新艾利都 · 南堤大道 77 号,全天开放,ER-0561,2292.07,2089.94,invented,,estimated
+poi-562,燕子便利店,鲜集南市,商店,新艾利都 · 南堤大道 78 号,09:00—21:00,ER-0562,2214.0,2157.0,invented,,estimated
+poi-563,晨市零件行,鲜集南市,工业,新艾利都 · 南堤大道 79 号,08:00—17:30,ER-0563,2041.47,2087.44,invented,,estimated
+poi-564,小丘青年旅舍,鲜集南市,住宅,新艾利都 · 南堤大道 80 号,全天开放,ER-0564,2214.26,1986.05,invented,,estimated
+poi-565,双喜宵夜档,鲜集南市,餐饮,新艾利都 · 南堤大道 81 号,07:00—22:00,ER-0565,2217.33,2207.93,invented,,estimated
+poi-566,南风衣料行,鲜集南市,商店,新艾利都 · 南堤大道 82 号,09:00—21:00,ER-0566,2269.94,2208.77,invented,,estimated
+poi-567,四季消防分站,鲜集南市,公共服务,新艾利都 · 南堤大道 83 号,09:00—17:00,ER-0567,2269.06,2236.38,invented,,estimated
+poi-568,青鸟烤饼摊,鲜集南市,餐饮,新艾利都 · 南堤大道 84 号,07:00—22:00,ER-0568,2067.1,2210.66,invented,,estimated
+poi-569,铜帆帆布修补厂,铜帆里,商店,新艾利都 · 铜帆南路 85 号,09:00—21:00,ER-0569,2422.65,1835.36,invented,,estimated
+poi-570,飞鸟煎饺铺,铜帆里,餐饮,新艾利都 · 铜帆南路 86 号,07:00—22:00,ER-0570,2483.0,1782.62,invented,,estimated
+poi-571,风车生鲜店,铜帆里,商店,新艾利都 · 铜帆南路 87 号,09:00—21:00,ER-0571,2438.3,1875.83,invented,,estimated
+poi-572,早安咖喱屋,铜帆里,餐饮,新艾利都 · 铜帆南路 88 号,07:00—22:00,ER-0572,2431.65,1905.95,invented,,estimated
+poi-573,常青药房,铜帆里,医疗,新艾利都 · 铜帆南路 89 号,08:00—18:00,ER-0573,2534.5,1784.0,invented,,estimated
+poi-574,银河服务中心,铜帆里,公共服务,新艾利都 · 铜帆南路 90 号,09:00—17:00,ER-0574,2603.0,1808.0,invented,,estimated
+poi-575,石榴花店,铜帆里,商店,新艾利都 · 铜帆南路 91 号,09:00—21:00,ER-0575,2603.0,1844.0,invented,,estimated
+poi-576,轻舟茶座,铜帆里,餐饮,新艾利都 · 铜帆南路 92 号,07:00—22:00,ER-0576,2474.58,1840.36,invented,,estimated
+poi-577,拂晓自行车租赁点,铜帆里,交通,新艾利都 · 铜帆南路 93 号,全天开放,ER-0577,2471.83,1814.29,invented,,estimated
+poi-578,来福钥匙铺,铜帆里,商店,新艾利都 · 铜帆南路 94 号,09:00—21:00,ER-0578,2529.5,1841.0,invented,,estimated
+poi-579,舵手零件行,铜帆里,工业,新艾利都 · 铜帆南路 95 号,08:00—17:30,ER-0579,2495.53,1887.6,invented,,estimated
+poi-580,小熊青年旅舍,铜帆里,住宅,新艾利都 · 铜帆南路 96 号,全天开放,ER-0580,2378.21,1877.87,invented,,estimated
+poi-581,平安宵夜档,铜帆里,餐饮,新艾利都 · 铜帆南路 97 号,07:00—22:00,ER-0581,2481.38,1980.12,invented,,estimated
+poi-582,远山衣料行,铜帆里,商店,新艾利都 · 铜帆南路 1 号,09:00—21:00,ER-0582,2368.75,1808.18,invented,,estimated
+poi-583,山猫社区图书馆,铜帆里,公共服务,新艾利都 · 铜帆南路 2 号,09:00—17:00,ER-0583,2530.5,1990.0,invented,,estimated
+poi-584,七点汤面馆,铜帆里,餐饮,新艾利都 · 铜帆南路 3 号,07:00—22:00,ER-0584,2510.18,1713.35,invented,,estimated
+poi-585,东岬船舶配件行,东岬船厂,商店,新艾利都 · 铜帆路 4 号,09:00—21:00,ER-0585,2776.36,1168.98,invented,,estimated
+poi-586,青鸟煎饺铺,东岬船厂,餐饮,新艾利都 · 铜帆路 5 号,07:00—22:00,ER-0586,2871.87,1196.13,invented,,estimated
+poi-587,橘子生鲜店,东岬船厂,商店,新艾利都 · 铜帆路 6 号,09:00—21:00,ER-0587,2825.05,1207.43,invented,,estimated
+poi-588,周记快餐店,东岬船厂,餐饮,新艾利都 · 铜帆路 7 号,07:00—22:00,ER-0588,2777.68,1308.95,invented,,estimated
+poi-589,半夏药房,东岬船厂,医疗,新艾利都 · 铜帆路 8 号,08:00—18:00,ER-0589,2693.0,1234.0,invented,,estimated
+poi-590,福来公共阅览室,东岬船厂,公共服务,新艾利都 · 铜帆路 9 号,09:00—17:00,ER-0590,2778.69,1243.86,invented,,estimated
+poi-591,同心照相馆,东岬船厂,商店,新艾利都 · 铜帆路 10 号,09:00—21:00,ER-0591,2875.68,1140.89,invented,,estimated
+poi-592,点点糖水铺,东岬船厂,餐饮,新艾利都 · 铜帆路 11 号,07:00—22:00,ER-0592,2776.64,1337.04,invented,,estimated
+poi-593,灯下自行车租赁点,东岬船厂,交通,新艾利都 · 铜帆路 12 号,全天开放,ER-0593,2689.32,1207.82,invented,,estimated
+poi-594,新月便利店,东岬船厂,商店,新艾利都 · 铜帆路 13 号,09:00—21:00,ER-0594,2830.74,1336.81,invented,,estimated
+poi-595,船坞电器维修部,东岬船厂,工业,新艾利都 · 铜帆路 14 号,08:00—17:30,ER-0595,2827.23,1168.98,invented,,estimated
+poi-596,常来公寓,东岬船厂,住宅,新艾利都 · 铜帆路 15 号,全天开放,ER-0596,2690.0,1169.0,invented,,estimated
+poi-597,满仓烧烤屋,东岬船厂,餐饮,新艾利都 · 铜帆路 16 号,07:00—22:00,ER-0597,2929.45,1203.43,invented,,estimated
+poi-598,小圆玩具铺,东岬船厂,商店,新艾利都 · 铜帆路 17 号,09:00—21:00,ER-0598,2927.97,1169.11,invented,,estimated
+poi-599,八方托管中心,东岬船厂,公共服务,新艾利都 · 铜帆路 18 号,09:00—17:00,ER-0599,2826.12,1307.63,invented,,estimated
+poi-600,青石早茶铺,东岬船厂,餐饮,新艾利都 · 铜帆路 19 号,07:00—22:00,ER-0600,2827.59,1141.02,invented,,estimated
+poi-601,双湾通勤车站,双湾新街,商店,新艾利都 · 双湾街 20 号,09:00—21:00,ER-0601,2871.29,1616.13,invented,,estimated
+poi-602,七点煎饺铺,双湾新街,餐饮,新艾利都 · 双湾街 21 号,07:00—22:00,ER-0602,2867.6,1643.97,invented,,estimated
+poi-603,秋实五金店,双湾新街,商店,新艾利都 · 双湾街 22 号,09:00—21:00,ER-0603,2896.94,1676.12,invented,,estimated
+poi-604,松子炖菜馆,双湾新街,餐饮,新艾利都 · 双湾街 23 号,07:00—22:00,ER-0604,2786.0,1559.0,invented,,estimated
+poi-605,春和药房,双湾新街,医疗,新艾利都 · 双湾街 24 号,08:00—18:00,ER-0605,2836.7,1559.13,invented,,estimated
+poi-606,栖木服务中心,双湾新街,公共服务,新艾利都 · 双湾街 25 号,09:00—17:00,ER-0606,2884.79,1492.07,invented,,estimated
+poi-607,老陈旧物店,双湾新街,商店,新艾利都 · 双湾街 26 号,09:00—21:00,ER-0607,2786.0,1583.9,invented,,estimated
+poi-608,阿吉面包房,双湾新街,餐饮,新艾利都 · 双湾街 27 号,07:00—22:00,ER-0608,2935.0,1559.0,invented,,estimated
+poi-609,雨后停车场,双湾新街,交通,新艾利都 · 双湾街 28 号,全天开放,ER-0609,2893.12,1699.85,invented,,estimated
+poi-610,一角钥匙铺,双湾新街,商店,新艾利都 · 双湾街 29 号,09:00—21:00,ER-0610,2834.55,1480.93,invented,,estimated
+poi-611,141 杂货店·双湾新街店,双湾新街,商店,新艾利都 · 双湾街 30 号,09:00—21:00,ER-0611,2935.13,1586.3,invented,,estimated
+poi-612,久安客栈,双湾新街,住宅,新艾利都 · 双湾街 31 号,全天开放,ER-0612,2921.28,1615.26,invented,,estimated
+poi-613,白桃烧烤屋,双湾新街,餐饮,新艾利都 · 双湾街 32 号,07:00—22:00,ER-0613,2786.0,1635.0,invented,,estimated
+poi-614,阿婆衣料行,双湾新街,商店,新艾利都 · 双湾街 33 号,09:00—21:00,ER-0614,3004.65,1592.24,invented,,estimated
+poi-615,拾光托管中心,双湾新街,公共服务,新艾利都 · 双湾街 34 号,09:00—17:00,ER-0615,2886.39,1558.87,invented,,estimated
+poi-616,开元豆花店,双湾新街,餐饮,新艾利都 · 双湾街 35 号,07:00—22:00,ER-0616,2999.74,1690.17,invented,,estimated
+poi-617,赤陶陶艺教室,赤陶园,商店,新艾利都 · 窑火路 36 号,09:00—21:00,ER-0617,3163.37,2025.22,invented,,estimated
+poi-618,青石煎饺铺,赤陶园,餐饮,新艾利都 · 窑火路 37 号,07:00—22:00,ER-0618,3087.23,2046.83,invented,,estimated
+poi-619,三叶洗衣坊,赤陶园,商店,新艾利都 · 窑火路 38 号,09:00—21:00,ER-0619,3109.0,1989.94,invented,,estimated
+poi-620,知行饭团铺,赤陶园,餐饮,新艾利都 · 窑火路 39 号,07:00—22:00,ER-0620,3176.57,1992.15,invented,,estimated
+poi-621,白鹭药房,赤陶园,医疗,新艾利都 · 窑火路 40 号,08:00—18:00,ER-0621,3112.19,1964.48,invented,,estimated
+poi-622,乐活公共阅览室,赤陶园,公共服务,新艾利都 · 窑火路 41 号,09:00—17:00,ER-0622,3091.46,2018.83,invented,,estimated
+poi-623,小满文具铺,赤陶园,商店,新艾利都 · 窑火路 42 号,09:00—21:00,ER-0623,3158.79,2052.81,invented,,estimated
+poi-624,合记糖水铺,赤陶园,餐饮,新艾利都 · 窑火路 43 号,07:00—22:00,ER-0624,3023.6,2016.05,invented,,estimated
+poi-625,木棉充电站,赤陶园,交通,新艾利都 · 窑火路 44 号,全天开放,ER-0625,3048.49,1991.11,invented,,estimated
+poi-626,老街果品行,赤陶园,商店,新艾利都 · 窑火路 45 号,09:00—21:00,ER-0626,3174.59,2147.41,invented,,estimated
+poi-627,釉色修车铺,赤陶园,工业,新艾利都 · 窑火路 46 号,08:00—17:30,ER-0627,3102.0,2120.0,invented,,estimated
+poi-628,初见青年旅舍,赤陶园,住宅,新艾利都 · 窑火路 47 号,全天开放,ER-0628,3102.4,2147.84,invented,,estimated
+poi-629,向阳烩饭馆,赤陶园,餐饮,新艾利都 · 窑火路 48 号,07:00—22:00,ER-0629,3105.34,2180.63,invented,,estimated
+poi-630,云朵鞋店,赤陶园,商店,新艾利都 · 窑火路 49 号,09:00—21:00,ER-0630,3113.81,1935.68,invented,,estimated
+poi-631,小巷社区图书馆,赤陶园,公共服务,新艾利都 · 窑火路 50 号,09:00—17:00,ER-0631,3247.04,1991.28,invented,,estimated
+poi-632,日和汤面馆,赤陶园,餐饮,新艾利都 · 窑火路 51 号,07:00—22:00,ER-0632,3246.51,1963.95,invented,,estimated
+poi-633,白沙水产行,白沙埠,商店,新艾利都 · 鱼行街 52 号,09:00—21:00,ER-0633,3265.37,1291.95,invented,,estimated
+poi-634,开元豆花店·白沙埠店,白沙埠,餐饮,新艾利都 · 鱼行街 53 号,07:00—22:00,ER-0634,3283.56,1359.08,invented,,estimated
+poi-635,长乐洗衣坊,白沙埠,商店,新艾利都 · 鱼行街 54 号,09:00—21:00,ER-0635,3337.09,1386.2,invented,,estimated
+poi-636,桥边鱼丸铺,白沙埠,餐饮,新艾利都 · 鱼行街 55 号,07:00—22:00,ER-0636,3366.31,1267.45,invented,,estimated
+poi-637,丰登社区门诊,白沙埠,医疗,新艾利都 · 鱼行街 56 号,08:00—18:00,ER-0637,3219.05,1305.55,invented,,estimated
+poi-638,歇脚邮务所,白沙埠,公共服务,新艾利都 · 鱼行街 57 号,09:00—17:00,ER-0638,3322.21,1218.8,invented,,estimated
+poi-639,小麦花店,白沙埠,商店,新艾利都 · 鱼行街 58 号,09:00—21:00,ER-0639,3314.44,1287.14,invented,,estimated
+poi-640,金鱼茶座,白沙埠,餐饮,新艾利都 · 鱼行街 59 号,07:00—22:00,ER-0640,3335.21,1359.04,invented,,estimated
+poi-641,小鹿停车场,白沙埠,交通,新艾利都 · 鱼行街 60 号,全天开放,ER-0641,3273.66,1219.05,invented,,estimated
+poi-642,福满报刊亭,白沙埠,商店,新艾利都 · 鱼行街 61 号,09:00—21:00,ER-0642,3266.83,1264.0,invented,,estimated
+poi-643,海鲜零件行,白沙埠,工业,新艾利都 · 鱼行街 62 号,08:00—17:30,ER-0643,3233.0,1359.0,invented,,estimated
+poi-644,阿木客栈,白沙埠,住宅,新艾利都 · 鱼行街 63 号,全天开放,ER-0644,3274.73,1190.94,invented,,estimated
+poi-645,小丘宵夜档,白沙埠,餐饮,新艾利都 · 鱼行街 64 号,07:00—22:00,ER-0645,3318.15,1260.69,invented,,estimated
+poi-646,双喜玩具铺,白沙埠,商店,新艾利都 · 鱼行街 65 号,09:00—21:00,ER-0646,3278.3,1437.76,invented,,estimated
+poi-647,南风消防分站,白沙埠,公共服务,新艾利都 · 鱼行街 66 号,09:00—17:00,ER-0647,3224.58,1218.72,invented,,estimated
+poi-648,四季豆花店,白沙埠,餐饮,新艾利都 · 鱼行街 67 号,07:00—22:00,ER-0648,3317.67,1191.39,invented,,estimated
+poi-649,星轨天文社,星轨社区,商店,新艾利都 · 星轨东路 68 号,09:00—21:00,ER-0649,3364.16,1757.71,invented,,estimated
+poi-650,日和早茶铺,星轨社区,餐饮,新艾利都 · 星轨东路 69 号,07:00—22:00,ER-0650,3311.03,1745.07,invented,,estimated
+poi-651,飞鸟生鲜店,星轨社区,商店,新艾利都 · 星轨东路 70 号,09:00—21:00,ER-0651,3363.3,1729.98,invented,,estimated
+poi-652,风车咖喱屋,星轨社区,餐饮,新艾利都 · 星轨东路 71 号,07:00—22:00,ER-0652,3326.06,1646.19,invented,,estimated
+poi-653,早安社区门诊,星轨社区,医疗,新艾利都 · 星轨东路 72 号,08:00—18:00,ER-0653,3311.63,1690.12,invented,,estimated
+poi-654,常青包裹站,星轨社区,公共服务,新艾利都 · 星轨东路 73 号,09:00—17:00,ER-0654,3354.14,1700.23,invented,,estimated
+poi-655,银河理发室,星轨社区,商店,新艾利都 · 星轨东路 74 号,09:00—21:00,ER-0655,3357.03,1633.67,invented,,estimated
+poi-656,石榴咖啡馆,星轨社区,餐饮,新艾利都 · 星轨东路 75 号,07:00—22:00,ER-0656,3446.0,1717.6,invented,,estimated
+poi-657,轻舟充电站,星轨社区,交通,新艾利都 · 星轨东路 76 号,全天开放,ER-0657,3338.52,1835.69,invented,,estimated
+poi-658,拂晓报刊亭,星轨社区,商店,新艾利都 · 星轨东路 77 号,09:00—21:00,ER-0658,3247.08,1715.95,invented,,estimated
+poi-659,141 杂货店·星轨社区店,星轨社区,商店,新艾利都 · 星轨东路 78 号,09:00—21:00,ER-0659,3226.76,1660.71,invented,,estimated
+poi-660,好邻公寓,星轨社区,住宅,新艾利都 · 星轨东路 79 号,全天开放,ER-0660,3338.0,1609.0,invented,,estimated
+poi-661,小熊宵夜档,星轨社区,餐饮,新艾利都 · 星轨东路 80 号,07:00—22:00,ER-0661,3329.0,1885.0,invented,,estimated
+poi-662,平安鞋店,星轨社区,商店,新艾利都 · 星轨东路 81 号,09:00—21:00,ER-0662,3436.7,1616.92,invented,,estimated
+poi-663,远山托管中心,星轨社区,公共服务,新艾利都 · 星轨东路 82 号,09:00—17:00,ER-0663,3227.45,1733.32,invented,,estimated
+poi-664,山猫煎饺铺,星轨社区,餐饮,新艾利都 · 星轨东路 83 号,07:00—22:00,ER-0664,3233.0,1758.25,invented,,estimated
+poi-665,望潮居空港,望潮居,交通,新艾利都 · 航站路 84 号,06:00—23:30,ER-0665,2430,390,invented,,estimated
+poi-666,布亚斯特西站,布亚斯特城区,交通,罗斯凯利法 · 航站路 85 号,06:00—23:30,ER-0666,2670,390,invented,,estimated
+poi-667,渡口空港,布亚斯特城区,交通,罗斯凯利法 · 航站路 86 号,06:00—23:30,ER-0667,2960,702,invented,,estimated
+poi-668,东岬空港,东岬船厂,交通,新艾利都 · 航站路 87 号,06:00—23:30,ER-0668,2960,1012,invented,,estimated

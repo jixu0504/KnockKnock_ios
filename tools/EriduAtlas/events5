@@ -1,0 +1,51 @@
+function setText(id,text){$(id).textContent=text}
+function badge(text,style=''){let e=document.createElement('span');e.className='badge '+style;e.textContent=text;return e}
+function openPOI(p,focus=false){
+ if(!p)return
+ activePOI=p
+ setText('dcat',p.area+' · '+p.category);setText('dname',p.name)
+ $('dbadges').replaceChildren()
+ $('dbadges').append(badge(p.basis==='verified'?'名称已交叉核对':p.basis==='map'?'底图店招':p.basis==='record'?'已有资料名称':'创作补充',p.basis==='invented'?'made':''))
+ if(p.positionBasis==='estimated')$('dbadges').append(badge('位置推测','note'))
+ $('dbadges').append(badge('门牌与联络资料为模拟','note'))
+ setText('ddesc',p.description);setText('daddr',p.address);setText('dphone',p.phone+'（虚构）');setText('dhours',p.hours)
+ $('dsource').replaceChildren(document.createTextNode('名称依据 · '+p.source+'。'))
+ if(p.sourceUrl){let a=document.createElement('a');a.textContent='查看依据';a.href=p.sourceUrl;a.target='_blank';a.rel='noopener';$('dsource').append(a)}
+ $('dlines').replaceChildren()
+ for(let id of p.lines||[]){let line=D.metro.find(m=>m.id===id);let b=badge(id+' '+line.name,'note');b.style.borderLeft='3px solid '+line.color;$('dlines').append(b)}
+ $('detail').hidden=false
+ if(focus){X=p.x;Y=p.y;K=Math.max(K,B*8)}
+ draw()
+ try{window.webkit?.messageHandlers?.eriduMap?.postMessage({type:'placeSelected',place:{id:p.id,name:p.name,area:p.area,basis:p.basis,x:p.x,y:p.y}})}catch{}
+}
+function pickPOI(x,y){
+ let h=[...hitTargets].reverse().find(h=>Math.abs(x-h.x)<=h.w/2&&Math.abs(y-h.y)<=h.h/2)
+ if(h)openPOI(h.p)
+}
+$('closeDetail').onclick=()=>{$('detail').hidden=true;activePOI=null;draw()}
+$('focusPOI').onclick=()=>{if(activePOI){let p=activePOI;X=p.x+(W>680?100:0)/K;Y=p.y+(W<680?110:0)/K;K=Math.max(K,B*7);draw()}}
+function showResults(){
+ let q=$('query').value.trim().toLowerCase();$('results').hidden=!q
+ $('results').replaceChildren()
+ if(!q)return
+ let rows=D.pois.filter(p=>(p.name+' '+p.area+' '+p.category).toLowerCase().includes(q)).slice(0,30)
+ if(!rows.length){let e=document.createElement('div');e.className='empty';e.textContent='未找到地点';$('results').append(e)}
+ for(let p of rows){
+  let b=document.createElement('button');b.textContent=p.name
+  let s=document.createElement('small');s.textContent=p.area+' · '+p.category+(p.basis==='invented'?' · 创作补充':'');b.append(s)
+  b.onclick=()=>{$('results').hidden=true;openPOI(p,true);$('query').blur()};$('results').append(b)
+ }
+}
+$('query').oninput=showResults
+$('query').onkeydown=e=>{if(e.key==='Enter')$('results').querySelector('button')?.click();if(e.key==='Escape'){$('results').hidden=true;$('query').blur()}}
+$('clearSearch').onclick=()=>{$('query').value='';showResults()}
+$('transit').onchange=()=>{$('legend').hidden=!$('transit').checked;draw()}
+$('extras').onchange=draw
+for(let m of D.metro){let b=document.createElement('button'),em=document.createElement('em');em.style.background=m.color;b.append(em,document.createTextNode(m.id+' '+m.name));b.onclick=()=>{let points=m.points;X=points.reduce((s,p)=>s+p[0],0)/points.length;Y=points.reduce((s,p)=>s+p[1],0)/points.length;K=B*1.6;draw()};$('lineKeys').append(b)}
+window.EriduMap=Object.freeze({
+ version:'5.0',
+ setTheme:theme=>setTheme(theme==='dark'?'dark':'light'),
+ focusPlace:id=>{const p=D.pois.find(p=>p.id===id);if(p)openPOI(p,true);return !!p},
+ setMetroVisible:value=>{$('transit').checked=!!value;$('legend').hidden=!value;draw()},
+ getPlaces:()=>D.pois.map(({id,name,area,category,basis,x,y})=>({id,name,area,category,basis,x,y}))
+})

@@ -1,0 +1,344 @@
+<!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,maximum-scale=1"><title>新艾利都 · 街区地图</title>
+<style>
+:root{color-scheme:light;--electric:#f2ff00;--pressed:#d8e600;--ring:#8cc4ff;--panel:#fff;--inset:#fbfbf9;--row:#f7f7f5;--hover:#efefec;--stroke:#e2e2dd;--stroke2:#ddddd8;--text:#0b0b0c;--secondary:#6e6e73;--tertiary:#9a9a97;--search:#fff;--danger:#bf2207;--link:#1c55e2}
+:root[data-theme=dark]{color-scheme:dark;--panel:#0a0a0a;--inset:#121212;--row:#171717;--hover:#1f1f1f;--stroke:#2a2a2e;--stroke2:#3a3a3e;--text:#fff;--secondary:#9a9a9a;--tertiary:#6e6e73;--search:#1c1c1c;--link:#38acff}
+*{box-sizing:border-box}body{margin:0;color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+button,input,select{font:inherit}button,select{cursor:pointer}button{background:var(--row);color:var(--text);border:1.5px solid var(--stroke2);border-radius:999px;font-weight:600;min-height:44px;padding:8px 14px;transition:background .12s,transform .12s}button:hover{background:var(--hover)}button:active{transform:scale(.985)}button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--ring);outline-offset:3px}input{accent-color:var(--text)}a{color:var(--link)}small,p{color:var(--secondary)}small{font-size:11px;font-weight:500}p{font-size:13px;line-height:1.7}h1,h2{font-weight:600}button.on{color:#0b0b0c;background:var(--electric);border-color:var(--electric)}
+aside,nav,#floor,#legend,#detail{position:fixed;border:1.5px solid var(--stroke);background:var(--panel);box-shadow:none}
+aside{left:max(18px,env(safe-area-inset-left));top:max(18px,env(safe-area-inset-top));width:310px;border-radius:20px;padding:16px;z-index:2;max-height:calc(100dvh - 160px);overflow:auto;scrollbar-width:thin}
+h1{font-size:20px;line-height:1.2;display:flex;align-items:center;margin:0 0 16px;gap:8px}
+h1 i{width:24px;height:29px;display:inline-grid;place-items:center;background:var(--electric);color:#0b0b0c;clip-path:polygon(0 0,100% 0,100% 74%,73% 100%,0 100%);font-style:normal;font-size:17px}
+h1 small{font-size:10px;font-weight:600;letter-spacing:1.4px;margin-left:auto}
+.brand-meta{display:flex;align-items:center;justify-content:space-between;margin:0 0 12px;color:var(--tertiary);font-size:9px;letter-spacing:1.6px;font-weight:600}
+.brand-meta span:last-child{letter-spacing:3px;transform:skew(-20deg);color:var(--secondary)}
+.searchbox{display:flex;align-items:center;border:1.5px solid var(--stroke2);background:var(--search);border-radius:999px;padding:0 6px 0 14px;min-height:46px;gap:9px;margin-bottom:10px}
+.searchbox>span{display:flex;width:16px;color:var(--secondary)}
+.searchbox input{width:100%;min-width:0;background:transparent;border:0;outline:none;color:var(--text);padding:10px 0;font-size:13px}
+.searchbox input::placeholder{color:var(--tertiary)}.searchbox button{background:transparent;min-height:38px;min-width:34px;padding:2px;border:0;color:var(--secondary);font-size:19px}
+select{appearance:none;display:block;width:100%;min-height:44px;border:1.5px solid var(--stroke);border-radius:999px;background-color:var(--row);color:var(--text);padding:10px 38px 10px 15px;font-size:13px;font-weight:600;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='m1 1 5 5 5-5' fill='none' stroke='%23878787' stroke-width='1.5'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 16px center}
+aside>section{display:flex;gap:5px;margin:12px 0 0;padding:4px;background:var(--row);border:1.5px solid var(--stroke);border-radius:999px}
+aside>section button{flex:1;min-width:0;min-height:34px;padding:5px;font-size:12px;border:0;background:transparent}
+aside>section button.on{background:var(--electric);color:#0b0b0c}
+#results{margin:0 0 10px;max-height:300px;overflow:auto;scrollbar-width:thin}
+#results button{width:100%;text-align:left;display:block;margin:6px 0;padding:11px 15px;min-height:64px;border-radius:18px;background:var(--row);font-size:14px}
+#results button:hover{background:var(--hover)}#results small{display:block;font-weight:500;font-size:11px;margin-top:3px}#results .empty{color:var(--secondary);padding:16px}
+details{margin-top:12px;border-top:1.5px solid var(--stroke);padding-top:10px}summary{cursor:pointer;color:var(--secondary);font-size:12px;font-weight:600;min-height:28px;display:list-item;list-style-position:inside}
+label{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px;min-height:26px}
+input[type=checkbox]{appearance:none;flex:none;width:17px;height:17px;margin:0;border:1.5px solid var(--stroke2);border-radius:5px;background:var(--row);display:grid;place-items:center}
+input[type=checkbox]:checked{background:var(--electric);border-color:var(--electric)}
+input[type=checkbox]:checked:after{content:"";width:8px;height:5px;border-left:2px solid #0b0b0c;border-bottom:2px solid #0b0b0c;transform:rotate(-45deg) translateY(-1px)}
+input[type=range]{width:136px;accent-color:var(--secondary);min-width:0}
+details p{font-size:11px;margin:13px 0 0}
+#theme{position:fixed;right:max(18px,env(safe-area-inset-right));top:max(18px,env(safe-area-inset-top));width:46px;height:46px;min-height:46px;padding:0;display:grid;place-items:center;background:var(--panel);border-color:var(--stroke2);font-size:22px;z-index:3;box-shadow:none}
+#floor{right:18px;top:78px;border-radius:999px;padding:4px;display:flex;gap:4px}#floor button{min-width:42px;min-height:36px;font-size:12px;padding:6px 10px;border:none;background:transparent}#floor button.on{background:var(--electric);color:#0b0b0c}
+nav{right:18px;bottom:calc(48px + env(safe-area-inset-bottom));display:grid;border-radius:999px;padding:4px;z-index:2}
+nav button{width:42px;height:44px;min-height:44px;padding:0;border:0;background:transparent;font-size:25px;font-weight:500}
+nav button+button{border-radius:0 0 999px 999px;border-top:1px solid var(--stroke)}
+#legend{left:18px;bottom:calc(43px + env(safe-area-inset-bottom));max-width:342px;border-radius:20px;padding:12px 14px;font-size:12px}
+#legend>div{font-weight:600;display:flex;justify-content:space-between;align-items:center;gap:12px}#legend small{font-size:9px;font-weight:500}
+#lineKeys{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:9px}
+#lineKeys button{background:var(--row);border-color:var(--stroke);display:flex;align-items:center;gap:6px;font-size:11px;min-height:32px;padding:5px 10px;white-space:nowrap}
+#lineKeys button em{width:14px;height:4px;border-radius:2px;display:inline-block}
+footer{position:fixed;left:12px;bottom:calc(9px + env(safe-area-inset-bottom));padding:4px 8px;border-radius:999px;background:var(--panel);border:1px solid var(--stroke);color:var(--secondary);font-size:9px;font-weight:500;pointer-events:none}
+#detail{right:80px;top:18px;width:352px;max-height:calc(100dvh - 45px);overflow:auto;border-radius:20px;padding:24px 20px 20px;z-index:4;scrollbar-width:thin}
+#detail:before{content:"";display:block;width:27px;height:5px;background:var(--electric);clip-path:polygon(12% 0,100% 0,88% 100%,0 100%);margin-bottom:18px}
+#closeDetail{position:absolute;top:12px;right:12px;min-height:32px;width:32px;height:32px;padding:0;border:0;background:var(--row);color:var(--secondary);font-size:21px}
+#dcat{font-size:11px;font-weight:500;letter-spacing:.6px;color:var(--secondary);padding-right:22px}
+#dname{font-size:26px;font-weight:600;line-height:1.35;color:var(--text);margin:7px 0 13px}
+#dbadges{display:flex;flex-wrap:wrap;gap:5px}.badge{display:inline-flex;font-size:10px;line-height:1.5;font-weight:500;background:var(--row);color:var(--secondary);padding:4px 8px;border:1px solid var(--stroke);border-radius:999px}.badge.made{border-style:dashed}.badge.note{background:var(--inset)}
+#ddesc{margin:17px 0;color:var(--secondary);font-size:13px}
+dl{margin:0;padding:0;border-top:1.5px solid var(--stroke);border-bottom:1.5px solid var(--stroke)}
+dt{padding-top:14px;color:var(--secondary);font-size:10px;font-weight:500}
+dd{margin:4px 0 0;padding-bottom:14px;color:var(--text);font-size:13px;font-weight:500;line-height:1.5;border-bottom:1px solid var(--stroke)}dd:last-child{border:0}
+#dlines{display:flex;gap:5px;flex-wrap:wrap;margin-top:12px}
+#dsource{font-size:10px;color:var(--tertiary);line-height:1.6;margin:13px 0}
+#focusPOI{width:100%;min-height:46px;border:0;background:var(--electric);color:#0b0b0c;font-size:14px;font-weight:600;margin-top:6px}
+#focusPOI:hover{background:var(--pressed)}
+[hidden],#floor[hidden],#detail[hidden],#legend[hidden]{display:none!important}
+body.clean>*:not(canvas){display:none!important}
+@media(min-width:1000px){#detail{width:360px}}
+@media(max-width:680px){
+ aside{left:10px;top:max(10px,env(safe-area-inset-top));width:min(270px,calc(100vw - 75px));padding:12px;border-radius:20px;max-height:calc(100dvh - 180px)}
+ h1{font-size:17px;margin-bottom:11px;gap:7px}h1 i{width:19px;height:23px;font-size:14px}h1 small{font-size:9px;letter-spacing:0}.brand-meta{display:none}
+ .searchbox{margin-bottom:8px;min-height:44px;padding-left:11px}.searchbox input{font-size:12px}
+ aside>section{margin-top:9px;padding:3px}aside>section button{font-size:11px}
+ details{margin-top:9px;padding-top:8px}details[open]{max-height:47dvh;overflow:auto}
+ #theme{right:10px;top:max(10px,env(safe-area-inset-top));width:44px;height:44px;min-height:44px}
+ #floor{right:10px;top:65px;flex-direction:column;border-radius:999px;padding:3px;gap:3px}#floor button{min-width:34px;min-height:34px;padding:3px;font-size:11px}
+ nav{right:10px;bottom:calc(47px + env(safe-area-inset-bottom))}
+ #legend{left:10px;bottom:calc(42px + env(safe-area-inset-bottom));max-width:calc(100vw - 80px);padding:9px 12px;border-radius:18px}
+ #legend>div{font-size:11px}#legend small{font-size:8px;letter-spacing:0}#lineKeys{margin-top:6px;gap:4px}#lineKeys button{min-height:28px;padding:3px 8px;font-size:10px}
+ #detail{left:10px;right:10px;top:auto;bottom:calc(27px + env(safe-area-inset-bottom));width:auto;max-height:57dvh;padding:18px 18px 16px;border-radius:20px}
+ #detail:before{width:32px;margin:0 auto 15px;height:4px;background:var(--stroke2);clip-path:none;border-radius:999px}
+ #dname{font-size:23px;margin-top:5px}#detail p{font-size:12px}dt{padding-top:10px}dd{padding-bottom:10px}
+ footer{left:8px;font-size:8px;max-width:calc(100vw - 15px)}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}button:active{transform:none}}
+@media(prefers-contrast:more){:root{--stroke:#6e6e73;--stroke2:#6e6e73}:root[data-theme=dark]{--stroke:#6e6e73;--stroke2:#6e6e73}}
+button{transition:transform .12s}
+#dsource{color:var(--secondary)}
+@media(max-width:680px){
+ body:has(#detail:not([hidden])) :is(aside,nav,#legend,#floor){display:none}
+ #detail{display:flex;flex-direction:column;max-height:62dvh;overflow:hidden;padding-top:16px}
+ #detail:before{display:none}
+ #detail>*{flex-shrink:0}
+ #detail .detailBody{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
+ #ddesc{margin:12px 0}
+ #closeDetail{width:40px;height:40px;right:10px;top:10px}
+ #dname{padding-right:34px}
+ #dsource{font-size:11px;margin-bottom:5px}
+}
+
+</style>
+<canvas></canvas><aside><h1><i>↗</i> 敲敲地图 <small>新艾利都</small></h1><div class="brand-meta"><span>KNOCKKNOCK / CITY GUIDE</span><span>///</span></div>
+<div class="searchbox"><span aria-hidden="true"><svg width="16" height="16" viewBox="0 0 20 20" fill="none"><circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" stroke-width="1.6"/><path d="m13 13 4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span><input id="query" placeholder="搜索地点、商店、地铁站" autocomplete="off" aria-label="搜索地点"><button id="clearSearch" aria-label="清空搜索">×</button></div><div id="results" hidden></div>
+<select id="area" aria-label="选择地区"><option value="-1">全城总览</option></select>
+<section><button id="home" aria-label="查看全城">全城</button><button id="ref">原图对照</button><button id="exp">导出图片</button></section>
+<details id="options"><summary>图层和来源</summary>
+<label><input id="transit" type="checkbox" checked> 地铁线路（推演）</label>
+<label><input id="extras" type="checkbox" checked> 创作补充地点</label>
+<label>原图叠加 <input id="opacity" type="range" value="0" min="0" max="100"></label>
+<label><input id="bounds" type="checkbox"> 显示原图范围，淡化外围补绘</label>
+<label><input id="collect" type="checkbox"> 收集点（合并各时段）</label>
+<label><input id="texts" type="checkbox" checked> 地名与设施</label>
+<p>叠加到 100% 可查看完整原图，其他比例会柔化边缘。蓝色为小卡格车，橙色为纪念币，绿色为邦布。蓝框内按底图重绘，部分小路按留白推断。外围街区、桥梁和跨区道路为推演。道路配色不表示车行权限。缩放不增加原图未提供的信息。</p>
+<p>底图与收集点来自 <a href="https://senseos.gg/wiki/zenless-zone-zero/interactive-map/" target="_blank">SenseOS</a> · <a href="https://baike.mihoyo.com/zzz/wiki/channel/map/2/97" target="_blank">绳网情报站</a>，© COGNOSPHERE。</p></details></aside>
+<button id="theme" aria-label="切换暗色浅色">☾</button>
+<div id="legend"><div>轨道交通 <small>线路及站位均为推演</small></div><section id="lineKeys"></section></div>
+<article id="detail" hidden role="dialog" aria-modal="false" aria-label="地点详情">
+<button id="closeDetail" aria-label="关闭详情">×</button><div id="dcat"></div><h2 id="dname"></h2><div class="detailBody"><div id="dbadges"></div><p id="ddesc"></p><dl><dt>地址 · 模拟门牌</dt><dd id="daddr"></dd><dt>联络编号 · 虚构，不可拨打</dt><dd id="dphone"></dd><dt>开放时间</dt><dd id="dhours"></dd></dl><div id="dlines"></div><p id="dsource"></p></div><button id="focusPOI">定位此处</button>
+</article>
+<div id="floor" hidden><button class="on">1F</button><button>2F</button></div>
+<nav><button id="plus" aria-label="放大">+</button><button id="minus" aria-label="缩小">−</button></nav>
+<footer>原作与创作分层 · 非实测导航　<span id="status"></span></footer>
+<script>
+const D=/*DATA*/, sources=/*IMAGES*/, $=id=>document.getElementById(id),cv=document.querySelector('canvas'),ctx=cv.getContext('2d'),areas=$('area'),imgs=sources.map(([i,f,url])=>{let a=new Image();a.src='data:image/webp;base64,'+url;a.onload=()=>requestAnimationFrame(draw);return [i,f,a]})
+D.names.forEach((n,i)=>areas.add(new Option(n,i)))
+const feathered=imgs.map(([i,f,a])=>{
+ let tile=document.createElement('canvas')
+ function init(){
+ const size=Math.min(1,1600/a.naturalWidth);let w=tile.width=Math.round(a.naturalWidth*size),h=tile.height=Math.round(a.naturalHeight*size)
+ let c=tile.getContext('2d');c.drawImage(a,0,0,w,h);c.globalCompositeOperation='destination-in'
+ for(let axis of [0,1]){let grad=c.createLinearGradient(0,0,axis?0:w,axis?h:0)
+ for(let [p,v] of [[0,0],[.035,.34],[.085,.9],[.12,1],[.88,1],[.915,.9],[.965,.34],[1,0]])grad.addColorStop(p,'rgba(0,0,0,'+v+')')
+ c.fillStyle=grad;c.fillRect(0,0,w,h)}
+ }
+ if(a.complete&&a.naturalWidth)init();else a.addEventListener('load',init)
+ return [i,f,tile]})
+const paths=D.paths.map(([p,...r])=>[new Path2D(p),...r])
+let X=1200,Y=800,K=1,W,H,B,F=1,ratio,selected=-1
+const css=' -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif'
+function resize(){W=innerWidth;H=innerHeight;ratio=Math.min(3,devicePixelRatio);B=Math.min(W/2400,H/1600);cv.width=W*ratio;cv.height=H*ratio;focusArea(selected)}
+function focusArea(i){selected=i;areas.value=i
+ if(i<0){X=1200;Y=800;K=B}
+ else{let [x,y,s,w,h]=D.zones[i],left=W>750&&!document.body.classList.contains('clean')?300:0,top=W<=750?100:0;K=Math.min((W-left-45)/(w*s),(H-top-65)/(h*s));X=x+w*s/2-left/(2*K);Y=y+h*s/2-top/(2*K)}
+ draw()}
+const hitTargets=[]
+let dark=false,activePOI=null
+try{dark=localStorage.getItem('eridu.theme')==='dark'}catch{}
+const darkPalette={'#a6d5f3':'#172e3d','#91c8ea':'#284655','#f6f5f0':'#242b35','#f5f4ef':'#242b35','#e0e3e7':'#3b4553','#dfe4e9':'#34404f','#c4ccd3':'#465363','#bbc3cc':'#495565','#c9e7cb':'#294d42','#cfe9d2':'#294d42','#d0e8ce':'#294d42','#f4e5c9':'#383332','#f6ecd9':'#383332','#efe1c9':'#49413b','#d6d8d9':'#56616e','#ffffff':'#566477','#ffcf79':'#b29561','#ffe8ba':'#c1ab7e','#eeeae3':'#30343c','#e5eddf':'#2d3c36','#dcebd9':'#31473b','#d1dce4':'#445567','#ebce95':'#61513a','#efdbb3':'#514632','#dfb89f':'#755746','#f8ead9':'#b09a83','#dca98b':'#78513d','#a7c7a6':'#385b4d','#f6fff4':'#9ab49c','#c4d2df':'#465c70','#eadaca':'#4c4239','#fff9ec':'#514e44','#c6cfd7':'#4e5b6b','#bfc6ca':'#5a6370','#fffcf4':'#6b7481','#eeeae2':'#323b46','#e8dbbf':'#4b4a3e','#efe9df':'#42433e','#ccdbce':'#3a564e','#95aeaf':'#60817f','#adbac2':'#697789','#afbbc3':'#6b7b89','#9faaba':'#697787','#aab6c2':'#697787','#d9dfe4':'#5f6f80','#fff6d4':'#ccb67c'}
+function color(c){return dark?(darkPalette[c]||c):c}
+function setTheme(v){
+ dark=v==='dark';document.documentElement.dataset.theme=dark?'dark':'light';$('theme').innerHTML=dark?'<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/></svg>':'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M20 14.2A8.5 8.5 0 0 1 9.8 4 8.5 8.5 0 1 0 20 14.2Z"/></svg>'
+ $('theme').ariaLabel=dark?'切换浅色地图':'切换暗色地图'
+ try{localStorage.setItem('eridu.theme',v)}catch{}
+ draw()
+}
+$('theme').onclick=()=>setTheme(dark?'light':'dark')
+function draw(){
+ if(!W)return
+ const z=K/B,level=z<1.35?0:z<1.9?1:z<2.6?2:z<5?3:4,l=X-W/2/K,t=Y-H/2/K,r=l+W/K,b=t+H/K
+ ctx.setTransform(ratio,0,0,ratio,0,0);ctx.fillStyle=color('#a6d5f3');ctx.fillRect(0,0,W,H)
+ ctx.save();ctx.scale(K,K);ctx.translate(-l,-t);ctx.lineCap=ctx.lineJoin='round'
+ for(let [p,c,w,n,f,k,[x,y,u,v]] of paths){
+ if(n>level||f&&F!=f||u<l-w||x>r+w||v<t-w||y>b+w)continue
+ if(w){ctx.strokeStyle=color(c);ctx.lineWidth=w;ctx.stroke(p)}else{ctx.fillStyle=dark&&k==='surface'?'#526678':color(c);ctx.fill(p,'evenodd')}}
+ if($('bounds').checked){ctx.beginPath();ctx.rect(l,t,W/K,H/K);for(let [x,y,s,w,h] of D.zones)ctx.rect(x,y,w*s,h*s);ctx.fillStyle='#fffB';ctx.fill('evenodd');ctx.strokeStyle='#387de5';ctx.lineWidth=2/K;ctx.stroke()}
+ const alpha=+$('opacity').value/100
+ ctx.globalAlpha=alpha
+ if(alpha)for(let [i,f,img] of (alpha===1?imgs:feathered)){let [x,y,s,w,h]=D.zones[i];if((!f||F==f)&&(img.naturalWidth||img.width))ctx.drawImage(img,x,y,w*s,h*s)}
+ ctx.restore()
+ let hasFloor=false
+ for(let i of [2,3]){let [x,y,s,w,h]=D.zones[i];if(z>1.4&&x<r&&x+w*s>l&&y<b&&y+h*s>t&&(selected===i||Math.abs(X-x-w*s/2)<w*s*.62&&Math.abs(Y-y-h*s/2)<h*s*.62))hasFloor=true}
+ $('floor').hidden=!hasFloor
+ $('status').textContent=(hasFloor?F+'F　':'')+z.toFixed(1)+'×'
+ let taken=[];hitTargets.length=0
+function pointAt(x,y){return [(x-l)*K,(y-t)*K]}
+function blocked(x,y,w=40,h=40){
+ if(document.body.classList.contains('clean'))return false
+ for(let e of [document.querySelector('aside'),$('detail'),$('floor'),$('theme'),$('legend')]){
+ if(e.hidden)continue;let b=e.getBoundingClientRect();if(x+w/2>b.left&&x-w/2<b.right&&y+h/2>b.top&&y-h/2<b.bottom)return true
+ }return false
+}
+
+ function title(x,y,name,k){
+ let u=(x-l)*K,v=(y-t)*K;if(u<-120||u>W+120||v<-25||v>H+25)return
+ let area=k==='area',small=k==='stairs',size=area?(W<620?14:Math.min(23,17+z)):small?11:13
+ ctx.font=(area?'700 ':'600 ')+size+'px'+css;ctx.textAlign='center';ctx.textBaseline='middle'
+ let width=ctx.measureText(name).width+(area?14:23),h=area?size+8:small?25:49
+ if(taken.some(([a,b,m,n])=>Math.abs(a-u)<(m+width)/2&&Math.abs(b-v)<(n+h)/2))return
+ taken.push([u,v,width,h])
+ let col='#566879'
+ if(!area&&!small){
+ let park=k==='park',food=/COFF|拉面|随便/.test(name),shop=/店|报刊/.test(name)
+ col=park?'#347cce':food?'#cc6925':shop?'#2e7eb0':'#7859b5'
+ let color=park?'#3986dc':food?'#f18c39':shop?'#49a0c8':'#9073d4'
+ ctx.save();ctx.translate(u,v)
+ ctx.beginPath();ctx.arc(0,0,9,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();ctx.strokeStyle='white';ctx.lineWidth=1.7;ctx.stroke()
+ ctx.lineWidth=1.4;ctx.lineCap='round';ctx.lineJoin='round';ctx.fillStyle='white'
+ if(park){ctx.font='bold 12px Arial';ctx.fillText('P',0,1)}
+ else if(food){ctx.stroke(new Path2D('M-4 -4V0H-1V-4 M-2.5 -4V4 M3 4V-4Q0 -1 3 1'))}
+ else if(shop){ctx.stroke(new Path2D('M-4 -2H4L4.5 4H-4.5Z M-2 -2V-3A2 2 0 0 1 2 -3V-2'))}
+ else ctx.fill(new Path2D('M-2.5 -4L4 0L-2.5 4Z'))
+ ctx.restore()
+ if(park)return
+ v+=19
+ }
+ ctx.lineWidth=area?4:3.6;ctx.lineJoin='round';ctx.strokeStyle=dark?'#242b35':'#fffffff5';ctx.strokeText(name,u,v);ctx.fillStyle=area?(dark?'#c3d1dd':'#334d65'):dark?'#b6c6d4':col;ctx.fillText(name,u,v)
+
+ }
+ if($('texts').checked&&alpha<.65){
+ for(let [x,y,n,k,m,f] of D.labels)if(k==='area'&&!blocked((x-l)*K,(y-t)*K,90,25)&&level>=m&&(!f||F==f)&&(k!='area'||z<2.55)&&(k!='stairs'||K>2.9)&&(k!='poi'||K>1.25||n=='Random Play'))title(x,y,n,k)
+ }
+ // Transit infrastructure is a separate, explicitly fictional layer.
+ if($('transit').checked&&alpha<.7){
+  ctx.save()
+  for(let m of D.metro){
+   const ps=m.points.map(p=>pointAt(...p))
+   ctx.beginPath();ps.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y))
+   ctx.lineJoin=ctx.lineCap='round'
+   ctx.strokeStyle=dark?'#132330':'#ffffff';ctx.lineWidth=z<2?5:7;ctx.stroke()
+   ctx.strokeStyle=m.color;ctx.lineWidth=z<2?2.7:4;ctx.stroke()
+  }
+  const done=new Set()
+  for(let m of D.metro)for(let st of m.stations){
+   if(done.has(st.name))continue;done.add(st.name)
+   let [u,v]=pointAt(st.x,st.y)
+   if(u<-30||u>W+30||v<-30||v>H+30)continue
+   const poi=D.pois.find(p=>p.name===st.name+'站')
+   const transfer=D.metro.filter(l=>l.stations.some(s=>s.name===st.name)).length>1
+   ctx.beginPath();ctx.arc(u,v,transfer?5.5:3.8,0,Math.PI*2);ctx.fillStyle=dark?'#1e2b38':'white';ctx.fill();ctx.strokeStyle=transfer?(dark?'#b8c5d0':'#405667'):m.color;ctx.lineWidth=2;ctx.stroke()
+   if(poi)hitTargets.push({x:u,y:v,w:24,h:24,p:poi})
+   if(z>1.8&&!blocked(u,v-15,70,19)&&!taken.some(([a,b,w,h])=>Math.abs(a-u)<(w+70)/2&&Math.abs(b-v+15)<(h+20)/2)){
+    ctx.font='600 11px'+css;ctx.textAlign='center';ctx.textBaseline='middle'
+    ctx.strokeStyle=dark?'#242b35':'#fff';ctx.lineWidth=3.5;ctx.strokeText(st.name,u,v-16);ctx.fillStyle=dark?'#c5d2df':'#465e72';ctx.fillText(st.name,u,v-16)
+    taken.push([u,v-16,70,20])
+   }
+  }ctx.restore()
+ }
+ // Existing district names are interactive, with a record of what is inferred.
+ if($('texts').checked&&alpha<.65){
+  if(z<2.8){
+   for(let p of D.pois.filter(p=>p.category==='地区')){
+    let a=D.labels.find(l=>l[2]===p.name&&l[3]==='area'),[u,v]=pointAt(a?a[0]:p.x,a?a[1]:p.y)
+    hitTargets.push({x:u,y:v,w:110,h:38,p})
+   }
+  }
+  // Neighborhood titles and invented road labels are intentionally secondary.
+  if(z>1.5&&z<5&&$('extras').checked)for(let [x,y,n] of D.neighborhoods){
+   title(x,y,n,'area');let poi=D.pois.find(p=>p.name===n),[u,v]=pointAt(x,y)
+   if(poi)hitTargets.push({x:u,y:v,w:100,h:28,p:poi})
+  }
+  if(z>3.7&&$('extras').checked)for(let [x,y,n,angle] of D.streetLabels){
+   let [u,v]=pointAt(x,y);if(blocked(u,v,65,20))continue
+   ctx.save();ctx.translate(u,v);ctx.rotate(angle*Math.PI/180);ctx.font='11px'+css;ctx.textAlign='center';ctx.fillStyle=dark?'#93a4b5':'#82909b';ctx.fillText(n,0,0);ctx.restore()
+  }
+  let candidates=D.pois.filter(p=>p.category!=='地铁'&&p.category!=='地区'&&(p.basis!=='invented'||$('extras').checked)&&(!p.floor||p.floor===F))
+  candidates.sort((a,b)=>(a.id===activePOI?.id?-100:0)-(b.id===activePOI?.id?-100:0)+(a.basis==='invented'?10:0)-(b.basis==='invented'?10:0))
+  for(let p of candidates){
+   let active=p.id===activePOI?.id,[u,v]=pointAt(p.x,p.y)
+   let threshold=p.basis==='invented'?1.5:1.05
+   if((K<threshold||z<2.2)&&!active||blocked(u,v,75,47)||u<-100||u>W+100||v<-40||v>H+40)continue
+   ctx.font='600 12px'+css;ctx.textAlign='center';ctx.textBaseline='middle'
+   let w=Math.max(26,ctx.measureText(p.name).width+14),h=42
+   if(!active&&taken.some(([a,b,m,n])=>Math.abs(a-u)<(m+w)/2&&Math.abs(b-(v+10))<(n+h)/2))continue
+   taken.push([u,v+10,w,h])
+   const cat=p.category,c=cat==='餐饮'?'#d9893e':cat==='医疗'?'#d46a74':cat==='公园'?'#5c9e74':cat==='工业'?'#8190a3':cat==='交通'?'#438fca':cat==='商店'?'#699dbd':cat==='住宅'?'#8a8fae':'#8c7fb4'
+   ctx.beginPath();ctx.arc(u,v,active?11:8,0,Math.PI*2);ctx.fillStyle=c;ctx.fill();ctx.strokeStyle=dark?'#263747':'white';ctx.lineWidth=1.5;ctx.stroke()
+   ctx.fillStyle='white';ctx.font='bold 10px'+css
+   let sym=cat==='餐饮'?'食':cat==='医疗'?'+':cat==='公园'?'♧':cat==='交通'?'P':cat==='商店'?'店':cat==='工业'?'工':cat==='住宅'?'居':'•';ctx.fillText(sym,u,v+.5)
+   ctx.font='600 12px'+css;ctx.strokeStyle=dark?'#242b35':'#ffffff';ctx.lineWidth=3.5;ctx.strokeText(p.name,u,v+20);ctx.fillStyle=dark?'#c1d1df':c;ctx.fillText(p.name,u,v+20)
+   hitTargets.push({x:u,y:v+10,w:Math.max(w,30),h:44,p})
+  }
+ }
+ if(activePOI){
+  let [u,v]=pointAt(activePOI.x,activePOI.y)
+  ctx.beginPath();ctx.arc(u,v,16,0,Math.PI*2);ctx.strokeStyle=dark?'#9bc7ff':'#247ee8';ctx.lineWidth=2;ctx.stroke()
+ }
+
+ if($('collect').checked)for(let [x,y,k,f,id] of D.marks){
+ if(f&&f!=F||x<l||x>r||y<t||y>b)continue
+ let u=(x-l)*K,v=(y-t)*K;ctx.beginPath();ctx.arc(u,v,z<3?3:6,0,7);ctx.fillStyle=k=='truck'?'#167ae6':k=='coin'?'#ef9d18':'#10aa78';ctx.fill();ctx.strokeStyle='white';ctx.lineWidth=1.5;ctx.stroke()}
+}
+function zoom(q,u=W/2,v=H/2){let k=Math.min(65*B,Math.max(B,K*q));X+=(u-W/2)*(1/K-1/k);Y+=(v-H/2)*(1/K-1/k);K=k;draw()}
+let points=new Map()
+let pointerStart=null,pointerTravel=0
+cv.onpointerdown=e=>{pointerStart=[e.clientX,e.clientY];pointerTravel=0;cv.setPointerCapture(e.pointerId);points.set(e.pointerId,e)}
+cv.onpointermove=e=>{if(!points.has(e.pointerId))return;let a=points.get(e.pointerId);pointerTravel+=Math.hypot(e.clientX-a.clientX,e.clientY-a.clientY);points.set(e.pointerId,e);if(points.size==1){X-=(e.clientX-a.clientX)/K;Y-=(e.clientY-a.clientY)/K;draw()}else{let o=[...points.values()].find(p=>p!=e),dist=p=>Math.hypot(o.clientX-p.clientX,o.clientY-p.clientY);zoom(dist(e)/Math.max(1,dist(a)),(o.clientX+e.clientX)/2,(o.clientY+e.clientY)/2)}}
+cv.onpointerup=e=>{if(points.size===1&&pointerTravel<7)pickPOI(e.clientX,e.clientY);points.delete(e.pointerId)}
+cv.onpointercancel=e=>points.delete(e.pointerId)
+cv.onwheel=e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.003),e.clientX,e.clientY)}
+cv.ondblclick=e=>zoom(2,e.clientX,e.clientY)
+areas.onchange=()=>{if(!$('detail').hidden){$('detail').hidden=true;activePOI=null}focusArea(+areas.value)};$('plus').onclick=()=>zoom(1.5);$('minus').onclick=()=>zoom(1/1.5);$('home').onclick=()=>focusArea(-1)
+$('ref').onclick=()=>{$('opacity').value=+$('opacity').value?0:100;$('ref').classList.toggle('on',+$('opacity').value>0);draw()}
+for(let e of document.querySelectorAll('input'))e.oninput=()=>{$('ref').classList.toggle('on',+$('opacity').value>0);draw()}
+for(let [i,e] of [...$('floor').children].entries())e.onclick=()=>{F=i+1;for(let b of $('floor').children)b.classList.toggle('on',e===b);draw()}
+$('exp').onclick=()=>{let a=document.createElement('a');a.download='新艾利都.png';a.href=cv.toDataURL();a.click()}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){$('detail').hidden=true;activePOI=null;draw()}})
+function setText(id,text){$(id).textContent=text}
+function badge(text,style=''){let e=document.createElement('span');e.className='badge '+style;e.textContent=text;return e}
+function openPOI(p,focus=false){
+ if(!p)return
+ activePOI=p
+ const ai=D.names.indexOf(p.area);if(ai>=0){selected=ai;areas.value=ai}if(p.floor)F=p.floor
+ setText('dcat',p.area+' · '+p.category);setText('dname',p.name)
+ $('dbadges').replaceChildren()
+ $('dbadges').append(badge(p.basis==='verified'?'名称已交叉核对':p.basis==='map'?'底图店招':p.basis==='record'?'已有资料名称':'创作补充',p.basis==='invented'?'made':''))
+ if(p.positionBasis==='estimated')$('dbadges').append(badge('位置推测','note'))
+ $('dbadges').append(badge('门牌与联络资料为模拟','note'))
+ setText('ddesc',p.description);setText('daddr',p.address);setText('dphone',p.phone+'（虚构）');setText('dhours',p.hours)
+ $('dsource').replaceChildren(document.createTextNode('名称依据 · '+p.source+'。'))
+ if(p.sourceUrl){let a=document.createElement('a');a.textContent='查看依据';a.href=p.sourceUrl;a.target='_blank';a.rel='noopener';$('dsource').append(a)}
+ $('dlines').replaceChildren()
+ for(let id of p.lines||[]){let line=D.metro.find(m=>m.id===id);let b=badge(id+' '+line.name,'note');b.style.borderLeft='3px solid '+line.color;$('dlines').append(b)}
+ $('detail').hidden=false;document.querySelector('.detailBody').scrollTop=0
+ if(focus){K=Math.max(K,B*5.5);X=p.x+(W>680?45:0)/K;Y=p.y+(W<680?80:0)/K}
+ if(W<=680){X=p.x;Y=p.y+(H-$('detail').getBoundingClientRect().top)/(2*K)}
+ draw()
+ try{window.webkit?.messageHandlers?.eriduMap?.postMessage({type:'placeSelected',place:{id:p.id,name:p.name,area:p.area,basis:p.basis,x:p.x,y:p.y}})}catch{}
+}
+function pickPOI(x,y){
+ let h=[...hitTargets].reverse().find(h=>Math.abs(x-h.x)<=h.w/2&&Math.abs(y-h.y)<=h.h/2)
+ if(h)openPOI(h.p)
+}
+$('closeDetail').onclick=()=>{$('detail').hidden=true;activePOI=null;draw()}
+$('focusPOI').onclick=()=>{if(activePOI){let p=activePOI;X=p.x+(W>680?100:0)/K;Y=p.y+(W<680?110:0)/K;K=Math.max(K,B*7);if(W<=680)Y=p.y+(H-$('detail').getBoundingClientRect().top)/(2*K);draw()}}
+function showResults(){
+ let q=$('query').value.trim().toLowerCase();$('results').hidden=!q
+ $('results').replaceChildren()
+ if(!q)return
+ let rows=D.pois.filter(p=>(p.name+' '+p.area+' '+p.category).toLowerCase().includes(q)).slice(0,30)
+ if(!rows.length){let e=document.createElement('div');e.className='empty';e.textContent='未找到地点';$('results').append(e)}
+ for(let p of rows){
+  let b=document.createElement('button');b.textContent=p.name
+  let s=document.createElement('small');s.textContent=p.area+' · '+p.category+(p.basis==='invented'?' · 创作补充':'');b.append(s)
+  b.onclick=()=>{$('results').hidden=true;openPOI(p,true);$('query').blur()};$('results').append(b)
+ }
+}
+$('query').oninput=showResults
+$('query').onkeydown=e=>{if(e.key==='Enter')$('results').querySelector('button')?.click();if(e.key==='Escape'){$('results').hidden=true;$('query').blur()}}
+$('clearSearch').onclick=()=>{$('query').value='';showResults()}
+$('transit').onchange=()=>{$('legend').hidden=!$('transit').checked;draw()}
+$('extras').onchange=draw
+for(let m of D.metro){let b=document.createElement('button'),em=document.createElement('em');em.style.background=m.color;b.append(em,document.createTextNode(m.id+' '+m.name));b.onclick=()=>{let points=m.points;X=points.reduce((s,p)=>s+p[0],0)/points.length;Y=points.reduce((s,p)=>s+p[1],0)/points.length;K=B*1.6;draw()};$('lineKeys').append(b)}
+window.EriduMap=Object.freeze({
+ version:'5.0',
+ setControlsVisible:value=>{document.body.classList.toggle('clean',!value);resize()},
+ setTheme:theme=>setTheme(theme==='dark'?'dark':'light'),
+ focusPlace:id=>{const p=D.pois.find(p=>p.id===id);if(p)openPOI(p,true);return !!p},
+ setMetroVisible:value=>{$('transit').checked=!!value;$('legend').hidden=!value;draw()},
+ getPlaces:()=>D.pois.map(({id,name,area,category,basis,x,y})=>({id,name,area,category,basis,x,y}))
+})
+
+onresize=resize;resize();setTheme(dark?'dark':'light')
+</script></html>

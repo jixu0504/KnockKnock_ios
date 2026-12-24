@@ -1,0 +1,387 @@
+{
+  "nodes": [
+    {
+      "id": "斯科特哨站",
+      "services": [
+        "T1"
+      ]
+    },
+    {
+      "id": "黑雁工地旧址",
+      "services": [
+        "T1"
+      ]
+    },
+    {
+      "id": "星轨社区",
+      "services": [
+        "T1"
+      ]
+    },
+    {
+      "id": "六分街",
+      "services": [
+        "T1"
+      ]
+    },
+    {
+      "id": "光映广场",
+      "services": [
+        "T1",
+        "B1"
+      ]
+    },
+    {
+      "id": "芭莱大厦前",
+      "services": [
+        "T1",
+        "T2"
+      ]
+    },
+    {
+      "id": "杏林南苑",
+      "services": [
+        "T1"
+      ]
+    },
+    {
+      "id": "双湾新街",
+      "services": [
+        "T1",
+        "T2"
+      ]
+    },
+    {
+      "id": "厄匹斯港",
+      "services": [
+        "T1",
+        "W1",
+        "W3",
+        "W4"
+      ]
+    },
+    {
+      "id": "澄辉坪",
+      "services": [
+        "T2"
+      ]
+    },
+    {
+      "id": "纸鸢坊",
+      "services": [
+        "T2"
+      ]
+    },
+    {
+      "id": "映诉湾",
+      "services": [
+        "T2"
+      ]
+    },
+    {
+      "id": "榆树坡",
+      "services": [
+        "T2"
+      ]
+    },
+    {
+      "id": "南堤剧场区",
+      "services": [
+        "T2"
+      ]
+    },
+    {
+      "id": "铜帆里",
+      "services": [
+        "B1"
+      ]
+    },
+    {
+      "id": "西风车场",
+      "services": [
+        "B1"
+      ]
+    },
+    {
+      "id": "野火镇",
+      "services": [
+        "B1"
+      ]
+    },
+    {
+      "id": "布亚斯特城区",
+      "services": [
+        "A1",
+        "A2"
+      ]
+    },
+    {
+      "id": "管制区·布亚斯特",
+      "services": [
+        "A1"
+      ]
+    },
+    {
+      "id": "维尔乌姆城区",
+      "services": [
+        "A2",
+        "A3",
+        "W1",
+        "W2"
+      ]
+    },
+    {
+      "id": "宁息屿",
+      "services": [
+        "A3",
+        "W2"
+      ]
+    },
+    {
+      "id": "莱姆尼安空洞外围",
+      "services": [
+        "W3"
+      ]
+    },
+    {
+      "id": "绮梦度假村",
+      "services": [
+        "W4"
+      ]
+    }
+  ],
+  "links": [
+    {
+      "from": "斯科特哨站",
+      "to": "黑雁工地旧址",
+      "service": "T1",
+      "mode": "metro",
+      "basis": "invented"
+    },
+    {
+      "from": "黑雁工地旧址",
+      "to": "星轨社区",
+      "service": "T1",
+      "mode": "metro",
+      "basis": "invented"
+    },
+    {
+      "from": "星轨社区",
+      "to": "六分街",
+      "service": "T1",
+      "mode": "metro",
+      "basis": "invented"
+    },
+    {
+      "from": "六分街",
+      "to": "光映广场",
+      "service": "T1",
+      "mode": "metro",
+      "basis": "invented"
+    },
+    {
+      "from": "光映广场",
+      "to": "芭莱大厦前",
+      "service": "T1",
+      "mode": "metro",
+      "basis": "invented"
+    },
+    {
+      "from": "芭莱大厦前",
+      "to": "杏林南苑",
+      "service": "T1",
+      "mode": "metro",
+      "basis": "invented"
+    },
+    {
+      "from": "杏林南苑",
+      "to": "双湾新街",
+      "service": "T1",
+      "mode": "metro",
+      "basis": "invented"
+    },
+    {
+      "from": "双湾新街",
+      "to": "厄匹斯港",
+      "service": "T1",
+      "mode": "metro",
+      "basis": "invented"
+    },
+    {
+      "from": "澄辉坪",
+      "to": "纸鸢坊",
+      "service": "T2",
+      "mode": "metro",
+      "basis": "invented"
+    },
+    {
+      "from": "纸鸢坊",
+      "to": "映诉湾",
+      "service": "T2",
+      "mode": "metro",
+      "basis": "invented"
+    },
+    {
+      "from": "映诉湾",
+      "to": "榆树坡",
+      "service": "T2",
+      "mode": "metro",
+      "basis": "invented"
+    },
+    {
+      "from": "榆树坡",
+      "to": "双湾新街",
+      "service": "T2",
+      "mode": "metro",
+      "basis": "invented"
+    },
+    {
+      "from": "双湾新街",
+      "to": "南堤剧场区",
+      "service": "T2",
+      "mode": "metro",
+      "basis": "invented"
+    },
+    {
+      "from": "南堤剧场区",
+      "to": "芭莱大厦前",
+      "service": "T2",
+      "mode": "metro",
+      "basis": "invented"
+    },
+    {
+      "from": "光映广场",
+      "to": "铜帆里",
+      "service": "B1",
+      "mode": "bus",
+      "basis": "invented"
+    },
+    {
+      "from": "铜帆里",
+      "to": "西风车场",
+      "service": "B1",
+      "mode": "bus",
+      "basis": "invented"
+    },
+    {
+      "from": "西风车场",
+      "to": "野火镇",
+      "service": "B1",
+      "mode": "bus",
+      "basis": "invented"
+    },
+    {
+      "from": "布亚斯特城区",
+      "to": "管制区·布亚斯特",
+      "service": "A1",
+      "mode": "airbus",
+      "basis": "invented"
+    },
+    {
+      "from": "布亚斯特城区",
+      "to": "维尔乌姆城区",
+      "service": "A2",
+      "mode": "airbus",
+      "basis": "invented"
+    },
+    {
+      "from": "维尔乌姆城区",
+      "to": "宁息屿",
+      "service": "A3",
+      "mode": "airbus",
+      "basis": "invented"
+    },
+    {
+      "from": "厄匹斯港",
+      "to": "维尔乌姆城区",
+      "service": "W1",
+      "mode": "ferry",
+      "basis": "invented"
+    },
+    {
+      "from": "宁息屿",
+      "to": "维尔乌姆城区",
+      "service": "W2",
+      "mode": "ferry",
+      "basis": "invented"
+    },
+    {
+      "from": "厄匹斯港",
+      "to": "莱姆尼安空洞外围",
+      "service": "W3",
+      "mode": "ferry",
+      "basis": "invented"
+    },
+    {
+      "from": "厄匹斯港",
+      "to": "绮梦度假村",
+      "service": "W4",
+      "mode": "ferry",
+      "basis": "invented"
+    }
+  ],
+  "scope": "district-level schematic connections, not walking or navigation data",
+  "aliases": {
+    "罗斯凯利法": "布亚斯特城区"
+  },
+  "validation": {
+    "districtLevelComponents": 1,
+    "components": [
+      [
+        "光映广场",
+        "六分街",
+        "南堤剧场区",
+        "厄匹斯港",
+        "双湾新街",
+        "宁息屿",
+        "布亚斯特城区",
+        "斯科特哨站",
+        "星轨社区",
+        "映诉湾",
+        "杏林南苑",
+        "榆树坡",
+        "澄辉坪",
+        "管制区·布亚斯特",
+        "纸鸢坊",
+        "绮梦度假村",
+        "维尔乌姆城区",
+        "芭莱大厦前",
+        "莱姆尼安空洞外围",
+        "西风车场",
+        "野火镇",
+        "铜帆里",
+        "黑雁工地旧址"
+      ]
+    ],
+    "ferryChecks": [
+      {
+        "id": "W1",
+        "from": "厄匹斯港",
+        "to": "维尔乌姆城区",
+        "connected": true,
+        "overLand": false
+      },
+      {
+        "id": "W2",
+        "from": "宁息屿",
+        "to": "维尔乌姆城区",
+        "connected": true,
+        "overLand": false
+      },
+      {
+        "id": "W3",
+        "from": "厄匹斯港",
+        "to": "莱姆尼安空洞外围",
+        "connected": true,
+        "overLand": false
+      },
+      {
+        "id": "W4",
+        "from": "厄匹斯港",
+        "to": "绮梦度假村",
+        "connected": true,
+        "overLand": false
+      }
+    ]
+  }
+}

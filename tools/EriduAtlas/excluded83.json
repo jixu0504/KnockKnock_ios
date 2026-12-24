@@ -1,0 +1,2614 @@
+[
+  {
+    "id": "e-06027",
+    "from": "n-13504",
+    "to": "n-00230",
+    "geometry": [
+      [
+        472.19,
+        1666.08
+      ],
+      [
+        471.72,
+        1678.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 11.93,
+    "time": 9.5,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-06085",
+    "from": "n-00269",
+    "to": "n-00270",
+    "geometry": [
+      [
+        350.04,
+        1634.62
+      ],
+      [
+        352.47,
+        1678.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 43.45,
+    "time": 34.8,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-06233",
+    "from": "n-13763",
+    "to": "n-00358",
+    "geometry": [
+      [
+        679.58,
+        1651.5
+      ],
+      [
+        676.32,
+        1678.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 26.7,
+    "time": 21.4,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-06286",
+    "from": "n-00391",
+    "to": "n-00392",
+    "geometry": [
+      [
+        949.97,
+        1607.04
+      ],
+      [
+        956.01,
+        1678.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 71.22,
+    "time": 57.0,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-06335",
+    "from": "n-00418",
+    "to": "n-00419",
+    "geometry": [
+      [
+        897.04,
+        1638.92
+      ],
+      [
+        895.04,
+        1678.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 39.13,
+    "time": 31.3,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-06360",
+    "from": "n-00434",
+    "to": "n-00435",
+    "geometry": [
+      [
+        1150.19,
+        1643.45
+      ],
+      [
+        1146.1,
+        1678.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 34.79,
+    "time": 27.8,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-06689",
+    "from": "n-00651",
+    "to": "n-00652",
+    "geometry": [
+      [
+        2160.39,
+        1673.02
+      ],
+      [
+        2161.08,
+        1678.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 5.03,
+    "time": 4.0,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-06796",
+    "from": "n-00729",
+    "to": "n-00730",
+    "geometry": [
+      [
+        2411.19,
+        1671.52
+      ],
+      [
+        2410.84,
+        1678.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 6.49,
+    "time": 5.2,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-06800",
+    "from": "n-00732",
+    "to": "n-00733",
+    "geometry": [
+      [
+        2450.68,
+        1673.72
+      ],
+      [
+        2450.84,
+        1678.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 4.28,
+    "time": 3.4,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-06898",
+    "from": "n-14525",
+    "to": "n-00815",
+    "geometry": [
+      [
+        2474.57,
+        1353.16
+      ],
+      [
+        2488.0,
+        1351.16
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 13.58,
+    "time": 10.9,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-06945",
+    "from": "n-14562",
+    "to": "n-00846",
+    "geometry": [
+      [
+        2475.86,
+        1045.13
+      ],
+      [
+        2488.0,
+        1045.04
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 12.14,
+    "time": 9.7,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-07221",
+    "from": "n-01026",
+    "to": "n-01027",
+    "geometry": [
+      [
+        1748.06,
+        -3.07
+      ],
+      [
+        1749.83,
+        14.47
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 17.63,
+    "time": 14.1,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-07307",
+    "from": "n-01084",
+    "to": "n-01085",
+    "geometry": [
+      [
+        2359.42,
+        274.73
+      ],
+      [
+        2362.64,
+        302.24
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 27.7,
+    "time": 22.2,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-07334",
+    "from": "n-01085",
+    "to": "n-01106",
+    "geometry": [
+      [
+        2362.64,
+        302.24
+      ],
+      [
+        2402.46,
+        305.45
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 39.95,
+    "time": 32.0,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-07353",
+    "from": "n-01118",
+    "to": "n-01119",
+    "geometry": [
+      [
+        2402.59,
+        306.94
+      ],
+      [
+        2405.45,
+        338.98
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 32.17,
+    "time": 25.7,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-07542",
+    "from": "n-01256",
+    "to": "n-12508",
+    "geometry": [
+      [
+        2240.61,
+        267.79
+      ],
+      [
+        2241.58,
+        281.69
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 13.93,
+    "time": 11.1,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-07584",
+    "from": "n-01278",
+    "to": "n-15440",
+    "geometry": [
+      [
+        2299.67,
+        257.4
+      ],
+      [
+        2311.93,
+        258.25
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 12.29,
+    "time": 9.8,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-07586",
+    "from": "n-01280",
+    "to": "n-01281",
+    "geometry": [
+      [
+        2297.01,
+        261.44
+      ],
+      [
+        2299.29,
+        281.96
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 20.65,
+    "time": 16.5,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-09689",
+    "from": "n-18193",
+    "to": "n-02604",
+    "geometry": [
+      [
+        2206.54,
+        235.02
+      ],
+      [
+        2213.33,
+        237.35
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 7.18,
+    "time": 5.7,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-09690",
+    "from": "n-02604",
+    "to": "n-18189",
+    "geometry": [
+      [
+        2213.33,
+        237.35
+      ],
+      [
+        2221.96,
+        240.32
+      ],
+      [
+        2230.03,
+        226.37
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 25.24,
+    "time": 20.2,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-09697",
+    "from": "n-02578",
+    "to": "n-02607",
+    "geometry": [
+      [
+        2329.48,
+        180.26
+      ],
+      [
+        2329.48,
+        198.32
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 18.06,
+    "time": 14.4,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-09701",
+    "from": "n-02610",
+    "to": "n-02604",
+    "geometry": [
+      [
+        2213.14,
+        236.12
+      ],
+      [
+        2213.33,
+        237.35
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 1.24,
+    "time": 1.0,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-09702",
+    "from": "n-02604",
+    "to": "n-02611",
+    "geometry": [
+      [
+        2213.33,
+        237.35
+      ],
+      [
+        2216.5,
+        257.96
+      ],
+      [
+        2216.5,
+        268.88
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 31.77,
+    "time": 25.4,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-09703",
+    "from": "n-02612",
+    "to": "n-02613",
+    "geometry": [
+      [
+        2234.14,
+        236.12
+      ],
+      [
+        2237.5,
+        257.96
+      ],
+      [
+        2237.5,
+        268.88
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 33.02,
+    "time": 26.4,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-09704",
+    "from": "n-02614",
+    "to": "n-02615",
+    "geometry": [
+      [
+        2258.08,
+        236.12
+      ],
+      [
+        2261.44,
+        257.96
+      ],
+      [
+        2261.44,
+        268.88
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 33.02,
+    "time": 26.4,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-09705",
+    "from": "n-02616",
+    "to": "n-02617",
+    "geometry": [
+      [
+        2284.96,
+        236.12
+      ],
+      [
+        2288.32,
+        257.96
+      ],
+      [
+        2288.32,
+        268.88
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 33.02,
+    "time": 26.4,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-10585",
+    "from": "n-03319",
+    "to": "n-03320",
+    "geometry": [
+      [
+        1830.0,
+        -60.0
+      ],
+      [
+        1830.0,
+        -21.53
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 38.47,
+    "time": 30.8,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-10633",
+    "from": "n-15338",
+    "to": "n-03355",
+    "geometry": [
+      [
+        2140.0,
+        -35.73
+      ],
+      [
+        2140.0,
+        -90.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 54.27,
+    "time": 43.4,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-10636",
+    "from": "n-03358",
+    "to": "n-03359",
+    "geometry": [
+      [
+        2350.0,
+        308.44
+      ],
+      [
+        2350.0,
+        260.55
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 47.89,
+    "time": 38.3,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-10764",
+    "from": "n-03386",
+    "to": "n-02637",
+    "geometry": [
+      [
+        859.0,
+        1056.0
+      ],
+      [
+        859.0,
+        1020.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 36.0,
+    "time": 28.8,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-10794",
+    "from": "n-03427",
+    "to": "n-03428",
+    "geometry": [
+      [
+        1465.39,
+        771.8
+      ],
+      [
+        1502.21,
+        775.43
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 37.0,
+    "time": 29.6,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-10806",
+    "from": "n-17990",
+    "to": "n-03433",
+    "geometry": [
+      [
+        604.3,
+        772.73
+      ],
+      [
+        619.68,
+        781.12
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 17.52,
+    "time": 14.0,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-10808",
+    "from": "n-03431",
+    "to": "n-03435",
+    "geometry": [
+      [
+        444.48,
+        891.34
+      ],
+      [
+        452.52,
+        876.88
+      ],
+      [
+        488.64,
+        876.88
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 52.66,
+    "time": 42.1,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-10862",
+    "from": "n-03458",
+    "to": "n-03459",
+    "geometry": [
+      [
+        43.0,
+        400.23
+      ],
+      [
+        95.93,
+        395.54
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 53.14,
+    "time": 42.5,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-10866",
+    "from": "n-12460",
+    "to": "n-12265",
+    "geometry": [
+      [
+        106.65,
+        376.11
+      ],
+      [
+        179.68,
+        381.47
+      ],
+      [
+        182.94,
+        381.96
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 76.52,
+    "time": 61.2,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-10890",
+    "from": "n-03465",
+    "to": "n-03466",
+    "geometry": [
+      [
+        1600.0,
+        648.4
+      ],
+      [
+        1855.0,
+        648.4
+      ],
+      [
+        1876.76,
+        636.84
+      ],
+      [
+        1919.6,
+        636.84
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 322.48,
+    "time": 258.0,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-10891",
+    "from": "n-03466",
+    "to": "n-03467",
+    "geometry": [
+      [
+        1919.6,
+        636.84
+      ],
+      [
+        1971.28,
+        636.84
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 51.68,
+    "time": 41.3,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-10892",
+    "from": "n-03468",
+    "to": "n-03469",
+    "geometry": [
+      [
+        1840.72,
+        629.36
+      ],
+      [
+        1865.2,
+        600.8
+      ],
+      [
+        1935.24,
+        600.8
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 107.66,
+    "time": 86.1,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-11112",
+    "from": "n-03637",
+    "to": "n-03638",
+    "geometry": [
+      [
+        39.65,
+        314.47
+      ],
+      [
+        108.66,
+        292.36
+      ],
+      [
+        242.66,
+        298.39
+      ],
+      [
+        344.5,
+        323.85
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 311.58,
+    "time": 249.3,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-11819",
+    "from": "n-15173",
+    "to": "n-04174",
+    "geometry": [
+      [
+        2415.57,
+        338.75
+      ],
+      [
+        2444.0,
+        338.75
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 28.43,
+    "time": 22.7,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-11915",
+    "from": "n-15445",
+    "to": "n-04256",
+    "geometry": [
+      [
+        2321.7,
+        281.68
+      ],
+      [
+        2341.0,
+        281.68
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 19.3,
+    "time": 15.4,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-11916",
+    "from": "n-04257",
+    "to": "n-15449",
+    "geometry": [
+      [
+        2272.83,
+        268.18
+      ],
+      [
+        2272.83,
+        287.17
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 18.99,
+    "time": 15.2,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-12749",
+    "from": "n-12401",
+    "to": "n-04858",
+    "geometry": [
+      [
+        1500.63,
+        778.58
+      ],
+      [
+        1468.57,
+        776.04
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 32.16,
+    "time": 25.7,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-13287",
+    "from": "n-05365",
+    "to": "n-05366",
+    "geometry": [
+      [
+        2480.0,
+        1361.46
+      ],
+      [
+        2518.76,
+        1355.84
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 39.17,
+    "time": 31.3,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-13295",
+    "from": "n-05372",
+    "to": "n-05373",
+    "geometry": [
+      [
+        2480.0,
+        1219.02
+      ],
+      [
+        2484.47,
+        1219.53
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 4.5,
+    "time": 3.6,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-13304",
+    "from": "n-05379",
+    "to": "n-05380",
+    "geometry": [
+      [
+        2480.0,
+        1289.61
+      ],
+      [
+        2487.94,
+        1289.7
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 7.94,
+    "time": 6.4,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-13311",
+    "from": "n-05386",
+    "to": "n-05387",
+    "geometry": [
+      [
+        2480.0,
+        1569.21
+      ],
+      [
+        2511.79,
+        1569.75
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 31.79,
+    "time": 25.4,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-13322",
+    "from": "n-05394",
+    "to": "n-19133",
+    "geometry": [
+      [
+        2480.0,
+        1508.55
+      ],
+      [
+        2482.49,
+        1508.67
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 2.49,
+    "time": 2.0,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-13437",
+    "from": "n-05495",
+    "to": "n-19346",
+    "geometry": [
+      [
+        686.18,
+        1670.0
+      ],
+      [
+        685.75,
+        1683.39
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 13.4,
+    "time": 10.7,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-13462",
+    "from": "n-05523",
+    "to": "n-19374",
+    "geometry": [
+      [
+        574.69,
+        1670.0
+      ],
+      [
+        576.46,
+        1681.97
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 12.1,
+    "time": 9.7,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-15632",
+    "from": "n-07387",
+    "to": "n-18364",
+    "geometry": [
+      [
+        2481.0,
+        1023.25
+      ],
+      [
+        2492.09,
+        1022.9
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 11.1,
+    "time": 8.9,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-15645",
+    "from": "n-07395",
+    "to": "n-18350",
+    "geometry": [
+      [
+        2481.0,
+        1062.8
+      ],
+      [
+        2490.28,
+        1062.84
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 9.28,
+    "time": 7.4,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-16072",
+    "from": "n-07702",
+    "to": "n-19089",
+    "geometry": [
+      [
+        2481.0,
+        1333.66
+      ],
+      [
+        2495.41,
+        1329.36
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 15.04,
+    "time": 12.0,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-16076",
+    "from": "n-07704",
+    "to": "n-19081",
+    "geometry": [
+      [
+        2481.0,
+        1390.1
+      ],
+      [
+        2493.25,
+        1389.8
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 12.25,
+    "time": 9.8,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-16088",
+    "from": "n-07710",
+    "to": "n-07711",
+    "geometry": [
+      [
+        2469.77,
+        1671.0
+      ],
+      [
+        2472.31,
+        1680.26
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 9.6,
+    "time": 7.7,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-16103",
+    "from": "n-07723",
+    "to": "n-07724",
+    "geometry": [
+      [
+        1753.95,
+        1671.0
+      ],
+      [
+        1747.89,
+        1714.5
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 43.92,
+    "time": 35.1,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-16160",
+    "from": "n-07755",
+    "to": "n-19288",
+    "geometry": [
+      [
+        889.69,
+        1671.0
+      ],
+      [
+        888.11,
+        1695.62
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 24.67,
+    "time": 19.7,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-16212",
+    "from": "n-07785",
+    "to": "n-19413",
+    "geometry": [
+      [
+        309.83,
+        1671.0
+      ],
+      [
+        317.22,
+        1697.32
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 27.34,
+    "time": 21.9,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-16219",
+    "from": "n-07790",
+    "to": "n-19394",
+    "geometry": [
+      [
+        174.41,
+        1671.0
+      ],
+      [
+        175.02,
+        1696.83
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 25.84,
+    "time": 20.7,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-16224",
+    "from": "n-07796",
+    "to": "n-07797",
+    "geometry": [
+      [
+        479.44,
+        1671.0
+      ],
+      [
+        467.39,
+        1707.9
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 38.82,
+    "time": 31.1,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-18264",
+    "from": "n-08993",
+    "to": "n-08994",
+    "geometry": [
+      [
+        3182.35,
+        315.0
+      ],
+      [
+        3186.4,
+        315.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 4.05,
+    "time": 3.2,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-18265",
+    "from": "n-08994",
+    "to": "n-08995",
+    "geometry": [
+      [
+        3186.4,
+        315.0
+      ],
+      [
+        3190.0,
+        315.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 3.6,
+    "time": 2.9,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-18266",
+    "from": "n-08995",
+    "to": "n-08996",
+    "geometry": [
+      [
+        3190.0,
+        315.0
+      ],
+      [
+        3197.65,
+        315.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 7.65,
+    "time": 6.1,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-19295",
+    "from": "n-09779",
+    "to": "n-09780",
+    "geometry": [
+      [
+        3030.0,
+        331.65
+      ],
+      [
+        3030.0,
+        315.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 16.65,
+    "time": 13.3,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-19296",
+    "from": "n-09780",
+    "to": "n-09781",
+    "geometry": [
+      [
+        3030.0,
+        315.0
+      ],
+      [
+        3030.0,
+        298.35
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 16.65,
+    "time": 13.3,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-19323",
+    "from": "n-09793",
+    "to": "n-09780",
+    "geometry": [
+      [
+        3013.35,
+        315.0
+      ],
+      [
+        3030.0,
+        315.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 16.65,
+    "time": 13.3,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-19324",
+    "from": "n-09780",
+    "to": "n-09794",
+    "geometry": [
+      [
+        3030.0,
+        315.0
+      ],
+      [
+        3046.65,
+        315.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 16.65,
+    "time": 13.3,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-19334",
+    "from": "n-08993",
+    "to": "n-08994",
+    "geometry": [
+      [
+        3182.35,
+        315.0
+      ],
+      [
+        3186.4,
+        315.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 4.05,
+    "time": 3.2,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-19335",
+    "from": "n-08994",
+    "to": "n-08995",
+    "geometry": [
+      [
+        3186.4,
+        315.0
+      ],
+      [
+        3190.0,
+        315.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 3.6,
+    "time": 2.9,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-19336",
+    "from": "n-08995",
+    "to": "n-08996",
+    "geometry": [
+      [
+        3190.0,
+        315.0
+      ],
+      [
+        3197.65,
+        315.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 7.65,
+    "time": 6.1,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-19372",
+    "from": "n-09813",
+    "to": "n-08994",
+    "geometry": [
+      [
+        3183.9,
+        319.61
+      ],
+      [
+        3185.3,
+        317.31
+      ],
+      [
+        3186.4,
+        315.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 5.25,
+    "time": 4.2,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-19373",
+    "from": "n-08994",
+    "to": "n-09814",
+    "geometry": [
+      [
+        3186.4,
+        315.0
+      ],
+      [
+        3186.99,
+        313.75
+      ],
+      [
+        3187.46,
+        312.46
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 2.76,
+    "time": 2.2,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-19374",
+    "from": "n-09814",
+    "to": "n-09815",
+    "geometry": [
+      [
+        3187.46,
+        312.46
+      ],
+      [
+        3188.31,
+        310.05
+      ],
+      [
+        3188.95,
+        307.43
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 5.25,
+    "time": 4.2,
+    "direction": "both",
+    "source": "inferred",
+    "uncertain": false
+  },
+  {
+    "id": "e-19895",
+    "from": "n-09795",
+    "to": "n-10231",
+    "geometry": [
+      [
+        3058.86,
+        315.0
+      ],
+      [
+        3058.72,
+        312.17
+      ],
+      [
+        3058.3,
+        309.37
+      ],
+      [
+        3057.62,
+        306.62
+      ],
+      [
+        3056.66,
+        303.96
+      ],
+      [
+        3055.45,
+        301.39
+      ],
+      [
+        3054.0,
+        298.97
+      ],
+      [
+        3052.31,
+        296.69
+      ],
+      [
+        3050.41,
+        294.59
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 22.66,
+    "time": 18.1,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19896",
+    "from": "n-10231",
+    "to": "n-12338",
+    "geometry": [
+      [
+        3050.41,
+        294.59
+      ],
+      [
+        3048.31,
+        292.69
+      ],
+      [
+        3046.03,
+        291.0
+      ],
+      [
+        3043.61,
+        289.55
+      ],
+      [
+        3041.04,
+        288.34
+      ],
+      [
+        3039.69,
+        287.85
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 12.77,
+    "time": 10.2,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19900",
+    "from": "n-09792",
+    "to": "n-10233",
+    "geometry": [
+      [
+        3001.14,
+        315.0
+      ],
+      [
+        3001.28,
+        317.83
+      ],
+      [
+        3001.7,
+        320.63
+      ],
+      [
+        3002.38,
+        323.38
+      ],
+      [
+        3003.34,
+        326.04
+      ],
+      [
+        3004.55,
+        328.61
+      ],
+      [
+        3006.0,
+        331.03
+      ],
+      [
+        3007.69,
+        333.31
+      ],
+      [
+        3009.59,
+        335.41
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 22.66,
+    "time": 18.1,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19901",
+    "from": "n-10233",
+    "to": "n-09778",
+    "geometry": [
+      [
+        3009.59,
+        335.41
+      ],
+      [
+        3011.69,
+        337.31
+      ],
+      [
+        3013.97,
+        339.0
+      ],
+      [
+        3016.39,
+        340.45
+      ],
+      [
+        3018.96,
+        341.66
+      ],
+      [
+        3021.62,
+        342.62
+      ],
+      [
+        3024.37,
+        343.31
+      ],
+      [
+        3027.17,
+        343.72
+      ],
+      [
+        3030.0,
+        343.86
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 22.66,
+    "time": 18.1,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19902",
+    "from": "n-09778",
+    "to": "n-10234",
+    "geometry": [
+      [
+        3030.0,
+        343.86
+      ],
+      [
+        3032.83,
+        343.72
+      ],
+      [
+        3035.63,
+        343.31
+      ],
+      [
+        3038.38,
+        342.62
+      ],
+      [
+        3041.04,
+        341.66
+      ],
+      [
+        3043.61,
+        340.45
+      ],
+      [
+        3046.03,
+        339.0
+      ],
+      [
+        3048.31,
+        337.31
+      ],
+      [
+        3050.41,
+        335.41
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 22.66,
+    "time": 18.1,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19903",
+    "from": "n-10234",
+    "to": "n-09795",
+    "geometry": [
+      [
+        3050.41,
+        335.41
+      ],
+      [
+        3052.31,
+        333.31
+      ],
+      [
+        3054.0,
+        331.03
+      ],
+      [
+        3055.45,
+        328.61
+      ],
+      [
+        3056.66,
+        326.04
+      ],
+      [
+        3057.62,
+        323.38
+      ],
+      [
+        3058.3,
+        320.63
+      ],
+      [
+        3058.72,
+        317.83
+      ],
+      [
+        3058.86,
+        315.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 22.66,
+    "time": 18.1,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19904",
+    "from": "n-09780",
+    "to": "n-09794",
+    "geometry": [
+      [
+        3030.0,
+        315.0
+      ],
+      [
+        3046.65,
+        315.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 16.65,
+    "time": 13.3,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19907",
+    "from": "n-09780",
+    "to": "n-10230",
+    "geometry": [
+      [
+        3030.0,
+        315.0
+      ],
+      [
+        3041.77,
+        326.77
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 16.65,
+    "time": 13.3,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19908",
+    "from": "n-10230",
+    "to": "n-10234",
+    "geometry": [
+      [
+        3041.77,
+        326.77
+      ],
+      [
+        3050.41,
+        335.41
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 12.22,
+    "time": 9.8,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19909",
+    "from": "n-10234",
+    "to": "n-10235",
+    "geometry": [
+      [
+        3050.41,
+        335.41
+      ],
+      [
+        3056.16,
+        341.16
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 8.13,
+    "time": 6.5,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19910",
+    "from": "n-09780",
+    "to": "n-09779",
+    "geometry": [
+      [
+        3030.0,
+        315.0
+      ],
+      [
+        3030.0,
+        331.65
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 16.65,
+    "time": 13.3,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19913",
+    "from": "n-09780",
+    "to": "n-10229",
+    "geometry": [
+      [
+        3030.0,
+        315.0
+      ],
+      [
+        3018.23,
+        326.77
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 16.65,
+    "time": 13.3,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19914",
+    "from": "n-10229",
+    "to": "n-10233",
+    "geometry": [
+      [
+        3018.23,
+        326.77
+      ],
+      [
+        3009.59,
+        335.41
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 12.22,
+    "time": 9.8,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19915",
+    "from": "n-10233",
+    "to": "n-10236",
+    "geometry": [
+      [
+        3009.59,
+        335.41
+      ],
+      [
+        3003.84,
+        341.16
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 8.13,
+    "time": 6.5,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19916",
+    "from": "n-09780",
+    "to": "n-09793",
+    "geometry": [
+      [
+        3030.0,
+        315.0
+      ],
+      [
+        3013.35,
+        315.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 16.65,
+    "time": 13.3,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19919",
+    "from": "n-09780",
+    "to": "n-10228",
+    "geometry": [
+      [
+        3030.0,
+        315.0
+      ],
+      [
+        3018.23,
+        303.23
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 16.65,
+    "time": 13.3,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19922",
+    "from": "n-09780",
+    "to": "n-09781",
+    "geometry": [
+      [
+        3030.0,
+        315.0
+      ],
+      [
+        3030.0,
+        298.35
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 16.65,
+    "time": 13.3,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19925",
+    "from": "n-09780",
+    "to": "n-10227",
+    "geometry": [
+      [
+        3030.0,
+        315.0
+      ],
+      [
+        3041.77,
+        303.23
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 16.65,
+    "time": 13.3,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19926",
+    "from": "n-10227",
+    "to": "n-10231",
+    "geometry": [
+      [
+        3041.77,
+        303.23
+      ],
+      [
+        3050.41,
+        294.59
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 12.22,
+    "time": 9.8,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19927",
+    "from": "n-10231",
+    "to": "n-10238",
+    "geometry": [
+      [
+        3050.41,
+        294.59
+      ],
+      [
+        3056.16,
+        288.84
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 8.13,
+    "time": 6.5,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19949",
+    "from": "n-08995",
+    "to": "n-08996",
+    "geometry": [
+      [
+        3190.0,
+        315.0
+      ],
+      [
+        3197.65,
+        315.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 7.65,
+    "time": 6.1,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19952",
+    "from": "n-08995",
+    "to": "n-10244",
+    "geometry": [
+      [
+        3190.0,
+        315.0
+      ],
+      [
+        3195.41,
+        320.41
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 7.65,
+    "time": 6.1,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19955",
+    "from": "n-08995",
+    "to": "n-10243",
+    "geometry": [
+      [
+        3190.0,
+        315.0
+      ],
+      [
+        3190.0,
+        322.65
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 7.65,
+    "time": 6.1,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19958",
+    "from": "n-08995",
+    "to": "n-10242",
+    "geometry": [
+      [
+        3190.0,
+        315.0
+      ],
+      [
+        3184.59,
+        320.41
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 7.65,
+    "time": 6.1,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19961",
+    "from": "n-08995",
+    "to": "n-08994",
+    "geometry": [
+      [
+        3190.0,
+        315.0
+      ],
+      [
+        3186.4,
+        315.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 3.6,
+    "time": 2.9,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19962",
+    "from": "n-08994",
+    "to": "n-08993",
+    "geometry": [
+      [
+        3186.4,
+        315.0
+      ],
+      [
+        3182.35,
+        315.0
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 4.05,
+    "time": 3.2,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19965",
+    "from": "n-08995",
+    "to": "n-09814",
+    "geometry": [
+      [
+        3190.0,
+        315.0
+      ],
+      [
+        3187.46,
+        312.46
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 3.59,
+    "time": 2.9,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19966",
+    "from": "n-09814",
+    "to": "n-10241",
+    "geometry": [
+      [
+        3187.46,
+        312.46
+      ],
+      [
+        3184.59,
+        309.59
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 4.06,
+    "time": 3.2,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19969",
+    "from": "n-08995",
+    "to": "n-10240",
+    "geometry": [
+      [
+        3190.0,
+        315.0
+      ],
+      [
+        3190.0,
+        307.35
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 7.65,
+    "time": 6.1,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19972",
+    "from": "n-08995",
+    "to": "n-10239",
+    "geometry": [
+      [
+        3190.0,
+        315.0
+      ],
+      [
+        3195.41,
+        309.59
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 7.65,
+    "time": 6.1,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  },
+  {
+    "id": "e-19975",
+    "from": "n-10255",
+    "to": "n-12207",
+    "geometry": [
+      [
+        145.0,
+        685.0
+      ],
+      [
+        168.0,
+        754.0
+      ],
+      [
+        186.25,
+        782.62
+      ]
+    ],
+    "type": "walk",
+    "mode": "walk",
+    "floor": 0,
+    "distance": 106.68,
+    "time": 85.3,
+    "direction": "both",
+    "source": "map-visible",
+    "uncertain": false
+  }
+]

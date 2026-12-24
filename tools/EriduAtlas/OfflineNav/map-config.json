@@ -1,0 +1,9 @@
+{
+ "legacyMap":true,"repairDuplicateEdges":true,
+ "name":"新艾利都","version":"8.3",
+ "map":"Eridu-vector.json","network":"Eridu-roadnet.json","images":"images.json",
+ "view":[1780,1120,3560,2380],"floorZones":[2,3],
+ "homeId":"poi-007","favorites":["poi-007","poi-001","poi-010","poi-034","poi-139","poi-155","upper"],
+ "extra":[{"id":"upper","node":"n-11987","name":"工地二层通道","area":"黑雁工地旧址","category":"2F 通道","basis":"invented"}],
+ "bridges":[{"edges":["e-12745","e-12746"],"crossing":"n-03627","xy":[1503.82,754.29],"id":"lumina-deck","floor":3}]
+}

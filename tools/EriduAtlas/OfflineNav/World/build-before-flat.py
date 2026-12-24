@@ -1,0 +1,49 @@
+from pathlib import Path
+import base64,json
+d=Path(__file__).resolve().parent
+s=(d/'viewer').read_text().replace('W/3560,H/2380','W/3761,H/1960').replace('X=1780;Y=1120','X=1880.5;Y=980').replace("color('#a6d5f3')","color('sea')").replace('85*B','450*B').replace('Math.max(25,','Math.max(90,')
+s=s.replace('</style>','''#legend,#routeDebug,#layerPanel>p:first-of-type,label[for=metroSwitch],label:has(#transit){display:none!important}
+#compare{position:fixed;bottom:max(14px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:#101113ee;color:white;border-radius:32px;display:flex;align-items:center;gap:12px;padding:11px 18px;font-size:13px;white-space:nowrap}#compare input{accent-color:#f2ff00;width:min(32vw,170px)}.clean #compare,.minimal #compare{display:none}
+</style>''').replace('<canvas','<label id="compare">原图对照<input type="range" id="blend" value="0"></label><canvas',1)
+s=s.replace('id="transit" type="checkbox" checked','id="transit" type="checkbox"').replace('function color(c){',"""const refWorld=new Image()
+refWorld.onload=()=>draw()
+refWorld.src='data:image/png;base64,"""+base64.b64encode((d/'World/reference.png').read_bytes()).decode()+"""'
+$('blend').oninput=draw
+const tones={sea:['#c8cfd5','#273444'],haze:['#c9bedf','#38314f'],rim:['#8366b5','#b498fc'],hatch:['#b6a7d0','#514669']}
+;[18,29,43,58,74,91,110,132,155].forEach((v,i)=>{
+tones['r'+v]=['#dce1e4 #e3e7e9 #e9ecee #d9e2df #cdded5 #bed5ca #b0cebf #a1c4b2 #91bba5'.split(' ')[i],'#344457 #38495c #3b4d60 #294b50 #20534f #165b52 #106354 #096b58 #08735c'.split(' ')[i]]
+tones['d'+v]=['#f1e3cd #eed6b7 #e9cca6 #e4c19a #dcb48c #d5a67f #cf9a71 #c18d63 #b58058'.split(' ')[i],'#3a3434 #463b37 #574639 #655041 #715945 #866049 #956d4e #aa7955 #bb8862'.split(' ')[i]]
+})
+// Semantic colors are shared by all local districts. Unclassified background stays neutral.
+Object.assign(tones,{
+ '#a6d5f3':['#9fc9ec','#203c7b'], '#91c8ea':['#82b4df','#294a8b'],
+ '#f6f5f0':['#e9edf0','#37475a'], '#f5f4ef':['#e9edf0','#37475a'],
+ '#eeeae3':['#e3e8ed','#37475a'], '#eeeae2':['#e3e8ed','#37475a'],
+ '#dfe4e9':['#c8d4df','#465f7e'], '#e0e3e7':['#c5d1dd','#496380'],
+ '#c4ccd3':['#b7c5d2','#52647b'], '#bbc3cc':['#b2bfcd','#4b5d73'],
+ '#ffffff':['#ffffff','#8196ad'], '#d6d8d9':['#d4dce3','#6d8299'],
+ '#adbac2':['#a4b4c2','#60768e'], '#d9dfe4':['#d4dfe7','#536d89'],
+ '#c9e7cb':['#b6dbc5','#075f55'], '#cfe9d2':['#bfdfcd','#075f55'],
+ '#d0e8ce':['#b6dbc5','#086759'], '#dcebd9':['#c8e3d3','#0b6357'],
+ '#e5eddf':['#cde5d7','#185e54'], '#ccdbce':['#bfd8cb','#185e54'],
+ '#a7c7a6':['#93bda6','#08705a'], '#ffcf79':['#ffe3aa','#b7a77e']
+})
+function color(c){if(tones[c])return tones[c][+dark];""")
+s=s.replace('if(routeDebug)drawRouteDebug(l,t,K)',"""if($('texts').checked&&z<9){
+const m=D.worldLayout
+for(const [n,[x,y]] of Object.entries(m.places)){
+ if(n==='罗斯凯利法'||(m.inferred.includes(n)&&z<2))continue
+ let [u,v]=pointAt(x,y);if(blocked(u,v,75,25))continue
+ ctx.beginPath();ctx.arc(u,v,4,0,7);ctx.strokeStyle='white';ctx.lineWidth=2;ctx.stroke();ctx.fillStyle='#236799';ctx.fill()
+ title(x,y+16/K,n,'district')
+}
+for(const [n,[x,y]] of Object.entries(m.major))if(!blocked(...pointAt(x,y),90,25))title(x,y,n,'area')
+}
+if(+$('blend').value&&refWorld.naturalWidth){ctx.save();ctx.globalAlpha=+$('blend').value/100;ctx.drawImage(refWorld,-l*K,-t*K,3761*K,1960*K);ctx.restore()}""")
+s=s.replace('dark=false,activePOI', 'dark=false,activePOI')
+s=s.replace('onresize=resize;','onresize=resize;').replace("resize();setTheme(dark?", "resize();setTheme(dark?").replace('K<threshold','K<threshold*3').replace('Math.max(B*6,2.6)','Math.max(B*18,9)')
+s=s.replace("try{dark=localStorage.getItem('eridu.theme')==='dark'}catch{}","dark=false")
+s=s.replace('.minimal #compare{display:none}','.clean #compare{display:none}').replace('<label id="compare">','<label style="z-index:100" id="compare">')
+s=s.replace("dark&&k==='surface'?'#526678':color(c)","k==='surface'?(dark?'#607b98':'#d7e0e8'):color(c)")
+for k,v in [('DATA','Eridu-world.json'),('IMAGES','images.json'),('ROADNET',None)]:s=s.replace('/*'+k+'*/',(d/v).read_text() if v else '{}')
+(d/'WorldPreview.html').write_text(s)

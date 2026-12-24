@@ -1,0 +1,83 @@
+<!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,maximum-scale=1"><title>新艾利都 · 街区地图</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;color:#21374a}canvas{position:fixed;width:100%;height:100%;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+aside,nav,footer,#floor{position:fixed;background:white;border-radius:16px;box-shadow:0 3px 20px #20436229;border:1px solid #152b4210}aside{top:18px;left:18px;width:294px;padding:14px}h1{font-size:18px;margin:0 0 12px;display:flex;align-items:center;gap:8px}i{background:#1976ef;color:white;border-radius:10px;display:inline-block;padding:4px 8px;font-style:normal}small{font-size:11px;color:#697c90;font-weight:500}button,select,input{font:inherit;accent-color:#176de1}select,button{color:inherit;border:none;background:#f0f4fa;padding:10px;border-radius:10px;cursor:pointer}button:hover{background:#e4edfb}select{width:100%;font-weight:600}section{display:flex;gap:6px;margin-top:8px}section button{flex:1}details{margin-top:11px}summary{cursor:pointer;color:#30629a}label{display:block;margin-top:10px}input[type=range]{vertical-align:middle;width:128px}p{font-size:12px;color:#627487;line-height:1.6;margin-bottom:0}nav{right:18px;bottom:54px;display:grid;padding:4px}nav button{background:white;font-size:23px;width:45px}footer{bottom:10px;left:12px;padding:6px 12px;font-size:11px;border-radius:8px;color:#44576c}a{color:#2166b7}#floor{right:16px;top:16px;padding:5px}button.on{background:#2176ec;color:white}body.clean>*:not(canvas){display:none!important}
+@media(max-width:600px){aside{left:8px;top:8px;width:236px;padding:10px}h1{font-size:16px;margin-bottom:6px}section button{font-size:12px;padding:7px}nav{right:8px}footer{font-size:10px;left:6px}#floor{right:6px;top:8px;max-width:75px}#floor button{padding:7px}}
+</style>
+<canvas></canvas><aside><h1><i>➤</i> 新艾利都 <small>街区地图　03</small></h1>
+<select id="area" aria-label="选择地区"><option value="-1">全城总览</option></select>
+<section><button id="home">全城</button><button id="ref">原图对照</button><button id="exp">导出图片</button></section>
+<details id="options"><summary>图层和来源</summary>
+<label>原图透明度 <input id="opacity" type="range" value="0" min="0" max="100"></label>
+<label><input id="bounds" type="checkbox"> 显示原图范围，淡化外围补绘</label>
+<label><input id="collect" type="checkbox"> 收集点（合并各时段）</label>
+<label><input id="texts" type="checkbox" checked> 地名与设施</label>
+<p>蓝色为小卡格车，橙色为纪念币，绿色为邦布。蓝框内按底图重绘，部分小路按留白推断。外围街区、桥梁和跨区道路为推演。道路配色不表示车行权限。缩放不增加原图未提供的信息。</p>
+<p>底图与收集点来自 <a href="https://senseos.gg/wiki/zenless-zone-zero/interactive-map/" target="_blank">SenseOS</a> · <a href="https://baike.mihoyo.com/zzz/wiki/channel/map/2/97" target="_blank">绳网情报站</a>，© COGNOSPHERE。</p></details></aside>
+<div id="floor" hidden><button class="on">1F</button><button>2F</button></div>
+<nav><button id="plus" aria-label="放大">+</button><button id="minus" aria-label="缩小">−</button></nav>
+<footer>非官方推演 · 非实测导航　<span id="status"></span></footer>
+<script>
+const D=/*DATA*/, sources=/*IMAGES*/, $=id=>document.getElementById(id),cv=document.querySelector('canvas'),ctx=cv.getContext('2d'),areas=$('area'),imgs=sources.map(([i,f,url])=>{let a=new Image();a.src='data:image/webp;base64,'+url;a.onload=()=>requestAnimationFrame(draw);return [i,f,a]})
+D.names.forEach((n,i)=>areas.add(new Option(n,i)))
+const paths=D.paths.map(([p,...r])=>[new Path2D(p),...r])
+let X=1200,Y=800,K=1,W,H,B,F=1,ratio,selected=-1
+const css=' -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif'
+function resize(){W=innerWidth;H=innerHeight;ratio=Math.min(3,devicePixelRatio);B=Math.min(W/2400,H/1600);cv.width=W*ratio;cv.height=H*ratio;focusArea(selected)}
+function focusArea(i){selected=i;areas.value=i
+ if(i<0){X=1200;Y=800;K=B}
+ else{let [x,y,s,w,h]=D.zones[i],left=W>750&&!document.body.classList.contains('clean')?300:0,top=W<=750?160:0;K=Math.min((W-left-45)/(w*s),(H-top-65)/(h*s));X=x+w*s/2-left/(2*K);Y=y+h*s/2-top/(2*K)}
+ draw()}
+function draw(){
+ if(!W)return
+ const z=K/B,level=z<1.35?0:z<1.9?1:z<2.6?2:z<5?3:4,l=X-W/2/K,t=Y-H/2/K,r=l+W/K,b=t+H/K
+ ctx.setTransform(ratio,0,0,ratio,0,0);ctx.fillStyle='#a6d5f3';ctx.fillRect(0,0,W,H)
+ ctx.save();ctx.scale(K,K);ctx.translate(-l,-t);ctx.lineCap=ctx.lineJoin='round'
+ for(let [p,c,w,n,f,k,[x,y,u,v]] of paths){
+ if(n>level||f&&F!=f||u<l-w||x>r+w||v<t-w||y>b+w)continue
+ if(w){ctx.strokeStyle=c;ctx.lineWidth=w;ctx.stroke(p)}else{ctx.fillStyle=c;ctx.fill(p,'evenodd')}}
+ if($('bounds').checked){ctx.beginPath();ctx.rect(l,t,W/K,H/K);for(let [x,y,s,w,h] of D.zones)ctx.rect(x,y,w*s,h*s);ctx.fillStyle='#fffB';ctx.fill('evenodd');ctx.strokeStyle='#387de5';ctx.lineWidth=2/K;ctx.stroke()}
+ const alpha=+$('opacity').value/100
+ ctx.globalAlpha=alpha
+ if(alpha)for(let [i,f,img] of imgs){let [x,y,s,w,h]=D.zones[i];if((!f||F==f)&&img.naturalWidth)ctx.drawImage(img,x,y,w*s,h*s)}
+ ctx.restore()
+ let hasFloor=false
+ for(let i of [2,3]){let [x,y,s,w,h]=D.zones[i];if(z>1.4&&x<r&&x+w*s>l&&y<b&&y+h*s>t)hasFloor=true}
+ $('floor').hidden=!hasFloor
+ $('status').textContent=(hasFloor?F+'F　':'')+z.toFixed(1)+'×'
+ let taken=[]
+ function title(x,y,name,k){
+ let u=(x-l)*K,v=(y-t)*K;if(u<-120||u>W+120||v<-25||v>H+25)return
+ let area=k==='area',small=k==='stairs',size=area?(W<620?14:Math.min(27,19+z)):small?12:14
+ ctx.font=(area?'700 ':'600 ')+size+'px'+css;ctx.textAlign='center';ctx.textBaseline='middle'
+ let width=ctx.measureText(name).width+10,h=size+7
+ if(taken.some(([a,b,m,n])=>Math.abs(a-u)<(m+width)/2&&Math.abs(b-v)<(n+h)/2))return
+ taken.push([u,v,width,h])
+ if(!area&&!small){
+ const col=k==='park'?'#2179da':'#e68a36'
+ ctx.beginPath();ctx.arc(u,v-22,7,0,Math.PI*2);ctx.fillStyle=col;ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke()
+ ctx.fillStyle='white';ctx.fillRect(u-2,v-24,4,4)
+ }
+ ctx.lineWidth=area?5:4;ctx.strokeStyle='#fffffff2';ctx.strokeText(name,u,v);ctx.fillStyle=area?'#233f59':small?'#677689':k==='park'?'#176de1':'#ac571e';ctx.fillText(name,u,v)
+ }
+ if($('texts').checked&&alpha<.8){
+ for(let [x,y,n,k,m,f] of D.labels)if(level>=m&&(!f||F==f)&&(k!='area'||z<2.55))title(x,y,n,k)
+ }
+ if($('collect').checked)for(let [x,y,k,f,id] of D.marks){
+ if(f&&f!=F||x<l||x>r||y<t||y>b)continue
+ let u=(x-l)*K,v=(y-t)*K;ctx.beginPath();ctx.arc(u,v,z<3?3:6,0,7);ctx.fillStyle=k=='truck'?'#167ae6':k=='coin'?'#ef9d18':'#10aa78';ctx.fill();ctx.strokeStyle='white';ctx.lineWidth=1.5;ctx.stroke()}
+}
+function zoom(q,u=W/2,v=H/2){let k=Math.min(65*B,Math.max(B,K*q));X+=(u-W/2)*(1/K-1/k);Y+=(v-H/2)*(1/K-1/k);K=k;draw()}
+let points=new Map()
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);points.set(e.pointerId,e)}
+cv.onpointermove=e=>{if(!points.has(e.pointerId))return;let a=points.get(e.pointerId);points.set(e.pointerId,e);if(points.size==1){X-=(e.clientX-a.clientX)/K;Y-=(e.clientY-a.clientY)/K;draw()}else{let o=[...points.values()].find(p=>p!=e),dist=p=>Math.hypot(o.clientX-p.clientX,o.clientY-p.clientY);zoom(dist(e)/Math.max(1,dist(a)),(o.clientX+e.clientX)/2,(o.clientY+e.clientY)/2)}}
+cv.onpointerup=cv.onpointercancel=e=>points.delete(e.pointerId)
+cv.onwheel=e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*.003),e.clientX,e.clientY)}
+cv.ondblclick=e=>zoom(2,e.clientX,e.clientY)
+areas.onchange=()=>focusArea(+areas.value);$('plus').onclick=()=>zoom(1.5);$('minus').onclick=()=>zoom(1/1.5);$('home').onclick=()=>focusArea(-1)
+$('ref').onclick=()=>{$('opacity').value=+$('opacity').value?0:100;$('ref').classList.toggle('on',+$('opacity').value>0);draw()}
+for(let e of document.querySelectorAll('input'))e.oninput=()=>{$('ref').classList.toggle('on',+$('opacity').value>0);draw()}
+for(let [i,e] of [...$('floor').children].entries())e.onclick=()=>{F=i+1;for(let b of $('floor').children)b.classList.toggle('on',e===b);draw()}
+$('exp').onclick=()=>{let a=document.createElement('a');a.download='新艾利都.png';a.href=cv.toDataURL();a.click()}
+onresize=resize;resize()
+</script></html>

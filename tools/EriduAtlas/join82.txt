@@ -1,0 +1,27 @@
+# Join disconnected street ends only across short, unobstructed gaps.
+parents={}
+def root(n):
+    while n in parents:n=parents[n]
+    return n
+def merge(a,b):
+    a,b=root(a),root(b)
+    if a==b:return False
+    parents[b]=a
+    return True
+degree=collections.Counter()
+for e in edge:
+    if e['type']=='walk' and not e['floor']:
+        merge(e['from'],e['to'])
+        degree.update([e['from'],e['to']])
+ids=list(degree)
+points=[Point(node_meta[n]['x'],node_meta[n]['y']) for n in ids]
+tree=STRtree(points)
+opts=[]
+for i,n in enumerate(ids):
+    if degree[n]!=1:continue
+    for j in tree.query(points[i],predicate='dwithin',distance=13):
+        if root(n)!=root(ids[j]):opts.append((points[i].distance(points[j]),i,int(j)))
+for d,i,j in sorted(opts):
+    g=LineString([points[i],points[j]])
+    if not blocked(g) and merge(ids[i],ids[j]):
+        add_edge(ids[i],ids[j],list(g.coords),'walk','inferred',True)

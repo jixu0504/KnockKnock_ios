@@ -1,0 +1,134 @@
+{
+  "type": "FeatureCollection",
+  "coordinateSystem": "reference pixels 3761x1960, origin top left, y down; not geographic coordinates",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            2260.0,
+            1341.0
+          ],
+          [
+            1750,
+            1274
+          ],
+          [
+            588,
+            756
+          ],
+          [
+            560,
+            728
+          ],
+          [
+            548.8886338674198,
+            671.9922891390986
+          ]
+        ]
+      },
+      "properties": {
+        "id": "W1",
+        "name": "厄匹斯港—维尔乌姆城区",
+        "basis": "invented",
+        "mode": "ferry"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            214.92547660311962,
+            700.78856152513
+          ],
+          [
+            294,
+            714
+          ],
+          [
+            548.8886338674198,
+            671.9922891390986
+          ]
+        ]
+      },
+      "properties": {
+        "id": "W2",
+        "name": "宁息屿—维尔乌姆城区",
+        "basis": "invented",
+        "mode": "ferry"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            2260.0,
+            1341.0
+          ],
+          [
+            1316,
+            1540
+          ],
+          [
+            1246,
+            1498
+          ],
+          [
+            1246,
+            1470
+          ],
+          [
+            1274,
+            1442
+          ],
+          [
+            1281.17250138665,
+            1446.245793856344
+          ]
+        ]
+      },
+      "properties": {
+        "id": "W3",
+        "name": "厄匹斯港—莱姆尼安空洞外围",
+        "basis": "invented",
+        "mode": "ferry"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            2260.0,
+            1341.0
+          ],
+          [
+            2282,
+            1470
+          ],
+          [
+            2240,
+            1526
+          ],
+          [
+            2140.0,
+            1580.0
+          ]
+        ]
+      },
+      "properties": {
+        "id": "W4",
+        "name": "厄匹斯港—绮梦度假村",
+        "basis": "invented",
+        "mode": "ferry"
+      }
+    }
+  ]
+}

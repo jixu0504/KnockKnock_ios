@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+vendor/
+.DS_Store
+*.log
+OfflineNav/World/check-*.png
