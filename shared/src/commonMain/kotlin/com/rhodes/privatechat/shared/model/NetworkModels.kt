@@ -209,7 +209,11 @@ data class PrivateTurnState(
     val userTurnType: String = "",
     val currentAnchor: String = "",
     val turnAdvance: String = "",
-    val threadStatus: String = ""
+    val threadStatus: String = "",
+    /** 最近一次已确认的剧情时间；不会随现实消息时间自动推进。 */
+    val sceneTime: String = "未确认",
+    /** 剧情时间快照的依据，仅用于诊断和提示词解释。 */
+    val sceneTimeBasis: String = ""
 )
 
 @Serializable

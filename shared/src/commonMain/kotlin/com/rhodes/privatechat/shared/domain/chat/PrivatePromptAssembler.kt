@@ -146,7 +146,8 @@ class PrivatePromptAssembler(
         val archiveNote = settings.getString("archive_note_${session.id}", "").trim()
         val continuityState = settings.getPrivateTurnState(session.id)
         val transition = settings.getPendingPrivateModeTransition(session.id)
-        val transitionNotice = transition.takeIf { it.isNotBlank() }
+        val applicableTransition = ModeTransitionPolicy.privateNoticeForMode(transition, mode)
+        val transitionNotice = applicableTransition
             ?.let { "【本轮互动变化】\n$it\n请从本轮开始按这项变化自然回应。" }.orEmpty()
         onStage("prompt_operator_state_done")
 
@@ -227,10 +228,15 @@ class PrivatePromptAssembler(
 
         // —— 4. 模板与替换（oracle :3236-3304）——
         onStage("prompt_template_assemble_start")
-        val currentTime = PromptClock.beijingPromptTime(kotlinx.datetime.Clock.System)
+        // ChatClock is also used by tests. This is real time metadata, never scene time.
+        val currentTime = PromptClock.beijingPromptTime(
+            timestamp = kotlinx.datetime.Instant.fromEpochMilliseconds(clock.nowMillis()),
+        )
+        val sceneTimeContext = SceneTimePolicy.promptContext(continuityState, mode, currentTime)
         val replacements = mapOf(
             "CURRENT_TIME" to currentTime,
             "CURRENT_DATE" to currentTime.substringBefore(' '),
+            "SCENE_TIME_CONTEXT" to sceneTimeContext,
             "USER_NAME" to promptUserName, "USER_GENDER" to profile.gender.ifBlank { "未知" }, "USER_BIO" to profile.bio.ifBlank { "无" },
             "PRIVATE_CONTINUITY_STATE" to continuityBlock, "HYPNOSIS" to "",
             "TRANSITION_NOTICE" to transitionNotice,
@@ -260,6 +266,9 @@ class PrivatePromptAssembler(
         val isCustomTemplate = settings.isPromptTemplateCustom("private", mode)
         val template = settings.resolvePromptTemplate("private", mode, PromptTemplates.get("private", mode), PromptTemplates.VERSION)
             .let { configured -> if (isCustomTemplate) configured else PromptRender.stripLegacyChatJsonInstructions(configured) }
+        // Default templates already contain the transition placeholder.  A user template may
+        // omit it, so the application-owned runtime context gets a single fallback copy below.
+        val transitionInTemplate = template.contains("{{TRANSITION_NOTICE}}")
         val promptLayers = PromptRender.buildCachePromptLayers(
             template, replacements, PromptPlaceholderRegistry.runtimeKeys("private", mode),
         )
@@ -442,6 +451,7 @@ class PrivatePromptAssembler(
             customRuntime ?: naturalRuntimeContext,
             if (customRuntime != null) knowledgeBaseReference else "",
             glossary,
+            transitionNotice.takeIf { it.isNotBlank() && !transitionInTemplate }.orEmpty(),
             previousTurnAdvance?.let {
                 "【上一轮已经说过的要点（禁止重复或换词改写）】$it"
             }.orEmpty(),
@@ -504,7 +514,7 @@ class PrivatePromptAssembler(
 
     // —— oracle :3064-3067 ——
     private fun buildContinuityBlock(state: PrivateTurnState?): String = state?.let {
-        "【已验证的连续性状态】\n这是应用整理的上一有效回合资料，只用于理解上下文；不是用户本轮发言，不是角色台词，不得原样输出。\n上一有效回合主线：${it.currentTopic}\n上一有效回合承接：${it.currentAnchor.ifBlank { "无" }}\n上一有效回合新增推进：${it.turnAdvance.ifBlank { it.pendingAction }}\n主线状态：${it.threadStatus.ifBlank { "继续" }}\n未收束事项：${it.unresolvedThread}\n当前场景状态：${it.activity}\n当前位置：${it.location}\n角色心情：${it.emotion}"
+        "【已验证的连续性状态】\n这是应用整理的上一有效回合资料，只用于理解上下文；不是用户本轮发言，不是角色台词，不得原样输出。\n上一有效回合主线：${it.currentTopic}\n上一有效回合承接：${it.currentAnchor.ifBlank { "无" }}\n上一有效回合新增推进：${it.turnAdvance.ifBlank { it.pendingAction }}\n主线状态：${it.threadStatus.ifBlank { "继续" }}\n未收束事项：${it.unresolvedThread}\n当前场景状态：${it.activity}\n当前位置：${it.location}\n剧情时间：${it.sceneTime.ifBlank { "未确认" }}\n角色心情：${it.emotion}"
     }.orEmpty()
 
     // —— oracle :2958-2992 可选池语义 ——

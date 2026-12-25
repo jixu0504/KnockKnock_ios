@@ -4,6 +4,7 @@ import com.rhodes.privatechat.shared.domain.chat.ChatStageTimeoutException
 import com.rhodes.privatechat.shared.domain.chat.ChatStore
 import com.rhodes.privatechat.shared.domain.chat.SystemChatClock
 import com.rhodes.privatechat.shared.domain.chat.ChatClock
+import com.rhodes.privatechat.shared.domain.chat.ModeTransitionPolicy
 import com.rhodes.privatechat.shared.domain.chat.withChatStageTimeout
 import com.rhodes.privatechat.shared.domain.persona.context.GroupPersonaMember
 import com.rhodes.privatechat.shared.domain.persona.context.GroupPersonaPromptContextProvider
@@ -801,7 +802,9 @@ class DefaultGroupPromptAssembler(
 
         // === 历史（oracle :1494-1513） ===
         val historyLimit = promptSource.historyMessages()
-        val pendingModeTransition = settings.getPendingGroupModeTransition(groupId)
+        val pendingModeTransition = ModeTransitionPolicy.groupNoticeForMode(
+            settings.getPendingGroupModeTransition(groupId), mode,
+        ).orEmpty()
         val allHistory = store.getMessagesSync(groupId).let { msgs ->
             val currentConversation = if (restartAt > 0L) msgs.filter { it.timestamp >= restartAt } else msgs
             val dialogueHistory = GroupReplyParser.recentGroupRounds(

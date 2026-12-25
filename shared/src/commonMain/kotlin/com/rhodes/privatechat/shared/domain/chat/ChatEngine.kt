@@ -638,7 +638,7 @@ class ChatEngine(
                     if (hasVisibleReply) {
                         if (generationOf(session.id) != generation) return false // oracle :1592
                         pipelineStage = "ai_reply_write"
-                        val nextTurnState = buildNextTurnState(settings.getPrivateTurnState(session.id), sanitizedParsed, clock.nowMillis())
+                        val nextTurnState = buildNextTurnState(settings.getPrivateTurnState(session.id), sanitizedParsed, clock.nowMillis(), text, mode)
                         try {
                             withChatStageTimeout("private", "ai_reply_write", minOf(config.messageWriteBudgetMs, remainingTurnBudget())) { // oracle :1617-1619
                                 check(store.sendReplyAndCompleteTurn(
@@ -671,7 +671,11 @@ class ChatEngine(
                         // 仅可见回复结算（oracle :1649-1655；亲密/龙门币写入由宿主执行）。
                         val affectionMod = SettlementPolicy.affectionMod(parsed)
                         events.emit(EngineEvent.Settled(session.id, session.operatorId, affectionMod, SettlementPolicy.DAILY_LMB, aiResponseCount, preview, diagnostics))
-                        settings.clearPendingPrivateModeTransition(session.id)
+                        if (ModeTransitionPolicy.isPrivateModeNoticeForMode(
+                                settings.getPendingPrivateModeTransition(session.id), mode,
+                            ) || !ModeTransitionPolicy.isPrivateModeNotice(settings.getPendingPrivateModeTransition(session.id))) {
+                            settings.clearPendingPrivateModeTransition(session.id)
+                        }
                         events.emit(EngineEvent.MaintenanceRequested(session.id))
                         events.emit(EngineEvent.UnreadHint(session.id, aiResponseCount))
                         // M2-E：AI 回复已成功落库并完成租约（responseStored=true）之后才执行 Behavior post；
@@ -875,8 +879,15 @@ class ChatEngine(
     }
 
     /** oracle :1593-1613 —— 轮次状态结算（缺失字段沿用上一轮）。 */
-    private fun buildNextTurnState(previous: PrivateTurnState?, parsed: OfflineModeResponse, now: Long): PrivateTurnState {
+    private fun buildNextTurnState(
+        previous: PrivateTurnState?,
+        parsed: OfflineModeResponse,
+        now: Long,
+        userText: String = "",
+        mode: String = "director",
+    ): PrivateTurnState {
         val prev = previous ?: PrivateTurnState()
+        val sceneTime = SceneTimePolicy.resolve(previous, userText, mode)
         return PrivateTurnState(
             emotion = parsed.emotion.ifBlank { prev.emotion },
             location = parsed.location.ifBlank { prev.location },
@@ -896,6 +907,8 @@ class ChatEngine(
             currentAnchor = parsed.turnAnchor.take(160),
             turnAdvance = parsed.turnAdvance.take(160),
             threadStatus = parsed.turnStatus.take(16),
+            sceneTime = sceneTime.sceneTime,
+            sceneTimeBasis = sceneTime.basis,
         )
     }
 
@@ -1355,7 +1368,7 @@ class ChatEngine(
                 // oracle :2395 —— 原回复被改/被撤回则不覆盖（并发 regenerate 不会覆盖新结果）。
                 check(store.replaceReplyIfUnchanged(originalReply, rawJson)) { "原回复已被修改或撤回，本次重说结果未覆盖记录" }
                 store.deleteMessageDisplayEvents(originalReply.id)
-                settings.putPrivateTurnState(sessionId, buildNextTurnState(settings.getPrivateTurnState(sessionId), parsed, clock.nowMillis()))
+                settings.putPrivateTurnState(sessionId, buildNextTurnState(settings.getPrivateTurnState(sessionId), parsed, clock.nowMillis(), mode = mode))
                 events.emit(EngineEvent.TurnStateUpdated(sessionId))
                 events.emit(EngineEvent.UnreadHint(sessionId, 1))
                 val completed = turns.complete(turnId, leaseToken, clock.nowMillis())
@@ -1382,7 +1395,12 @@ class ChatEngine(
             runCatching { turns.fail(turnId, leaseToken, clock.nowMillis(), e::class.simpleName ?: "error") }
             return false
         } finally {
-            settings.clearPendingPrivateModeTransition(sessionId)
+            // A mode bridge must survive a failed/cancelled request so the next retry still
+            // receives the scene-continuity handoff.  Other one-turn notices (continue/retry)
+            // keep their historical cleanup behavior.
+            if (!ModeTransitionPolicy.isPrivateModeNotice(settings.getPendingPrivateModeTransition(sessionId))) {
+                settings.clearPendingPrivateModeTransition(sessionId)
+            }
             finishLoading(sessionId, requestId)
             if (mutexLocked) aiMutexFor(sessionId).unlock()
         }
@@ -1448,7 +1466,7 @@ class ChatEngine(
                     runCatching { turns.fail(turnId, leaseToken, clock.nowMillis(), "reply_store_failed") }
                     return false
                 }
-                settings.putPrivateTurnState(sessionId, buildNextTurnState(settings.getPrivateTurnState(sessionId), sanitizedParsed, clock.nowMillis()))
+                settings.putPrivateTurnState(sessionId, buildNextTurnState(settings.getPrivateTurnState(sessionId), sanitizedParsed, clock.nowMillis(), mode = mode))
                 events.emit(EngineEvent.TurnStateUpdated(sessionId))
                 events.emit(EngineEvent.UnhideSession(sessionId))
                 events.emit(EngineEvent.UnreadHint(sessionId, 1))
@@ -1476,7 +1494,9 @@ class ChatEngine(
             runCatching { turns.fail(turnId, leaseToken, clock.nowMillis(), e::class.simpleName ?: "error") }
             return false
         } finally {
-            settings.clearPendingPrivateModeTransition(sessionId)
+            if (!ModeTransitionPolicy.isPrivateModeNotice(settings.getPendingPrivateModeTransition(sessionId))) {
+                settings.clearPendingPrivateModeTransition(sessionId)
+            }
             finishLoading(sessionId, requestId)
             if (mutexLocked) aiMutexFor(sessionId).unlock()
         }

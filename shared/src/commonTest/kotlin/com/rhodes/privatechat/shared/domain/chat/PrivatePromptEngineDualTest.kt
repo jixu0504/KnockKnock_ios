@@ -5,6 +5,7 @@ import com.rhodes.privatechat.shared.model.ChatMessage
 import com.rhodes.privatechat.shared.model.ChatSession
 import com.rhodes.privatechat.shared.model.Operator
 import com.rhodes.privatechat.shared.prompt.LanguageModeRule
+import com.rhodes.privatechat.shared.prompt.PromptTemplates
 import com.rhodes.privatechat.shared.prompt.contract.PrivatePromptContractText
 import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblyReport
 import com.rhodes.privatechat.shared.prompt.engine.TokenBudgetEstimator
@@ -241,6 +242,44 @@ class PrivatePromptEngineDualTest {
         assertTrue(v2.harness.settingsRepository.isPromptTemplateCustom("private", "offline"))
         assertEquals(customText, v2.harness.settingsRepository.getPromptTemplate("private", "offline"))
         assertTrue(legacyFixture != null)
+    }
+
+    @Test
+    fun modeTransitionIsInjectedOnceAndCustomTemplatesGetFallbackBridge() {
+        val f = fixture(v2 = true) { h ->
+            h.settingsRepository.putPrivateTurnState(
+                "s1",
+                com.rhodes.privatechat.shared.model.PrivateTurnState(
+                    location = "外环·改装店门口",
+                    activity = "并肩等人",
+                    currentTopic = "等一条消息",
+                    unresolvedThread = "还没决定是否进店",
+                    emotion = "期待",
+                    sceneTime = "昨晚深夜",
+                ),
+            )
+            h.settingsRepository.putPendingPrivateModeTransition(
+                "s1",
+                ModeTransitionPolicy.privateNotice("online", "director", h.settingsRepository.getPrivateTurnState("s1")),
+            )
+        }
+        val defaultMessages = build(f.assembler, "director")
+        val defaultPrompt = defaultMessages.joinToString("\n") { it.content }
+        assertEquals(1, Regex("${Regex.escape(ModeTransitionPolicy.PRIVATE_MARKER)}").findAll(defaultPrompt).count())
+        assertTrue(defaultPrompt.contains("外环·改装店门口"))
+        assertTrue(defaultPrompt.contains("昨晚深夜"))
+
+        val custom = fixture(v2 = true) { h ->
+            h.settingsRepository.saveCustomPromptTemplate("private", "director", "自定义导演模板：{{OPERATOR_NAME}}。", PromptTemplates.VERSION)
+            h.settingsRepository.putPendingPrivateModeTransition(
+                "s1",
+                ModeTransitionPolicy.privateNotice("offline", "director", null),
+            )
+        }
+        val customMessages = build(custom.assembler, "director")
+        val reference = customMessages.first { it.content.startsWith("【本轮参考资料】") }.content
+        assertTrue(reference.contains(ModeTransitionPolicy.PRIVATE_MARKER))
+        assertTrue(reference.contains("不代表剧情时间推进"))
     }
 
     @Test

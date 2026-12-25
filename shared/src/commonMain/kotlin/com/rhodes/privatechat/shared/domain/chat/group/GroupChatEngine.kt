@@ -5,6 +5,7 @@ import com.rhodes.privatechat.shared.domain.chat.ChatStore
 import com.rhodes.privatechat.shared.domain.chat.StreamingClient
 import com.rhodes.privatechat.shared.domain.chat.SystemChatClock
 import com.rhodes.privatechat.shared.domain.chat.ChatClock
+import com.rhodes.privatechat.shared.domain.chat.ModeTransitionPolicy
 import com.rhodes.privatechat.shared.domain.chat.TurnStateMachine
 import com.rhodes.privatechat.shared.domain.chat.withChatStageTimeout
 import com.rhodes.privatechat.shared.domain.data.MessageIdAllocator
@@ -809,7 +810,10 @@ class GroupChatEngine(
         settings.putGroupTurnState(groupId, verifiedState.copy(updatedAt = emotionResolvedAt))
         settings.putGroupPlotSummary(groupId, verifiedState.currentTopic)
         runtime.responseStored = true
-        if (prompt.pendingModeTransition.isNotBlank()) settings.clearPendingGroupModeTransition(groupId)
+        if (prompt.pendingModeTransition.isNotBlank() &&
+            ModeTransitionPolicy.isGroupModeNoticeForMode(settings.getPendingGroupModeTransition(groupId), mode)) {
+            settings.clearPendingGroupModeTransition(groupId)
+        }
         emit(GroupEngineEvent.UnhideSession(groupId))
         val dialogueCount = filtered.count { it.type == "dialogue" }
         val narrationCount = filtered.count { it.type == "narration" }

@@ -79,6 +79,10 @@ final class GroupChatViewModel: ObservableObject {
     private var feedbackTask: Task<Void, Never>?
     private var lastSendAt: Date = .distantPast
     private var lastSentText: String = ""
+    /// Prevents queued callbacks from a cancelled turn from mutating its replacement.
+    private var sendGeneration: UInt64 = 0
+    private var activeSentText: String?
+    private var hasReceivedReplyContent = false
     private var nextOptimisticId: Int64 = -1
 
     init(sessionId: String, bridge: AppGraphClient = AppGraphClient.shared) {
@@ -263,6 +267,10 @@ final class GroupChatViewModel: ObservableObject {
         lastSentText = text
         lastSendAt = now
         if overrideText == nil { draft = "" }
+        sendGeneration &+= 1
+        let sentGeneration = sendGeneration
+        activeSentText = overrideText == nil ? text : nil
+        hasReceivedReplyContent = false
         errorText = nil
         streamingText = ""
         isStreaming = true
@@ -286,23 +294,36 @@ final class GroupChatViewModel: ObservableObject {
             text: text,
             onDelta: { [weak self] delta in
                 Task { @MainActor in
-                    guard let self else { return }
+                    guard let self, self.sendGeneration == sentGeneration, self.isStreaming else { return }
+                    if !delta.isEmpty { self.hasReceivedReplyContent = true }
                     self.streamingText += delta
                     self.rebuildRows()
                 }
             },
             onDone: { [weak self] result in
-                Task { @MainActor in self?.finish(result) }
+                Task { @MainActor in
+                    guard let self, self.sendGeneration == sentGeneration, self.isStreaming else { return }
+                    self.finish(result)
+                }
             }
         )
     }
 
     func cancel() {
+        sendGeneration &+= 1
+        let textToRestore = CancelDraftRestorationPolicy.textToRestore(
+            sentText: activeSentText,
+            hasReplyContent: hasReceivedReplyContent,
+            currentDraft: draft
+        )
         cancellable?.cancel()
         cancellable = nil
         bridge.cancelGroupChat()
         isStreaming = false
         streamingText = ""
+        if let textToRestore { draft = textToRestore }
+        activeSentText = nil
+        hasReceivedReplyContent = false
         rebuildRows()
         GroupSelfTestLog.add("group view cancel session=\(sessionId)")
     }
@@ -312,8 +333,11 @@ final class GroupChatViewModel: ObservableObject {
             GroupSelfTestLog.add("group view done ignored ok=\(result.ok)")
             return
         }
+        sendGeneration &+= 1
         isStreaming = false
         streamingText = ""
+        activeSentText = nil
+        hasReceivedReplyContent = false
         isDemo = result.isDemo
         if !result.ok {
             let reason = result.error.isEmpty ? "本轮未生成可见回复" : result.error

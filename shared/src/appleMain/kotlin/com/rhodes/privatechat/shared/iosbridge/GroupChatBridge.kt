@@ -4,6 +4,7 @@ import com.rhodes.privatechat.shared.data.ChatRepository
 import com.rhodes.privatechat.shared.db.DatabaseWrapper
 import com.rhodes.privatechat.shared.domain.chat.RepositoryChatStore
 import com.rhodes.privatechat.shared.domain.chat.StreamingClient
+import com.rhodes.privatechat.shared.domain.chat.ModeTransitionPolicy
 import com.rhodes.privatechat.shared.domain.chat.group.DefaultGroupPromptAssembler
 import com.rhodes.privatechat.shared.domain.chat.group.GroupChatEngine
 import com.rhodes.privatechat.shared.domain.chat.group.GroupChatEngineConfig
@@ -564,6 +565,14 @@ class GroupChatBridge internal constructor(
         val session = chatRepo.getSession(sessionId)
             ?: throw IllegalStateException("群聊不存在：$sessionId")
         if (session.mode != normalized) {
+            settingsRepo.putPendingGroupModeTransition(
+                sessionId,
+                ModeTransitionPolicy.groupNotice(
+                    fromMode = session.mode,
+                    toMode = normalized,
+                    state = settingsRepo.getGroupTurnState(sessionId),
+                ),
+            )
             chatRepo.sessions.updateSessionMode(sessionId, normalized)
         }
         engine.invalidateGroup(sessionId)

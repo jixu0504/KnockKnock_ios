@@ -308,7 +308,9 @@ object PromptRender {
         val blocks = mutableListOf<String>()
         when (type) {
             "private", "private_proactive" -> {
-                blocks += block("现在的时间", "现在是北京时间：${value("CURRENT_TIME")}", "当前时间未提供。")
+                blocks += block("时间上下文", value("SCENE_TIME_CONTEXT").ifBlank {
+                    "现在是北京时间：${value("CURRENT_TIME")}\n剧情时间未提供；现实时间变化不构成剧情推进。"
+                }, "时间上下文未提供。")
                 blocks += block(
                     "用户资料",
                     listOf(

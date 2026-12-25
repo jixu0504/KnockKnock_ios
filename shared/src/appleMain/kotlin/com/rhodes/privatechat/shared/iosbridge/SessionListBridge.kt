@@ -1,6 +1,7 @@
 package com.rhodes.privatechat.shared.iosbridge
 
 import com.rhodes.privatechat.shared.data.ChatRepository
+import com.rhodes.privatechat.shared.domain.chat.ModeTransitionPolicy
 import com.rhodes.privatechat.shared.model.ChatSession
 import com.rhodes.privatechat.shared.settings.SettingsRepository
 import kotlin.experimental.ExperimentalObjCName
@@ -102,6 +103,17 @@ class SessionListBridge internal constructor(
         val session = chatRepo.sessions.getSession(sessionId)
             ?: throw IllegalStateException("会话不存在：$sessionId")
         if (session.mode != normalized) {
+            // A mode switch changes only the expression surface.  Queue one neutral bridge
+            // for the next turn so the model keeps the persisted scene instead of treating
+            // the new mode as a fresh conversation.
+            settingsRepo.putPendingPrivateModeTransition(
+                sessionId,
+                ModeTransitionPolicy.privateNotice(
+                    fromMode = session.mode,
+                    toMode = normalized,
+                    state = settingsRepo.getPrivateTurnState(sessionId),
+                ),
+            )
             chatRepo.sessions.updateSessionMode(sessionId, normalized)
             settingsRepo.putLastMode(session.operatorId, normalized)
         }

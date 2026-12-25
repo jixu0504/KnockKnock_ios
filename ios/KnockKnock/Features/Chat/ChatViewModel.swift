@@ -128,8 +128,14 @@ final class ChatViewModel: ObservableObject {
     private var lastSentText: String = ""
     private static let pageSize = 50
     private var cancellable: ChatSendHandle?
+    /// Invalidates callbacks from a turn as soon as it is cancelled or completed.
+    private var sendGeneration: UInt64 = 0
     private var nextTempID: Int64 = -1
     private var streamingMessageID: Int64?
+    /// 用户主动取消且角色尚未产生任何可见回复时，暂存本轮原文以便恢复到输入框。
+    /// 只对文本发送生效；自动化、表情和图片发送不会回填。
+    private var activeSentText: String?
+    private var hasReceivedReplyContent = false
     private var activityRefreshMessageID: Int64?
     /// Invalidates callbacks and attachments selected before a timeline was cleared.
     private(set) var timelineRevision: UInt64 = 0
@@ -554,6 +560,10 @@ final class ChatViewModel: ObservableObject {
         lastSentText = text
         lastSendAt = now
         if overrideText == nil { draft = "" }
+        sendGeneration &+= 1
+        let sentGeneration = sendGeneration
+        activeSentText = overrideText == nil ? text : nil
+        hasReceivedReplyContent = false
         errorText = nil
 
         // T42 引用（占位）：引擎无 replyTo 字段 → 引用仅作 UI 展示，不伪造发送字段。
@@ -578,19 +588,28 @@ final class ChatViewModel: ObservableObject {
             text: text,
             onDelta: { [weak self] delta in
                 Task { @MainActor in
-                    guard let self, self.timelineRevision == sentRevision else { return }
+                    guard let self,
+                          self.timelineRevision == sentRevision,
+                          self.sendGeneration == sentGeneration,
+                          self.isStreaming else { return }
                     self.appendDelta(delta)
                 }
             },
             onReplySegments: { [weak self] segments in
                 Task { @MainActor in
-                    guard let self, self.timelineRevision == sentRevision else { return }
+                    guard let self,
+                          self.timelineRevision == sentRevision,
+                          self.sendGeneration == sentGeneration,
+                          self.isStreaming else { return }
                     self.applyStreamingSegments(segments)
                 }
             },
             onDone: { [weak self] result in
                 Task { @MainActor in
-                    guard let self, self.timelineRevision == sentRevision else { return }
+                    guard let self,
+                          self.timelineRevision == sentRevision,
+                          self.sendGeneration == sentGeneration,
+                          self.isStreaming else { return }
                     self.finish(result)
                 }
             }
@@ -621,6 +640,10 @@ final class ChatViewModel: ObservableObject {
         streamingMessageID = placeholderID
         isStreaming = true
         statusLine = "正在回应…"
+        sendGeneration &+= 1
+        let sentGeneration = sendGeneration
+        activeSentText = nil
+        hasReceivedReplyContent = false
         SelfTestLog.add("chat emoji send id=\(emoji.id) label=\(emoji.label) mode=\(mode)")
 
         let sentRevision = timelineRevision
@@ -629,19 +652,28 @@ final class ChatViewModel: ObservableObject {
             emojiId: emoji.id,
             onDelta: { [weak self] delta in
                 Task { @MainActor in
-                    guard let self, self.timelineRevision == sentRevision else { return }
+                    guard let self,
+                          self.timelineRevision == sentRevision,
+                          self.sendGeneration == sentGeneration,
+                          self.isStreaming else { return }
                     self.appendDelta(delta)
                 }
             },
             onReplySegments: { [weak self] segments in
                 Task { @MainActor in
-                    guard let self, self.timelineRevision == sentRevision else { return }
+                    guard let self,
+                          self.timelineRevision == sentRevision,
+                          self.sendGeneration == sentGeneration,
+                          self.isStreaming else { return }
                     self.applyStreamingSegments(segments)
                 }
             },
             onDone: { [weak self] result in
                 Task { @MainActor in
-                    guard let self, self.timelineRevision == sentRevision else { return }
+                    guard let self,
+                          self.timelineRevision == sentRevision,
+                          self.sendGeneration == sentGeneration,
+                          self.isStreaming else { return }
                     self.finish(result)
                 }
             }
@@ -650,6 +682,12 @@ final class ChatViewModel: ObservableObject {
 
     /// 取消当前轮次（IosCancellable.cancel + 引擎 generation 失效）
     func cancel() {
+        sendGeneration &+= 1
+        let textToRestore = CancelDraftRestorationPolicy.textToRestore(
+            sentText: activeSentText,
+            hasReplyContent: hasReceivedReplyContent,
+            currentDraft: draft
+        )
         cancellable?.cancel()
         cancellable = nil
         bridge.cancelChat()
@@ -659,6 +697,14 @@ final class ChatViewModel: ObservableObject {
             if messages[index].text.isEmpty { messages[index].text = "（已停止生成）" }
         }
         streamingMessageID = nil
+        // 取消发生在角色尚未开始回应时，把本轮已发送的原文恢复到输入框，
+        // 方便用户修改后重发；如果用户已经输入了下一句，则尊重当前草稿，不覆盖它。
+        if let textToRestore {
+            draft = textToRestore
+            SelfTestLog.add("chat cancel restored draft chars=\(textToRestore.count)")
+        }
+        activeSentText = nil
+        hasReceivedReplyContent = false
         statusLine = session.map { "\($0.modeText) · 私聊" } ?? "在线"
         SelfTestLog.add("chat cancel session=\(sessionId)")
     }
@@ -1067,7 +1113,10 @@ final class ChatViewModel: ObservableObject {
     private func appendDelta(_ delta: String) {
         guard let id = streamingMessageID,
               let index = messages.firstIndex(where: { $0.id == id }) else { return }
-        if !delta.isEmpty { refreshActivityAfterReply(id) }
+        if !delta.isEmpty {
+            hasReceivedReplyContent = true
+            refreshActivityAfterReply(id)
+        }
         if messages[index].typedCharacters == Int.max {
             messages[index].typedCharacters = 0
         }
@@ -1083,6 +1132,7 @@ final class ChatViewModel: ObservableObject {
         guard let id = streamingMessageID,
               let index = messages.firstIndex(where: { $0.id == id }) else { return }
         guard !segments.isEmpty else { return }
+        hasReceivedReplyContent = true
         refreshActivityAfterReply(id)
         messages[index].segments = segments
         if messages[index].typedCharacters == Int.max {
@@ -1099,8 +1149,11 @@ final class ChatViewModel: ObservableObject {
             SelfTestLog.add("chat done ignored (cancelled) ok=\(result.ok)")
             return
         }
+        sendGeneration &+= 1
         isStreaming = false
         cancellable = nil
+        activeSentText = nil
+        hasReceivedReplyContent = false
         isDemoMode = result.isDemo
         let finalID = streamingMessageID
         streamingMessageID = nil

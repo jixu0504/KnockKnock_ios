@@ -169,3 +169,30 @@
 - 当前工作区只剩未跟踪的 `artifacts/KnockKnock-UI-Demo-20261222/` 构建产物目录，未纳入提交。
 - `git push origin codex/interknot-ui` 因当前环境无法读取 GitHub 凭据而失败（`could not read Username ... Device not configured`）；代码已安全保留在本地提交，待 GitHub 凭据/连接恢复后重试。
 - 2026-12-24 重试已定位为双重环境阻塞：`~/.config/gh/hosts.yml` 存在 GitHub 登录配置，但 macOS Keychain 没有可返回给 Git 的 github.com 凭据；随后 `git ls-remote` 又返回 `Could not resolve host: github.com`。因此当前无法安全推送，不能把失败伪装成成功。恢复 GitHub 网络/DNS 与凭据后，执行 `git push origin codex/interknot-ui` 即可推送本地提交 `4683597`。
+
+## 16. 2026-12-25 剧情时间解耦与工作区访问修复
+
+- `PrivateTurnState` 的 `sceneTime` / `sceneTimeBasis` 使用默认值兼容旧存档；现实消息时间仍由 `ChatClock` 记录，导演/线下 Prompt 只将其作为元数据注入。
+- `SceneTimePolicy` 已收紧为保守本地规则：计划、假设、提问、转述、否定、退出/重启/跨日和长时间间隔都不推进剧情；明确“进入/跳过/时间来到/天亮”等证据才更新，并只保存时间短语而不是整句用户文本。
+- 专项 `SceneTimePolicyTest` 已通过；覆盖明确进入第二天、跳过时间、线上模式门控、否定/计划/提问/转述、旧状态反序列化、10 分钟/1 小时/跨午夜/24 小时/7 天间隔及重启恢复。
+- 完整共享层重新链接并执行：1531 项，4 个已知历史提示词金样/导演规则断言失败；Gradle XML 汇总器仍有既有 SQLite 输出导致的 NPE，直接运行 `shared/build/bin/macosArm64/debugTest/test.kexe --ktest_logger=SIMPLE` 可绕过写出器。没有证据表明本次剧情时间改动引入新的失败。
+- 工作区根因：Codex 配置保留了已废止的 `/Users/jackchen/Hermes/敲敲开发 workplace/rhodeslink_ios` 项目登记，而实际仓库已经迁至 `/Users/jackchen/Codex/敲敲开发 workplace/rhodeslink_ios`，活动 worktree 为 `/Users/jackchen/.codex/worktrees/persona-editor-access/rhodeslink_ios`。已移除失效项目登记，并为两个有效路径加入 trusted 配置。
+- 新增仓库级 `AGENTS.md` 固化 canonical path、共享 worktree 写入规则、`.git` 指针检查及禁止用 `chmod/chown/reset/删除锁文件` 绕过权限问题。当前目录和 `.git` 元数据均由 `jackchen:staff` 拥有且可写。
+
+## 17. 2026-12-25 模式切换衔接
+
+- 新增 `ModeTransitionPolicy`：私聊和普通群聊切换模式时生成一次性内部衔接资料。它明确“模式只改变表达表面，不推进剧情时间、不重置地点/活动/话题/关系/情绪”，并带入已持久化的剧情状态与未完成事项。
+- `SessionListBridge.updateMode` 与 `GroupChatBridge.setGroupMode` 现在都会写入 pending transition；下一轮 Prompt 通过 `TRANSITION_NOTICE` 或应用拥有的参考资料块注入。自定义模板即使省略占位符，也会收到一次回退注入；不会重复注入默认模板已有的占位符。
+- 私聊失败/取消时保留“模式切换衔接”以供重试；成功落库后清除。继续/重说等其他一次性指令仍按原逻辑清除。普通群成功回复后清除 pending transition。
+- 新增 `ModeTransitionPolicyTest` 及 `PrivatePromptEngineDualTest.modeTransitionIsInjectedOnceAndCustomTemplatesGetFallbackBridge`。专项命令（JDK 21 + Gradle 8.10.2，临时 `GRADLE_USER_HOME=/private/tmp/knock-gradle`）`BUILD SUCCESSFUL`，10 项通过；`PrivatePromptEngineDualTest` 与 `SceneTimePolicyTest` 联合专项同样 `BUILD SUCCESSFUL`。
+- 全量共享层回归：`1536 tests completed, 4 failed`；失败仍是既有 `GroupPromptSnapshotTest`、`HistoricalPromptAuditTest`、`GoldenPromptTest`、`PromptCacheLayerTest` 金样/导演规则断言，新增模式切换测试通过，较本轮第一次全量尝试的 5 项失败少 1 项。Gradle XML 写出器仍有已知 NPE/写出异常，因此以测试执行计数和专项结果为准。
+- 尚未运行全量回归、未构建 IPA、未安装真机、未推送 GitHub。本轮不涉及正式数据或付费模型。
+
+## 18. 2026-12-25 取消发送时恢复输入
+
+- 私聊和普通群聊在用户取消、角色尚无可见回复且输入框为空时恢复本轮文本；用户已输入的新草稿优先保留；已有可见回复时不重复回填。重说等带 `overrideText` 的内部发送不会回填。
+- 增加发送代次校验，取消/完成后忽略已排队的旧回调，避免群聊旧流式文本或迟到完成回调污染新一轮发送；私聊同时保留时间线修订校验。
+- 5 项 Swift 策略检查通过；Kotlin/Native `:shared:linkReleaseFrameworkIosArm64` 成功（当前共享层任务为 UP-TO-DATE）；正式 iOS target 的 `generic/platform=iOS` Release 编译成功。尚未执行真机 UI 取消/重发测试。
+- iPhone 17 当前已配对，正式版为 `com.xsbcjx.knockknock`、0.7.1 (43)，数据容器可访问；尚未备份或改写设备数据。
+- 当前有效 Apple Development 身份仅对应 Team ID `GL3H4V49VR`；现有正式 IPA/归档及项目配置对应 `7PPJKDAPJZ`。禁止用不同团队签名尝试覆盖，以免破坏同 Bundle ID 的安装/数据连续性。匹配证书/配置文件未恢复前，无法安全签名、导出可安装 IPA 或覆盖安装。
+- GitHub API 已确认远端 `codex/interknot-ui` 仍指向 `f3e3c92717befc7c658e0630592df6fb2a53e5ba`。本轮更改尚未提交或推送；推送时应只纳入源代码、测试和文档，排除 `artifacts/KnockKnock-UI-Demo-20261222/`、IPA、设备备份和任何私密数据。
