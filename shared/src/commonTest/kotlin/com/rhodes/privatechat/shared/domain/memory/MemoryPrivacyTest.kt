@@ -63,6 +63,38 @@ class MemoryPrivacyTest {
     }
 
     @Test
+    fun rawDatabaseReplacementCannotReuseAuthorizationOrStoryFromOldDatabase() {
+        val settings = SettingsRepository(PromptTestSettings())
+        val first = settings.grantStablePreferenceAuthorization("role-a", 42L)
+        settings.grantStablePreferenceAuthorization("role-b")
+        settings.setSessionContinuity("same-id", "inherit_long_term", "old-story")
+        settings.putString("other_setting", "preserve")
+        repeat(2) { settings.isolateRestoredDatabase() }
+        assertEquals(0L, settings.stablePreferenceAuthorizationVersion("role-a"))
+        assertEquals(0L, settings.stablePreferenceAuthorizationVersion("role-b"))
+        assertEquals("", settings.sessionContinuityMode("same-id"))
+        assertEquals("", settings.sessionContinuitySource("same-id"))
+        assertEquals("preserve", settings.getString("other_setting"))
+        assertTrue(settings.grantStablePreferenceAuthorization("role-a") > first)
+    }
+
+    @Test
+    fun stablePreferenceGrantRevocationDoesNotReuseAnOlderVersion() {
+        val settings = SettingsRepository(PromptTestSettings())
+        val first = settings.grantStablePreferenceAuthorization("role-a")
+        assertTrue(first > 0L)
+        assertEquals(first, settings.stablePreferenceAuthorizationVersion("role-a"))
+
+        settings.revokeStablePreferenceAuthorization("role-a")
+        assertEquals(0L, settings.stablePreferenceAuthorizationVersion("role-a"))
+
+        val second = settings.grantStablePreferenceAuthorization("role-a")
+        assertTrue(second > first, "re-enabling must create a fresh authorization version")
+        assertEquals(second, settings.stablePreferenceAuthorizationVersion("role-a"))
+        assertEquals(0L, settings.stablePreferenceAuthorizationVersion("role-b"))
+    }
+
+    @Test
     fun parseLayerForcesSourcePrivacyAndIgnoresModelChoice() {
         val rules = MemoryParseRules(
             SettingsRepository(PromptTestSettings()),

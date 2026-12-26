@@ -115,6 +115,13 @@ SELECT * FROM chat_messages WHERE id = ?;
 countMessagesBySession:
 SELECT COUNT(*) FROM chat_messages WHERE sessionId = ?;
 
+-- Filter before LIMIT so an excluded message cannot indefinitely block extraction.
+getMemoryWindow:
+SELECT * FROM chat_messages
+WHERE sessionId = ? AND id > ? AND id <= ? AND timestamp >= ?
+  AND type NOT IN ('system', 'send_failed', 'gift_reply_failed')
+ORDER BY id ASC LIMIT ?;
+
 getMessagesAfterCursor:
 SELECT * FROM chat_messages WHERE sessionId = ? AND id > ? AND timestamp >= ?
 ORDER BY id ASC LIMIT ?;

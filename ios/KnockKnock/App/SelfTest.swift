@@ -21,8 +21,9 @@ enum SelfTestLog {
     private static var lines: [String] = []
 
     static func add(_ message: String) {
-        NSLog("[KnockKnock][SelfTest] %@", message)
+        // 先检查开关，再构造/写出任何诊断日志。普通用户路径不得把聊天正文、提示词或错误详情送入系统日志。
         guard isEnabled else { return }
+        NSLog("[KnockKnock][SelfTest] %@", message)
         lock.lock()
         lines.append("\(timestamp()) \(message)")
         lock.unlock()

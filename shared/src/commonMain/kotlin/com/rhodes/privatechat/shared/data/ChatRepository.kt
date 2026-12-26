@@ -33,7 +33,7 @@ data class CoreDataRepairResult(
     val removedOrphanSessions: Int
 )
 
-class ChatRepository(private val wrapper: DatabaseWrapper, settings: SettingsRepository? = null) {
+class ChatRepository(private val wrapper: DatabaseWrapper, private val settings: SettingsRepository? = null) {
     val operators = OperatorRepository(wrapper)
     val sessions = SessionRepository(wrapper)
     val messages = MessageRepository(wrapper, settings)
@@ -141,6 +141,7 @@ class ChatRepository(private val wrapper: DatabaseWrapper, settings: SettingsRep
     suspend fun updatePinned(sessionId: String, pinned: Boolean) = sessions.updatePinned(sessionId, pinned)
     suspend fun deleteSession(id: String) = withContext(Dispatchers.Default) {
         purgeSessionData(id)
+        settings?.clearSessionContinuity(id)
         sessions.deleteSession(id)
     }
 
@@ -389,6 +390,10 @@ class ChatRepository(private val wrapper: DatabaseWrapper, settings: SettingsRep
             db.chatSessionsQueries.updateLastMessage("", 0L, sessionId)
             db.chatSessionsQueries.markSessionRead(sessionId)
         }
+        // Clearing a conversation keeps the shell session row but removes the
+        // continuity source marker. A later chat must not silently inherit the
+        // deleted scene's mode or source id.
+        settings?.clearSessionContinuity(sessionId)
     }
     suspend fun deleteMessage(id: Long) = messages.deleteMessage(id)
     /** Drops succeeded turns whose source message no longer exists (safe derived-data cleanup). */
@@ -556,6 +561,7 @@ class ChatRepository(private val wrapper: DatabaseWrapper, settings: SettingsRep
         }
         archives.deleteBySession(sessionId)
         archives.deleteHistoryBySession(sessionId)
+        settings?.clearSessionContinuity(sessionId)
     }
 
     /** Removes an operator's private and derived state before deleting the operator row. */

@@ -131,6 +131,56 @@ class CharacterDefinitionRepository(private val db: RhodesDatabase) {
         createVersion(characterId, updatedJson, source = CharacterDefinitionSource.MIGRATED, nowMs = nowMs, activate = true)
     }
 
+    /**
+     * Upgrade a known, untouched shipped profile after its first built-in release.
+     *
+     * Accepted histories are deliberately narrow:
+     * - one active BUILTIN row containing [previousShippedJson]; or
+     * - one original BUILTIN row plus the active MIGRATED row containing [previousShippedJson].
+     *
+     * Manual/imported edits, custom legacy prompts, disabled profiles, rollbacks to an older row,
+     * and histories with any extra revisions are left exactly as they are.
+     */
+    internal fun upgradeKnownBuiltinRevision(
+        characterId: String,
+        originalBuiltinJson: String,
+        previousShippedJson: String,
+        updatedJson: String,
+        expectedPrivatePrompt: String,
+        expectedGroupPrompt: String,
+        nowMs: Long,
+    ): CreateResult = db.transactionWithResult {
+        val history = listVersions(characterId)
+        val active = history.singleOrNull { it.isActive } ?: return@transactionWithResult CreateResult.HistoryExists
+        val privateHash = hashPrompt(expectedPrivatePrompt)
+        val groupHash = hashPrompt(expectedGroupPrompt)
+        if (q.getLegacyPrivatePrompt(characterId).executeAsOneOrNull() != expectedPrivatePrompt ||
+            q.getLegacyGroupPrompt(characterId).executeAsOneOrNull() != expectedGroupPrompt ||
+            active.profileJson != previousShippedJson ||
+            active.privatePromptHash != privateHash ||
+            active.groupPromptHash != groupHash ||
+            active.version != history.maxOf { it.version }) {
+            return@transactionWithResult CreateResult.HistoryExists
+        }
+
+        val knownLineage = when (history.size) {
+            1 -> active.version == 1L && active.source == CharacterDefinitionSource.BUILTIN
+            2 -> {
+                val original = history.singleOrNull { it.version != active.version }
+                active.source == CharacterDefinitionSource.MIGRATED &&
+                    original != null &&
+                    !original.isActive &&
+                    original.source == CharacterDefinitionSource.BUILTIN &&
+                    original.profileJson == originalBuiltinJson &&
+                    original.privatePromptHash == privateHash &&
+                    original.groupPromptHash == groupHash
+            }
+            else -> false
+        }
+        if (!knownLineage) return@transactionWithResult CreateResult.HistoryExists
+        createVersion(characterId, updatedJson, source = CharacterDefinitionSource.MIGRATED, nowMs = nowMs, activate = true)
+    }
+
     sealed interface CreateResult {
         data class Created(val record: CharacterDefinitionRecord) : CreateResult
         data class InvalidProfile(val error: DefinitionValidation.Invalid) : CreateResult

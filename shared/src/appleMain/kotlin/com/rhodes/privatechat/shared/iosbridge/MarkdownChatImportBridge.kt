@@ -8,6 +8,7 @@ import com.rhodes.privatechat.shared.backup.chatimport.MarkdownChatImportExcepti
 import com.rhodes.privatechat.shared.backup.chatimport.MarkdownChatImportLimits
 import com.rhodes.privatechat.shared.backup.chatimport.MarkdownChatImporter
 import com.rhodes.privatechat.shared.backup.chatimport.MarkdownChatParser
+import com.rhodes.privatechat.shared.backup.chatimport.isMarkdownImportTarget
 import com.rhodes.privatechat.shared.data.ChatRepository
 import com.rhodes.privatechat.shared.files.FileIo
 import com.rhodes.privatechat.shared.files.MediaDirectory
@@ -85,30 +86,51 @@ class MarkdownChatImportBridge internal constructor(
 
     // ------------------------------------------------------------------ 导入
 
+    /** 首页移除并不删除私聊；仍须显式区分这些目标，但不能展示它们的消息正文。 */
+    fun listImportTargets(onDone: (List<SessionDto>, String?) -> Unit) {
+        workScope.launch {
+            try {
+                val hidden = settingsRepo.hiddenIds
+                val targets = chatRepo.getAllSessionsSync().filter { it.isMarkdownImportTarget() }.map {
+                    if (it.id in hidden) it.copy(lastMessage = "已从首页移除").toDto() else it.toDto()
+                }
+                mainScope.launch { onDone(targets, null) }
+            } catch (t: Throwable) {
+                mainScope.launch { onDone(emptyList(), userMessage(t)) }
+            }
+        }
+    }
+
     /**
      * 导入解析结果。
-     * @param targetOperatorId 目标角色 id（空串 = 按解析出的角色名自动匹配 / 回退第一个角色）
+     * @param targetOperatorId 目标角色 id（设置页始终显式传入）
+     * @param targetSessionId 目标私聊 id；空串表示无既有私聊时新建，null 保持旧入口的唯一私聊自动复用
      * @param onDone 成功回传 [MarkdownChatImportInfoDto]；失败 error 为中文原因（单事务已回滚）
      */
     fun importMarkdown(
         handle: ParsedMarkdownHandle,
         targetOperatorId: String,
         onDone: (MarkdownChatImportInfoDto?, String?) -> Unit,
+    ) = importMarkdownToSession(handle, targetOperatorId, null, onDone)
+
+    /** null 仅用于旧入口（仅唯一目标可自动复用）；空串表示预览时没有私聊，只能新建。 */
+    fun importMarkdownToSession(
+        handle: ParsedMarkdownHandle,
+        targetOperatorId: String,
+        targetSessionId: String?,
+        onDone: (MarkdownChatImportInfoDto?, String?) -> Unit,
     ) {
         workScope.launch {
             try {
-                // 导入前记录 MAX(id)：导入器按「MAX(id)+1 起严格递增」分配消息 id（单事务内二次断言），
-                // 因此本次新增消息 id = [beforeMaxId+1, beforeMaxId+insertedMessages]，作为连续区间回传 UI。
-                // 用途：导入后已打开的私聊页 / 下次进入时能按 id 区间把「时间较早、不在首屏分页窗口内」的
-                // 导入记录直接取出来并入时间线（否则用户会以为导入失败——它们被更大的现有时间戳压到历史里）。
-                val beforeMaxId = currentMaxMessageId()
-                val outcome = importer.import(handle.document, targetOperatorId.ifBlank { null })
-                val insertedIds = if (outcome.insertedMessages > 0) {
-                    val firstId = (beforeMaxId ?: 0L) + 1L
+                val outcome = importer.import(
+                    handle.document, targetOperatorId.ifBlank { null },
+                    targetSessionId = targetSessionId?.takeUnless { it.isEmpty() },
+                    requireNewSession = targetSessionId == "",
+                )
+                // 使用实际落库的首条 ID，避免并发写入导致聊天页定位错位。
+                val insertedIds = outcome.firstInsertedId?.let { firstId ->
                     (0 until outcome.insertedMessages).map { firstId + it }
-                } else {
-                    emptyList()
-                }
+                }.orEmpty()
                 val info = MarkdownChatImportInfoDto(
                     sessionId = outcome.sessionId,
                     operatorId = outcome.operatorId,
@@ -125,15 +147,6 @@ class MarkdownChatImportBridge internal constructor(
                 mainScope.launch { onDone(null, userMessage(t)) }
             }
         }
-    }
-
-    /** 当前 `chat_messages.MAX(id)`（事务内读取，与导入器同一口径；无消息返回 null）。 */
-    private suspend fun currentMaxMessageId(): Long? {
-        var maxId: Long? = null
-        chatRepo.runRestoreTransaction {
-            maxId = chatMessagesQueries.getMaxId().executeAsOne().MAX
-        }
-        return maxId
     }
 
     /** 当前用户昵称（设置 `user_name`，默认「博士」）——供 UI 传给解析器判定 isMe。 */
@@ -223,8 +236,8 @@ class MarkdownChatImportBridge internal constructor(
                 check("parse isMe", document.messages[1].isMe && !document.messages[0].isMe)
 
                 // ---- 记忆导入前状态（用于清理/核对）----
-                val previousSession = chatRepo.getSession("session_${operator.id}")
-                    ?: chatRepo.getSessionByOperator(operator.id)
+                val previousSession = chatRepo.getAllSessionsSync()
+                    .firstOrNull { it.operatorId == operator.id && it.members.isBlank() }
                 sessionIdForCleanup = previousSession?.id ?: "session_${operator.id}"
                 createdSession = previousSession == null
                 originalSessionJson = previousSession?.let {
@@ -237,7 +250,10 @@ class MarkdownChatImportBridge internal constructor(
                 val preMax = previousMessages.maxOfOrNull { it.id } ?: 0L
 
                 // ---- 导入 ----
-                val outcome = importer.import(document, targetOperatorId = operator.id)
+                val outcome = importer.import(
+                    document, targetOperatorId = operator.id, targetSessionId = previousSession?.id,
+                    requireNewSession = previousSession == null,
+                )
                 check("import success", outcome.success)
                 check("import inserted", outcome.insertedMessages == 5, "inserted=${outcome.insertedMessages}")
                 check("import sessionId", outcome.sessionId == sessionIdForCleanup, outcome.sessionId)
@@ -260,7 +276,7 @@ class MarkdownChatImportBridge internal constructor(
                 check("db session lastMessage", sessionAfter?.lastMessage?.isNotEmpty() == true, sessionAfter?.lastMessage.orEmpty())
 
                 // ---- 重复导入：零新增 + 警告 ----
-                val second = importer.import(document, targetOperatorId = operator.id)
+                val second = importer.import(document, targetOperatorId = operator.id, targetSessionId = outcome.sessionId)
                 check("re-import inserted 0", second.insertedMessages == 0, "inserted=${second.insertedMessages}")
                 check("re-import deduped", second.skippedDuplicates == 5, "skipped=${second.skippedDuplicates}")
                 check("re-import warning", second.warning.isNotEmpty(), second.warning)

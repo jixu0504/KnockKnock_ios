@@ -1,12 +1,21 @@
 package com.rhodes.privatechat.shared.iosbridge
 
 import com.rhodes.privatechat.shared.data.ChatRepository
+import com.rhodes.privatechat.shared.domain.chat.SessionContinuityMode
+import com.rhodes.privatechat.shared.domain.chat.SessionContinuityPlanner
+import com.rhodes.privatechat.shared.domain.chat.SessionContinuityRequest
+import com.rhodes.privatechat.shared.domain.memory.MemoryBundleImportScope
 import com.rhodes.privatechat.shared.model.ChatSession
 import com.rhodes.privatechat.shared.model.Operator
+import com.rhodes.privatechat.shared.settings.SettingsRepository
 import kotlin.experimental.ExperimentalObjCName
 import kotlin.native.ObjCName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.datetime.Clock
+import platform.Foundation.NSUUID
 
 /**
  * 角色 / 关系网桥（真实 DB）：`operators` + `chat_sessions` + `relationships` + `memories`。
@@ -29,6 +38,7 @@ import kotlinx.coroutines.launch
 @ObjCName(swiftName = "RoleBridge")
 class RoleBridge internal constructor(
     private val chatRepo: ChatRepository,
+    private val settings: SettingsRepository,
     private val workScope: CoroutineScope,
     private val mainScope: CoroutineScope,
 ) {
@@ -119,12 +129,108 @@ class RoleBridge internal constructor(
             try {
                 val operator = chatRepo.operators.getOperator(operatorId)
                     ?: throw IllegalStateException("角色不存在：$operatorId")
-                val session = chatRepo.getOrCreateSession(operator.id, operator.name, operator.avatarUri)
+                val session = creationLock.withLock {
+                    chatRepo.getOrCreateSession(operator.id, operator.name, operator.avatarUri)
+                }
                 mainScope.launch { onResult(session.id, null) }
             } catch (t: Throwable) {
                 mainScope.launch { onResult(null, t.message ?: "创建会话失败") }
             }
         }
+    }
+
+    /** Create/open a private chat with an explicit continuity semantic.
+     * `new_scene` creates a clean session, `inherit_long_term` creates a new session while
+     * allowing completed shared experiences to be recalled, and `continue_original` returns
+     * the source session unchanged. Existing startChat remains backward compatible. */
+    fun startChatWithContinuity(
+        operatorId: String,
+        mode: String,
+        sourceSessionId: String,
+        onResult: (String?, String?) -> Unit,
+    ) {
+        workScope.launch {
+            try {
+                val id = openPrivateChat(operatorId, mode, sourceSessionId)
+                mainScope.launch { onResult(id, null) }
+            } catch (t: Throwable) {
+                mainScope.launch { onResult(null, t.message ?: "创建连续会话失败") }
+            }
+        }
+    }
+
+    /** Hidden conversations are only hidden on the home screen. They can still be
+     * deliberately resumed from this role, including imported conversations. */
+    fun listPrivateChats(operatorId: String, onResult: (List<SessionDto>, String?) -> Unit) {
+        workScope.launch {
+            try {
+                val items = privateChatSources(operatorId).map { it.toDto() }
+                mainScope.launch { onResult(items, null) }
+            } catch (t: Throwable) {
+                mainScope.launch { onResult(emptyList(), t.message ?: "读取原剧情失败") }
+            }
+        }
+    }
+
+    private fun ChatSession.isPrivateSource(): Boolean =
+        !operatorId.startsWith("group_") && !operatorId.startsWith("tmpgroup_") &&
+            MemoryBundleImportScope.privateSessionId(id, members) != null
+
+    internal suspend fun privateChatSources(operatorId: String): List<ChatSession> =
+        chatRepo.sessions.getAllSessionsSync()
+            .filter { it.operatorId == operatorId && it.isPrivateSource() }
+            .sortedWith(compareByDescending<ChatSession> { it.lastTime }.thenBy { it.id })
+
+    // Serialize the first stable-id selection with both chat creation entry points.
+    private val creationLock = Mutex()
+
+    internal suspend fun openPrivateChat(
+        operatorId: String,
+        mode: String,
+        sourceSessionId: String,
+    ): String = creationLock.withLock {
+        val operator = chatRepo.operators.getOperator(operatorId)
+            ?: throw IllegalStateException("角色不存在：$operatorId")
+        val parsed = when (mode.trim().lowercase()) {
+            "new_scene", "new", "全新剧情" -> SessionContinuityMode.NEW_SCENE
+            "inherit_long_term", "inherit", "继承长期认识" -> SessionContinuityMode.INHERIT_LONG_TERM
+            "continue_original", "continue", "延续原剧情" -> SessionContinuityMode.CONTINUE_ORIGINAL
+            else -> throw IllegalArgumentException("未知会话连续性语义：$mode")
+        }
+        val source = sourceSessionId.trim().ifEmpty { null }
+        if (parsed != SessionContinuityMode.NEW_SCENE) {
+            val existing = source?.let { chatRepo.sessions.getSession(it) }
+                ?: throw IllegalArgumentException("原剧情会话不存在，请重新选择")
+            require(existing.operatorId == operator.id && existing.isPrivateSource()) {
+                "请选择该角色的私聊"
+            }
+        }
+        val stable = "session_" + operator.id
+        val id = when {
+            parsed == SessionContinuityMode.CONTINUE_ORIGINAL -> requireNotNull(source)
+            parsed == SessionContinuityMode.NEW_SCENE &&
+                chatRepo.getSession(stable) == null && chatRepo.getSessionByOperator(operator.id) == null &&
+                settings.getMemoryTimelineEpoch(stable) == 0L && settings.getPrivateTurnState(stable) == null &&
+                chatRepo.countMessages(stable) == 0L -> stable
+            else -> stable + "_" + NSUUID().UUIDString.lowercase().replace("-", "")
+        }
+        val plan = SessionContinuityPlanner.plan(
+            SessionContinuityRequest(parsed, operator.id, id, source),
+        )
+        // Resuming must preserve the original chat mode, scene and inheritance policy.
+        plan.historySessionId?.let { return@withLock it }
+        chatRepo.insertSession(
+            ChatSession(
+                id = id,
+                operatorId = operator.id,
+                operatorName = operator.name,
+                avatarUri = operator.avatarUri,
+                mode = "online",
+                lastTime = Clock.System.now().toEpochMilliseconds(),
+            ),
+        )
+        settings.setSessionContinuity(id, parsed.name.lowercase(), source)
+        id
     }
 
     /**
@@ -175,6 +281,7 @@ class RoleBridge internal constructor(
     private fun pickSessions(sessions: List<ChatSession>): Map<String, ChatSession> {
         val picked = LinkedHashMap<String, ChatSession>()
         for (session in sessions) {
+            if (!session.isPrivateSource()) continue
             val stableId = "session_${session.operatorId}"
             val current = picked[session.operatorId]
             when {

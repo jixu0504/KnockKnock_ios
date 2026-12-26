@@ -9,6 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import platform.Foundation.NSUUID
+import platform.Foundation.NSTemporaryDirectory
 
 /**
  * M2-D · BehaviorDecisionRepository 真实 SQLite 测试（appleTest → macosArm64Test）。
@@ -22,6 +23,16 @@ class BehaviorDecisionSqlTest {
     private val t0 = 1_765_929_600_000L
 
     private fun newName(): String = "bd_test_${NSUUID().UUIDString}.db"
+
+    /** Keep file-backed tests independent of the process working directory. */
+    private fun openDriver(name: String = newName()): NativeSqliteDriver =
+        NativeSqliteDriver(
+            RhodesDatabase.Schema,
+            name,
+            onConfiguration = { config ->
+                config.copy(extendedConfig = config.extendedConfig.copy(basePath = NSTemporaryDirectory().trimEnd('/')))
+            },
+        )
 
     private fun queryStrings(driver: SqlDriver, sql: String, column: Int = 0): List<String> {
         val out = mutableListOf<String>()
@@ -85,7 +96,7 @@ class BehaviorDecisionSqlTest {
 
     @Test
     fun freshSchema39HasBehaviorDecisionsTableAndIndexes() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             assertEquals(39L, RhodesDatabase.Schema.version)
             assertEquals(39L, queryLong(driver, "PRAGMA user_version"))
@@ -110,7 +121,7 @@ class BehaviorDecisionSqlTest {
 
     @Test
     fun createProposedRoundTripAndQueries() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val db = RhodesDatabase(driver)
             val repo = BehaviorDecisionRepository(db)
@@ -141,7 +152,7 @@ class BehaviorDecisionSqlTest {
 
     @Test
     fun duplicateDecisionIdAndTurnKeyAreRejectedIdempotently() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = BehaviorDecisionRepository(RhodesDatabase(driver))
             val first = repo.createProposed(record("dec_1", turnId = "turn1")) as BehaviorDecisionRepository.InsertResult.Inserted
@@ -174,7 +185,7 @@ class BehaviorDecisionSqlTest {
 
     @Test
     fun finalizeProposedTransitionsAndTerminalImmutability() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = BehaviorDecisionRepository(RhodesDatabase(driver))
             repo.createProposed(record("dec_1", turnId = "turn1"))
@@ -218,7 +229,7 @@ class BehaviorDecisionSqlTest {
 
     @Test
     fun recoverStaleProposedMarksOnlyStaleRows() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = BehaviorDecisionRepository(RhodesDatabase(driver))
             repo.createProposed(record("dec_old", turnId = "t_old", createdAt = t0))
@@ -248,7 +259,7 @@ class BehaviorDecisionSqlTest {
 
     @Test
     fun listOrderingByCharacterAndTurn() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = BehaviorDecisionRepository(RhodesDatabase(driver))
             repo.createProposed(record("dec_b", turnId = "turnB", createdAt = t0 + 200))
@@ -264,7 +275,7 @@ class BehaviorDecisionSqlTest {
     @Test
     fun reopenDatabasePreservesDecisionsAndFinalizedState() {
         val name = newName()
-        val d1 = NativeSqliteDriver(RhodesDatabase.Schema, name)
+        val d1 = openDriver(name)
         try {
             val repo = BehaviorDecisionRepository(RhodesDatabase(d1))
             repo.createProposed(record("dec_1", turnId = "turn1"))
@@ -272,7 +283,7 @@ class BehaviorDecisionSqlTest {
         } finally {
             d1.close()
         }
-        val d2 = NativeSqliteDriver(RhodesDatabase.Schema, name)
+        val d2 = openDriver(name)
         try {
             assertEquals(39L, queryLong(d2, "PRAGMA user_version"), "重开仍为 39")
             val repo = BehaviorDecisionRepository(RhodesDatabase(d2))
@@ -295,7 +306,7 @@ class BehaviorDecisionSqlTest {
     @Test
     fun migration38To39CreatesTableAndPreservesStateEventsDefinitions() {
         val name = newName()
-        val d1 = NativeSqliteDriver(RhodesDatabase.Schema, name)
+        val d1 = openDriver(name)
         try {
             val db = RhodesDatabase(d1)
             var evN = 0
@@ -315,7 +326,7 @@ class BehaviorDecisionSqlTest {
         } finally {
             d1.close()
         }
-        val d2 = NativeSqliteDriver(RhodesDatabase.Schema, name)
+        val d2 = openDriver(name)
         try {
             assertEquals(39L, queryLong(d2, "PRAGMA user_version"), "38 → 39 自动迁移")
             val after = queryStrings(d2, "SELECT type || '|' || name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").toSet()
@@ -333,7 +344,7 @@ class BehaviorDecisionSqlTest {
             assertTrue(repo.createProposed(record("dec_mig", characterId = "c1")) is BehaviorDecisionRepository.InsertResult.Inserted)
             // 幂等重开
             d2.close()
-            val d3 = NativeSqliteDriver(RhodesDatabase.Schema, name)
+            val d3 = openDriver(name)
             try {
                 assertEquals(39L, queryLong(d3, "PRAGMA user_version"))
                 assertEquals("dec_mig", BehaviorDecisionRepository(RhodesDatabase(d3)).getByDecisionId("dec_mig")!!.decisionId)

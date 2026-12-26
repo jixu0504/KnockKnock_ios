@@ -5,6 +5,7 @@ import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.native.NativeSqliteDriver
 import com.rhodes.privatechat.shared.db.RhodesDatabase
 import platform.Foundation.NSUUID
+import platform.Foundation.NSTemporaryDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -19,6 +20,16 @@ class PlfSqlStoreTest {
 
     private fun newDriverName(): String = "plf_sql_test_${NSUUID().UUIDString}.db"
 
+    /** Keep file-backed tests independent of the process working directory. */
+    private fun openDriver(name: String = newDriverName()): NativeSqliteDriver =
+        NativeSqliteDriver(
+            RhodesDatabase.Schema,
+            name,
+            onConfiguration = { config ->
+                config.copy(extendedConfig = config.extendedConfig.copy(basePath = NSTemporaryDirectory().trimEnd('/')))
+            },
+        )
+
     private fun queryStrings(driver: SqlDriver, sql: String, column: Int = 0): List<String> {
         val out = mutableListOf<String>()
         driver.executeQuery(null, sql, { cursor ->
@@ -32,7 +43,7 @@ class PlfSqlStoreTest {
 
     @Test
     fun freshSchemaStampsVersion35AndCreatesPlfTables() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newDriverName())
+        val driver = openDriver()
         try {
             assertEquals(39L, RhodesDatabase.Schema.version, "38 个迁移文件 + 1 = schema 39（M2-D 38.sqm behavior_decisions）")
             val tables = queryStrings(driver, "SELECT name FROM sqlite_master WHERE type='table'").toSet()
@@ -55,7 +66,7 @@ class PlfSqlStoreTest {
 
     @Test
     fun sqlStoreRoundTripEvidenceTraceAndIdempotentRebuild() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newDriverName())
+        val driver = openDriver()
         try {
             val store = PlfSqlStore(RhodesDatabase(driver))
             val plf = PlfProfileService(store)

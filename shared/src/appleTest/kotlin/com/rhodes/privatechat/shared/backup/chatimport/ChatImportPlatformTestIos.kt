@@ -46,7 +46,17 @@ class ChatImportGoldenTestIos : ChatImportGoldenTest() {
     @OptIn(ExperimentalForeignApi::class)
     override fun createEnv(): TestChatImportEnv {
         val unique = "${platform.posix.getpid()}_${counter++}"
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, "chat_import_test_$unique.db")
+        // Keep the native golden tests hermetic. A relative on-disk path is not
+        // writable in some macOS/iOS test runners, which made every DB-backed
+        // import case fail before exercising the importer itself with
+        // SQLITE_CANTOPEN. The fixture is isolated per test process already;
+        // an in-memory database preserves the same schema/transaction behavior
+        // without relying on the runner's current directory.
+        val driver = NativeSqliteDriver(
+            RhodesDatabase.Schema,
+            "chat_import_test_$unique.db",
+            onConfiguration = { it.copy(inMemory = true) },
+        )
         RhodesDatabase.Schema.create(driver)
         val database = RhodesDatabase(driver)
         val suiteName = "chat_import_test_$unique"
@@ -69,7 +79,15 @@ class OperatorCardTestIos : OperatorCardTest() {
     @OptIn(ExperimentalForeignApi::class)
     override fun createEnv(): TestChatImportEnv {
         val unique = "${platform.posix.getpid()}_opcard_${counter++}"
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, "operator_card_test_$unique.db")
+        // Operator-card import tests use the same hermetic native host as the
+        // ZIP/Markdown import tests. A relative database name is not writable
+        // in every macOS runner and turns importer failures into SQLITE_CANTOPEN
+        // before the import path is exercised.
+        val driver = NativeSqliteDriver(
+            RhodesDatabase.Schema,
+            "operator_card_test_$unique.db",
+            onConfiguration = { it.copy(inMemory = true) },
+        )
         RhodesDatabase.Schema.create(driver)
         val database = RhodesDatabase(driver)
         val suiteName = "operator_card_test_$unique"
@@ -92,7 +110,13 @@ class BackupRestoreCompletionTestIos : BackupRestoreCompletionTest() {
     @OptIn(ExperimentalForeignApi::class)
     override fun createEnv(): TestBackupEnv {
         val unique = "${platform.posix.getpid()}_${counter++}"
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, "completion_test_$unique.db")
+        // Keep completion/restore tests hermetic as well. The test contract is
+        // schema and transaction behavior; it does not require a filesystem DB.
+        val driver = NativeSqliteDriver(
+            RhodesDatabase.Schema,
+            "completion_test_$unique.db",
+            onConfiguration = { it.copy(inMemory = true) },
+        )
         RhodesDatabase.Schema.create(driver)
         val database = RhodesDatabase(driver)
         val suiteName = "completion_test_$unique"

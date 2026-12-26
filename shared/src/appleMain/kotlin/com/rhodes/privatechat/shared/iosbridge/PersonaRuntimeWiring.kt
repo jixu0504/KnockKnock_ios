@@ -80,6 +80,15 @@ internal fun operaImpressionsSource(db: RhodesDatabase): PersonaImpressionSource
     val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
     val edited = repo.editedIds(ids)
     val refs = repo.visibleEvidence(ids, now)
+    // Reviewed memory bundles are intentionally stored as MANUAL_MEMORY, but their
+    // evidence is still private to the target chat. Allow only the explicit bundle
+    // namespace here; arbitrary manual memories must not become a wildcard source.
+    fun isAllowedPrivateEvidence(row: com.rhodes.privatechat.shared.data.Impression, ref: com.rhodes.privatechat.shared.data.ImpressionMemoryRef): Boolean {
+        if (request.surface != PersonaContextSurface.PRIVATE || request.sessionId.isBlank()) return false
+        if (ref.sessionId != request.sessionId || ref.observedAt > now) return false
+        return ref.sourceKind == "PRIVATE_CHAT" ||
+            (ref.sourceKind == "MANUAL_MEMORY" && row.factKey.startsWith("bundle:"))
+    }
     val readings = if (request.surface == PersonaContextSurface.PRIVATE && request.sessionId.isNotBlank())
         repo.readings(rows, refs, edited, now, request.sessionId) else emptyMap()
     rows.mapNotNull { row ->
@@ -88,15 +97,15 @@ internal fun operaImpressionsSource(db: RhodesDatabase): PersonaImpressionSource
         if (reading?.stage in setOf("旧印象", "已发生变化", "以人工确认为准")) return@mapNotNull null
         if (((row.factKey.startsWith("fact:") || row.factKey.startsWith("legacy:")) && row.evidenceCount > 0) || row.id in refs) {
             if (request.surface != PersonaContextSurface.PRIVATE || request.sessionId.isBlank() ||
-                refs[row.id].orEmpty().none { it.sessionId == request.sessionId && it.sourceKind == "PRIVATE_CHAT" && it.observedAt <= now }) return@mapNotNull null
+                refs[row.id].orEmpty().none { isAllowedPrivateEvidence(row, it) }) return@mapNotNull null
         }
         if ((row.id in edited || row.status == "frozen") &&
-            refs[row.id].orEmpty().any { it.sessionId != request.sessionId || it.sourceKind != "PRIVATE_CHAT" || it.observedAt > now })
+            refs[row.id].orEmpty().any { !isAllowedPrivateEvidence(row, it) })
             return@mapNotNull null
         // Never pass a private aggregate to a group, or borrow a different session's evidence.
         val value = reading?.text ?: if (aggregate) {
             if (request.surface != PersonaContextSurface.PRIVATE || request.sessionId.isBlank()) return@mapNotNull null
-            val texts = refs[row.id].orEmpty().filter { it.sessionId == request.sessionId && it.sourceKind == "PRIVATE_CHAT" && it.observedAt <= now }.map { it.content }
+            val texts = refs[row.id].orEmpty().filter { isAllowedPrivateEvidence(row, it) }.map { it.content }
             if (texts.isEmpty()) return@mapNotNull null
             ImpressionNarrative.resolve(row.value, row.id in edited, row.status == "frozen", texts)
                 .takeUnless { it == ImpressionNarrative.unavailable } ?: return@mapNotNull null

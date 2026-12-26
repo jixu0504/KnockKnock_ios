@@ -12,6 +12,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import platform.Foundation.NSUUID
+import platform.Foundation.NSTemporaryDirectory
 
 /**
  * M2-B-01 · Character Runtime 状态持久化真实 SQLite 路径测试（appleTest → macosArm64Test）。
@@ -30,6 +31,16 @@ class CharacterStateSqlTest {
     private val d = 86_400_000L
 
     private fun newName(): String = "cs_test_${NSUUID().UUIDString}.db"
+
+    /** Keep file-backed tests independent of the process working directory. */
+    private fun openDriver(name: String = newName()): NativeSqliteDriver =
+        NativeSqliteDriver(
+            RhodesDatabase.Schema,
+            name,
+            onConfiguration = { config ->
+                config.copy(extendedConfig = config.extendedConfig.copy(basePath = NSTemporaryDirectory().trimEnd('/')))
+            },
+        )
 
     private fun assertClose(expected: Double, actual: Double, eps: Double = 1e-6, msg: String = "") {
         assertTrue(abs(expected - actual) <= eps, "$msg expected $expected but was $actual")
@@ -108,7 +119,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun freshSchema39HasRuntimeTablesAndIndexes() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             assertEquals(39L, RhodesDatabase.Schema.version, "38 个迁移 + 1 = 39（M2-D 38.sqm）")
             assertEquals(39L, queryLong(driver, "PRAGMA user_version"))
@@ -130,7 +141,7 @@ class CharacterStateSqlTest {
         var beforeObjects: Set<String>
         var defProfile: String
         var defHash: String
-        val d1 = NativeSqliteDriver(RhodesDatabase.Schema, name)
+        val d1 = openDriver(name)
         try {
             seedOperator(d1, "op_m", legacyPrivate, legacyGroup)
             val db = RhodesDatabase(d1)
@@ -146,7 +157,7 @@ class CharacterStateSqlTest {
         } finally {
             d1.close()
         }
-        val d2 = NativeSqliteDriver(RhodesDatabase.Schema, name)
+        val d2 = openDriver(name)
         try {
             assertEquals(39L, queryLong(d2, "PRAGMA user_version"), "36 → 39 自动迁移后 user_version")
             val after = objectNames(d2)
@@ -185,7 +196,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun migrationsRunIndividuallyFrom36To37And37To38() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             seedOperator(driver, "op_i", "原文")
             dropM2bObjects(driver)
@@ -211,7 +222,7 @@ class CharacterStateSqlTest {
     @Test
     fun reopenAfterMigrationIsIdempotent() {
         val name = newName()
-        val d1 = NativeSqliteDriver(RhodesDatabase.Schema, name)
+        val d1 = openDriver(name)
         var eventsCount: Long
         var stateRev: Long
         var energy: Double
@@ -222,7 +233,7 @@ class CharacterStateSqlTest {
         } finally {
             d1.close()
         }
-        val d2 = NativeSqliteDriver(RhodesDatabase.Schema, name)
+        val d2 = openDriver(name)
         try {
             assertEquals(39L, queryLong(d2, "PRAGMA user_version"))
             val repo = counterRepo(RhodesDatabase(d2))
@@ -239,7 +250,7 @@ class CharacterStateSqlTest {
         } finally {
             d2.close()
         }
-        val d3 = NativeSqliteDriver(RhodesDatabase.Schema, name)
+        val d3 = openDriver(name)
         try {
             assertEquals(39L, queryLong(d3, "PRAGMA user_version"), "重开仍为 39（不重复迁移）")
             val tables = queryStrings(d3, "SELECT name FROM sqlite_master WHERE type='table'").toSet()
@@ -260,7 +271,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun initializeWritesStateAndInitEventAtomically() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             val res = repo.initialize("c1", t0) as CharacterStateRepository.InitStateResult.Initialized
@@ -298,7 +309,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun applyWritesEventWithDedupeKeyAndDecaySpan() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             repo.initialize("c1", t0)
@@ -342,7 +353,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun dedupeReturnsAlreadyAppliedAndDoesNotWrite() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             repo.initialize("c1", t0)
@@ -373,7 +384,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun invalidRequestsRejectedWithoutAnyWrite() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             // Decision-01：首次写自动 bootstrap；但无效请求必须整体回滚（不留下 init 快照/事件）
@@ -414,7 +425,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun normalDecayCapsSpanAt24hAndClockRollbackDoesNotDecay() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             repo.initialize("c1", t0)
@@ -453,7 +464,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun longOfflineEntersProtectionAndFreezesDecay() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             repo.initialize("c1", t0)
@@ -496,7 +507,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun autoExitFromProtectionAppliesNormalSpanAfterClockRestored() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             repo.initialize("c1", t0)
@@ -536,7 +547,7 @@ class CharacterStateSqlTest {
             assertEquals(t0, r.state.anomalyAnchorAt)
             return repo
         }
-        val dA = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val dA = openDriver()
         try {
             val repo = protect(dA)
             val res = repo.applyGlobal("c1", listOf(StateChangeRequest(kind = EventKinds.ENERGY_CHANGE, energyDelta = 0.0)), t0 + 72 * h)
@@ -546,7 +557,7 @@ class CharacterStateSqlTest {
         } finally {
             dA.close()
         }
-        val dB = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val dB = openDriver()
         try {
             val repo = protect(dB)
             val res = repo.applyGlobal("c1", listOf(StateChangeRequest(kind = EventKinds.ENERGY_CHANGE, energyDelta = 0.0)), t0 + 72 * h + 1)
@@ -561,7 +572,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun userConfirmExitIsMetadataOnlyAndIdempotent() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             repo.initialize("c1", t0)
@@ -603,7 +614,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun confirmRefusedWhenClockBehindLastDecayAt() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             repo.initialize("c1", t0)
@@ -629,7 +640,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun discardedAccumulatesAcrossEpisodesAndLastDecayAtIsMonotonic() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             repo.initialize("c1", t0)
@@ -666,7 +677,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun conditionalUpdateFailureRollsBackWholeTransactionAndRetries() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             repo.initialize("c1", t0)
@@ -696,7 +707,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun nonConflictDatabaseErrorIsNotReportedAsConflict() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             repo.initialize("c1", t0)
@@ -715,7 +726,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun sessionStateIsIsolatedFromGlobalAndHasOwnRevision() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             repo.initialize("c1", t0)
@@ -772,7 +783,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun sessionTimeProtectionAndConfirmExit() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             repo.initializeSession("c1", "s1", t0)
@@ -810,7 +821,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun multiRevisionReplayMatchesSnapshotAndDetectsCorruption() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             repo.initialize("c1", t0)
@@ -870,7 +881,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun globalResetReplaysAndResetEventMetadataIsNormalized() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             repo.initialize("c1", t0)
@@ -930,7 +941,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun sessionResetReplaysAndMetadataIsNormalized() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             repo.initializeSession("c1", "s1", t0)
@@ -973,7 +984,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun readUsesFullElapsedWithout24hCapOrFreeze() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             repo.initialize("c1", t0)
@@ -1012,7 +1023,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun protectedReadDoesNotPrematurelyAutoExitAndIsReadOnly() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             repo.initialize("c1", t0)
@@ -1051,7 +1062,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun readDefaultStateWhenMissingIsReadOnly() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             val g = repo.readGlobal("c1", t0)
@@ -1080,7 +1091,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun readMatchesReplayCurrentForNormalState() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             repo.initialize("c1", t0)
@@ -1102,7 +1113,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun partialDuplicateIsRejectedWithoutAnyWrite() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             repo.initialize("c1", t0)
@@ -1156,7 +1167,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun partialDuplicateSessionIsRejectedWithoutAnyWrite() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             repo.initializeSession("c1", "s1", t0)
@@ -1198,7 +1209,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun firstGlobalWriteBootstrapsSnapshotAndInitEventInSameTransaction() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             val res = repo.applyGlobal(
@@ -1235,7 +1246,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun firstSessionWriteBootstrapsSessionSnapshotAndInitEvent() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             val res = repo.applySession(
@@ -1265,7 +1276,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun firstResetBootstrapsInitRevisionThenSeparateResetRevision() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             val res = repo.applyGlobal(
@@ -1297,7 +1308,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun invalidFirstWriteRollsBackBootstrapCompletely() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             val bad = repo.applyGlobal("c1", listOf(StateChangeRequest(kind = EventKinds.ENERGY_CHANGE, energyDelta = 0.5)), t0)
@@ -1328,7 +1339,7 @@ class CharacterStateSqlTest {
 
     @Test
     fun explicitInitializeThenApplyUsesNormalPathAndStaysIdempotent() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val repo = counterRepo(RhodesDatabase(driver))
             assertTrue(repo.initialize("c1", t0) is CharacterStateRepository.InitStateResult.Initialized)

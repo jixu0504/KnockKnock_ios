@@ -253,7 +253,9 @@ class PersonaContextPromptIntegrationTest {
         val report = assertNotNull(wired.build(request()).let { wired.lastAssemblyReport })
         val segment = report.segments.first { it.id == "persona.traits" }
         assertTrue(segment.included)
-        assertTrue(segment.chars <= 520, "persona.traits chars=${segment.chars} 不得超过 maxChars")
+        // persona.traits has its own 900-character budget; 520 is the
+        // impression.context budget and must not be applied across segments.
+        assertTrue(segment.chars <= 900, "persona.traits chars=${segment.chars} 不得超过 maxChars")
         val system = wired.build(request()).first { it.role == "system" }.content
         assertFalse(system.contains("SQLITE_ERROR") || system.contains("memory_read_failed") || system.contains("/Users/private"))
     }

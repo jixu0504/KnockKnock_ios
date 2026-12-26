@@ -59,6 +59,8 @@ struct MemoryListView: View {
     @State private var selectedMemory: MemoryRecord?
     /// 手动添加记忆（自定义记忆）表单
     @State private var showCustomMemory = false
+    /// 审核过的 JSON 记忆包导入
+    @State private var showMemoryBundleImporter = false
 
     private let pageSize = 30
 
@@ -96,6 +98,8 @@ struct MemoryListView: View {
                     headerPanel
                         .memoryListRow()
                     healthPanel
+                        .memoryListRow()
+                    stablePreferencePanel
                         .memoryListRow()
                     filterPanel
                         .memoryListRow()
@@ -189,6 +193,10 @@ struct MemoryListView: View {
             }
             .environmentObject(environment)
         }
+        .sheet(isPresented: $showMemoryBundleImporter) {
+            MemoryBundleImportView()
+                .environmentObject(environment)
+        }
         .knockConfirmDialog(
             isPresented: Binding(
                 get: { pendingDelete != nil },
@@ -271,6 +279,18 @@ struct MemoryListView: View {
                 }
                 Spacer(minLength: KnockTokens.spacingS)
                 Button {
+                    showMemoryBundleImporter = true
+                } label: {
+                    Image(systemName: "square.and.arrow.down")
+                        .font(.system(size: 15, weight: .heavy))
+                        .foregroundStyle(KnockTokens.textPrimary)
+                        .frame(width: 36, height: 36)
+                        .background(Circle().fill(KnockTokens.plusCircle))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("导入记忆包")
+                .accessibilityIdentifier("memory-bundle-import")
+                Button {
                     showCustomMemory = true
                     SelfTestLog.add("memory mgmt open custom memory sheet")
                 } label: {
@@ -333,6 +353,31 @@ struct MemoryListView: View {
             }
             .tint(KnockTokens.textPrimary)
         }
+    }
+
+    private var stablePreferencePanel: some View {
+        NavigationLink {
+            StablePreferenceAuthorizationView()
+                .environmentObject(environment)
+        } label: {
+            KnockPanel {
+                HStack(spacing: KnockTokens.spacingS) {
+                    Image(systemName: "person.crop.circle.badge.checkmark")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(KnockTokens.textSecondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        KnockText("跨会话偏好授权", role: .rowTitle, lineLimit: 1)
+                        KnockText("按角色选择是否沿用普通稳定偏好", role: .caption, color: KnockTokens.textSecondary, lineLimit: 2)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(KnockTokens.textTertiary)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("memory-stable-preference-authorization")
     }
 
     /// 面向用户的摘要：不再直接展示“缺失/漂移”等内部计数。

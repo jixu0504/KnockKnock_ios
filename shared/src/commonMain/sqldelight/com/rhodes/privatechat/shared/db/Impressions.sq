@@ -69,6 +69,12 @@ markEvidence:
 UPDATE impressions SET evidenceCount = evidenceCount + ?, lastConfirmedAt = ?, updatedAt = ?
 WHERE id = ?;
 
+-- Imported impressions mirror the number of linked bundle-memory evidence rows. Update only
+-- when the count changed so retrying an import remains observably idempotent.
+setImportedEvidenceCountIfChanged:
+UPDATE impressions SET evidenceCount = ?, updatedAt = ?
+WHERE id = ? AND evidenceCount != ?;
+
 listAllForOwner:
 SELECT id, ownerType, ownerId, characterId, layer, subject, predicate, value AS valueText, polarity, factKey,
        confidence, tone, evidenceCount, firstSeenAt, lastConfirmedAt, status, updatedAt
@@ -149,6 +155,18 @@ UPDATE impressions SET value = ?, updatedAt = ? WHERE id = ?;
 
 updateStatusById:
 UPDATE impressions SET status = ?, updatedAt = ? WHERE id = ?;
+
+rejectIfNoActiveEvidence:
+UPDATE impressions SET status = 'rejected', updatedAt = ?
+WHERE id = ? AND status = 'active'
+  AND NOT EXISTS (SELECT 1 FROM impression_history h WHERE h.impressionId = impressions.id AND h.action = 'edit')
+  AND NOT EXISTS (
+    SELECT 1 FROM memory_impression_evidence e
+    JOIN memory_items m ON m.id = e.memoryId
+    WHERE e.impressionId = impressions.id
+      AND m.status = 'active'
+      AND m.expiresAt > ?
+  );
 
 -- 证据展示：memory_items 正文摘要与会话 id（记忆已删除时 content/sessionId 为空）。
 selectMemoryRefs:

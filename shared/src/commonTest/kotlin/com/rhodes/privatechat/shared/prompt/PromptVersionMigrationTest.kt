@@ -62,6 +62,27 @@ class PromptVersionMigrationTest {
         assertEquals("默认在线", r.resolvePromptTemplate("private", "online", "默认在线", 39))
     }
 
+    @Test
+    fun optimizedPrivateDirectorTemplateOverridesCustomOnceAndKeepsBackup() {
+        val store = PromptTestSettings()
+        val r = repo(store)
+        store.putString("prompt_private_director", "旧的自定义导演模板")
+        store.putBoolean("prompt_private_director_custom", true)
+        store.putInt("prompt_private_director_version", 41)
+
+        val resolved = r.resolvePromptTemplate("private", "director", "新版导演模板", 42)
+
+        assertEquals("新版导演模板", resolved)
+        assertEquals("新版导演模板", store.getString("prompt_private_director", ""))
+        assertFalse(store.getBoolean("prompt_private_director_custom", true))
+        assertEquals("旧的自定义导演模板", store.getString("prompt_private_director_backup_v42", ""))
+        assertEquals(42, store.getInt("prompt_private_director_optimized_migration", 0))
+
+        store.putString("prompt_private_director", "用户后来保存的模板")
+        store.putBoolean("prompt_private_director_custom", true)
+        assertEquals("用户后来保存的模板", r.resolvePromptTemplate("private", "director", "新版导演模板", 42))
+    }
+
     // ---- 契约 4：保存 = 值 + _custom=true + _version=VERSION 三键 ----
 
     @Test
@@ -81,7 +102,7 @@ class PromptVersionMigrationTest {
         assertEquals("离线模板", store.getString("prompt_private_offline", ""))
         assertTrue(store.getBoolean("prompt_private_offline_custom", false))
         assertEquals(PromptTemplates.VERSION, store.getInt("prompt_private_offline_version", 0))
-        assertEquals(41, PromptTemplates.VERSION)
+        assertEquals(42, PromptTemplates.VERSION)
     }
 
     @Test

@@ -26,8 +26,18 @@ class BackupFullSettingsRestorer(
     }
 
     /** 待 apply 的设置值：全量（settings 选中）或角色局部子集（未选中但恢复角色/会话）。 */
-    fun select(values: Map<String, String>, full: Boolean): Map<String, String> =
-        if (full) values else values.filterKeys(::isRoleLocalKey)
+    fun select(
+        values: Map<String, String>,
+        full: Boolean,
+        restoredSessionIds: Set<String> = emptySet(),
+    ): Map<String, String> = if (full) values else values.filterKeys { key ->
+        isRoleLocalKey(key) || sessionContinuitySessionId(key)?.let { it in restoredSessionIds } == true
+    }
+
+    /** Chat-scoped continuity travels with selected chats even when global settings are excluded. */
+    fun clearSessionContinuity(settings: SettingsRepository, sessionIds: Set<String>) {
+        sessionIds.forEach(settings::clearSessionContinuity)
+    }
 
     fun apply(settings: SettingsRepository, values: Map<String, String>) {
         if (values.isNotEmpty()) portable.apply(settings, values)
@@ -43,4 +53,10 @@ class BackupFullSettingsRestorer(
         key.startsWith("operator_prompt_slot_") || key.startsWith("msg_") || key.startsWith("dyn_") ||
             key.startsWith("voice_volume_") || key.startsWith("chat_tts_") || key.startsWith("bg_") ||
             key.startsWith("diary_read_at_") || key.startsWith("last_mode_") || key.startsWith("gbg_")
+
+    private fun sessionContinuitySessionId(key: String): String? = when {
+        key.startsWith("session_continuity_mode_") -> key.removePrefix("session_continuity_mode_").takeIf { it.isNotBlank() }
+        key.startsWith("session_continuity_source_") -> key.removePrefix("session_continuity_source_").takeIf { it.isNotBlank() }
+        else -> null
+    }
 }

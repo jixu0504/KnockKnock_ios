@@ -1,6 +1,6 @@
 //
 //  NewChatView.swift
-//  新建聊天入口（P1 视觉重写，业务逻辑零改动）。
+//  新建聊天入口（全新剧情、继承长期认识、延续原剧情）。
 //
 //  设计依据：docs/敲敲UI改版计划书-v1.1.md：
 //  - 黑底 + 斜切迷彩；顶栏自绘 `KnockHeader`（返回胶囊 + 左对齐 heavy 标题），隐藏系统导航栏；
@@ -8,10 +8,7 @@
 //    左 44pt 头像、角色名 heavy、身份副标题、右「已有会话」角标 / 聊天图标）；
 //  - 空态/错误态用 `KnockEmptyState`（E M P T Y 宽字距 pill）。
 //
-//  能力保留：角色来自 shared `RoleBridge`（真实 operators 表），已存在会话的角色可直接进入；
-//  路径与角色详情页「开始聊天」完全一致：RoleBridge.startChat（session_<operatorId>）→
-//  AppRouter.openChat(sessionId:)；`SelfTestLog` 打点原样保留。
-//
+//  角色与可选私聊来自 RoleBridge；延续原剧情时精确打开所选会话。
 
 import SwiftUI
 
@@ -26,6 +23,8 @@ struct NewChatView: View {
     @State private var errorText: String?
     @State private var busyRoleId: String?
     @State private var actionError: String?
+    @State private var continuityRole: RoleItem?
+    @State private var privateChats: [SessionItem] = []
 
     private var filteredRoles: [RoleItem] {
         let keyword = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -63,6 +62,36 @@ struct NewChatView: View {
         }
         .knockHideToolbar()
         .task { await reload() }
+        .confirmationDialog(
+            "选择会话连续性",
+            isPresented: Binding(
+                get: { continuityRole != nil },
+                set: { if !$0 { continuityRole = nil } },
+            ),
+            titleVisibility: .visible,
+        ) {
+            if let role = continuityRole {
+                Button("全新剧情") { Task { await start(role, mode: "new_scene") } }
+                if let latest = privateChats.first {
+                    // Inheritance covers the role's completed experiences, not one transcript.
+                    Button("继承长期认识") {
+                        Task { await start(role, mode: "inherit_long_term", source: latest.id) }
+                    }
+                    ForEach(privateChats) { chat in
+                        Button(resumeLabel(for: chat)) {
+                            Task { await start(role, mode: "continue_original", source: chat.id) }
+                        }
+                    }
+                }
+            }
+            Button("取消", role: .cancel) { continuityRole = nil }
+        } message: {
+            if let role = continuityRole {
+                Text(privateChats.isEmpty
+                    ? "这是你与\(role.name)的第一段剧情。"
+                    : "全新剧情从头开始。继承长期认识会保留与\(role.name)已完成的共同经历，不带入聊天记录。延续原剧情则直接回到所选私聊。")
+            }
+        }
     }
 
     // MARK: - 顶栏
@@ -110,7 +139,7 @@ struct NewChatView: View {
             VStack(alignment: .leading, spacing: KnockTokens.spacingXXS) {
                 KnockText("选择一位角色开始对话", role: .rowTitle, lineLimit: 1)
                 KnockText(
-                    "已有会话的角色会直接打开；其余会创建 stable 会话 session_<id>",
+                    "选择全新剧情、继承长期认识，或继续原剧情；已有会话不会被覆盖",
                     role: .caption,
                     color: KnockTokens.textSecondary,
                     lineLimit: 2
@@ -230,7 +259,7 @@ struct NewChatView: View {
         }
     }
 
-    // MARK: - 逻辑（与改版前一致）
+    // MARK: - 会话选择
 
     private func reload() async {
         isLoading = true
@@ -247,23 +276,43 @@ struct NewChatView: View {
     }
 
     private func pick(_ role: RoleItem) async {
+        guard busyRoleId == nil else { return }
+        busyRoleId = role.id
+        defer { busyRoleId = nil }
         actionError = nil
-        if role.hasSession {
-            SelfTestLog.add("new chat open existing role=\(role.id) session=\(role.sessionId)")
-            router.openChat(sessionId: role.sessionId)
-            return
+        switch await environment.bridge.loadPrivateChats(operatorId: role.id) {
+        case .success(let chats):
+            privateChats = chats
+            continuityRole = role
+        case .failure(let error):
+            actionError = error.message
         }
+    }
+
+    private func resumeLabel(for chat: SessionItem) -> String {
+        guard privateChats.count > 1 else { return "延续原剧情" }
+        let preview = chat.lastMessage.split(whereSeparator: { $0.isNewline }).first?.prefix(18) ?? "暂无消息"
+        return "延续原剧情 · \(chat.modeText) \(chat.lastTimeText) · \(preview)"
+    }
+
+    private func start(_ role: RoleItem, mode: String, source: String = "") async {
+        guard busyRoleId == nil else { return }
+        continuityRole = nil
 
         busyRoleId = role.id
         defer { busyRoleId = nil }
 
-        switch await environment.bridge.startChat(operatorId: role.id) {
+        switch await environment.bridge.startChatWithContinuity(
+            operatorId: role.id,
+            mode: mode,
+            sourceSessionId: source,
+        ) {
         case .success(let sessionId):
-            SelfTestLog.add("new chat created role=\(role.id) session=\(sessionId)")
+            SelfTestLog.add("new chat created role=\(role.id) mode=\(mode) session=\(sessionId)")
             router.openChat(sessionId: sessionId)
         case .failure(let error):
             actionError = error.message
-            SelfTestLog.add("new chat create failed role=\(role.id) error=\(error.message)")
+            SelfTestLog.add("new chat create failed role=\(role.id) mode=\(mode) error=\(error.message)")
         }
     }
 }

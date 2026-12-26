@@ -615,6 +615,44 @@ final class AppGraphClient {
             }
         }
     }
+
+    /// Includes imported and home-hidden conversations; the bridge validates private membership.
+    func loadPrivateChats(operatorId: String) async -> Result<[SessionItem], BridgeError> {
+        await withCheckedContinuation { continuation in
+            graph.roles().listPrivateChats(operatorId: operatorId) { dtos, error in
+                assertMainQueue()
+                if let error {
+                    continuation.resume(returning: .failure(BridgeError(message: error)))
+                } else {
+                    continuation.resume(returning: .success(dtos.map(SessionItem.init(dto:))))
+                }
+            }
+        }
+    }
+
+    /// 创建带明确连续性语义的私聊：全新剧情 / 继承长期认识 / 延续原剧情。
+    func startChatWithContinuity(
+        operatorId: String,
+        mode: String,
+        sourceSessionId: String = "",
+    ) async -> Result<String, BridgeError> {
+        await withCheckedContinuation { continuation in
+            graph.roles().startChatWithContinuity(
+                operatorId: operatorId,
+                mode: mode,
+                sourceSessionId: sourceSessionId,
+            ) { sessionId, error in
+                assertMainQueue()
+                if let error {
+                    continuation.resume(returning: .failure(BridgeError(message: error)))
+                } else if let sessionId {
+                    continuation.resume(returning: .success(sessionId))
+                } else {
+                    continuation.resume(returning: .failure(BridgeError(message: "创建连续会话失败")))
+                }
+            }
+        }
+    }
 }
 
 // MARK: - 角色 / 关系网 Swift 模型（与 Shared RoleDto / RelationDto 一一对应）

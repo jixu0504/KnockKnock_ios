@@ -51,14 +51,25 @@ class PromptCacheLayerTest {
 
     @Test
     fun privateBehaviorDoesNotTreatIntentGuessAsUserFact() {
-        val behavior = PromptModuleDefaults.behavior("private", "online")
-        assertTrue(behavior.contains("不得把推测伪装成事实"))
-        assertTrue(behavior.contains("【私聊回合状态】"))
-        assertTrue(behavior.contains("【本轮增量】"))
-        assertTrue(behavior.contains("连续性不等于重复"))
-        assertTrue(behavior.contains("【未收束事项】"))
-        assertTrue(behavior.contains("【亲密互动】"))
-        assertTrue(behavior.contains("不得只换词重复"))
+        val behavior = PromptModuleDefaults.behavior("private", "online", v2 = true)
+        assertTrue(behavior.contains("对情绪的理解允许不确定和被纠正"))
+        assertTrue(behavior.contains("邀约、愿望、假设和准备不等于到场或完成"))
+        assertTrue(behavior.contains("回合状态字段只记本轮有依据的主线"))
+        assertTrue(PromptModuleDefaults.intimacy("private", "online").contains("【亲密与成人主题（NSFW）】"))
+        assertTrue(behavior.contains("避免换词重放"))
+    }
+
+    @Test
+    fun v2PrivateBehaviorExposesAdultIntimacyModule() {
+        val director = PromptModuleDefaults.intimacy("private", "director")
+        assertTrue(director.contains("【亲密与成人主题（NSFW）】"))
+        assertTrue(director.contains("宽松的互动参考，不是流程或逐轮任务"))
+        assertTrue(director.contains("不必主动把普通对话引向亲密主题"))
+        assertTrue(director.contains("不必每次确认或解释"))
+        assertTrue(director.contains("不替用户补写未给出的行动或感受"))
+        assertTrue(director.contains("用户是场外导演"))
+
+        assertEquals("", PromptModuleDefaults.intimacy("group", "director"))
     }
 
     @Test
@@ -101,9 +112,9 @@ class PromptCacheLayerTest {
     @Test
     fun directorGuidancePrefersConciseCharacterfulNarration() {
         val guidance = PromptModuleDefaults.behavior("private", "director", v2 = true)
-        assertTrue(guidance.contains("简单、温和、能体现角色性格的短句"))
+        assertTrue(guidance.contains("旁白只用简单、温和、能体现角色性格的短句"))
         assertTrue(guidance.contains("自由交错"))
-        assertTrue(guidance.contains("不设固定开头、结尾、段数、比例或排列"))
+        assertTrue(guidance.contains("不要求固定开头、结尾、段数、比例或配对"))
         assertFalse(guidance.contains("旁白 → 台词 → 旁白 → 台词"))
     }
 
@@ -354,7 +365,7 @@ class PromptCacheLayerTest {
         // 37：私聊/群聊模板补充语域与"只写确认过的现场"，需要推送给没有自定义过提示词的玩家。
         // 38：群聊输出协议与固定行为加入成员【心情】/【成员情绪】，需要推送给没有自定义过提示词的玩家。
         // 39：私聊与群聊加入共享真人感交互层，改善意图判断、情绪延续与消息节奏。
-        assertEquals(41, PromptTemplates.VERSION)
+        assertEquals(42, PromptTemplates.VERSION)
     }
 
     @Test

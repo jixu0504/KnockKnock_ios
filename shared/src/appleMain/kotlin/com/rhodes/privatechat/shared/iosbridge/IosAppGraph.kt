@@ -70,6 +70,7 @@ class IosAppGraph internal constructor() {
         // 文件级恢复（冷启动换入备份）后，向量索引可能来自旧嵌入签名或与恢复的记忆不匹配：
         // 标记一次重建，由下次活跃的维护任务分批补齐（不阻塞启动）。
         if (coldRestoreResult == BackupColdRestoreResult.APPLIED) {
+            settingsRepo.isolateRestoredDatabase()
             settingsRepo.memoryIndexRebuildPending = true
             val planner = com.rhodes.privatechat.shared.domain.automation.DailyContentPlanner
             val now = Clock.System.now().toEpochMilliseconds()
@@ -131,7 +132,7 @@ class IosAppGraph internal constructor() {
     private val providerBridge = ProviderBridge(settingsRepo, mainScope, workScope)
     private val memoryBridge = MemoryBridge(chatRepo, settingsRepo, workScope, mainScope)
     private val historyBridge = MessageHistoryBridge(chatRepo, workScope, mainScope)
-    private val roleBridge = RoleBridge(chatRepo, workScope, mainScope)
+    private val roleBridge = RoleBridge(chatRepo, settingsRepo, workScope, mainScope)
     // R4：正式版「提示词引擎 V2」状态页（角色情绪/精力/心情/状态动作，只读汇总）
     private val promptRuntimeStatusBridge = PromptRuntimeStatusBridge(chatRepo, dbWrapper.database)
     // T49：角色人设编辑（新建/编辑/头像/提示词槽位/删除）。

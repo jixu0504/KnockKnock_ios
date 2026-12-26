@@ -356,6 +356,81 @@ abstract class MarkdownChatImportExecutionTest {
     }
 
     @Test
+    fun explicitStoryIsIsolatedFromCanonicalChatAndDedupesLocally() = runBlocking {
+        val (env, importer) = envWithRepository()
+        try {
+            val doc = parser.parse(sampleMarkdown())
+            val original = importer.import(doc, "amiya")
+            val story = ChatSession("session_amiya_abcd", "amiya", "阿米娅", mode = "director", unreadCount = 4)
+            env.database.insertTestSession(story)
+            val beforeBase = env.database.readAllMessages().filter { it.sessionId == original.sessionId }
+            assertFailsWith<MarkdownChatImportException> { importer.import(doc, "amiya") }
+            val selected = importer.import(doc, "amiya", story.id)
+            assertEquals(story.id, selected.sessionId)
+            assertEquals(3, selected.insertedMessages)
+            assertEquals(4L, selected.firstInsertedId)
+            assertEquals(0, importer.import(doc, "amiya", story.id).insertedMessages)
+            val rows = env.database.readAllMessages()
+            assertEquals(beforeBase, rows.filter { it.sessionId == original.sessionId })
+            assertEquals(doc.messages.map { it.text }, rows.filter { it.sessionId == story.id }.map { it.content })
+            val saved = env.database.readAllSessions().single { it.id == story.id }
+            assertEquals("director", saved.mode)
+            assertEquals(4, saved.unreadCount)
+        } finally {
+            env.close()
+        }
+    }
+
+    @Test
+    fun missingForeignAndGroupTargetsNeverFallBackToOriginalChat() = runBlocking {
+        val (env, importer) = envWithRepository()
+        try {
+            val doc = parser.parse(sampleMarkdown())
+            val base = ChatSession("session_amiya", "amiya", "阿米娅")
+            env.database.insertTestSession(base)
+            env.database.insertTestSession(ChatSession("foreign", "kaltsit", "凯尔希"))
+            env.database.insertTestSession(base.copy(id = "group_fake"))
+            env.database.insertTestSession(base.copy(id = "tmpgroup_legacy"))
+            env.database.insertTestSession(base.copy(id = "with_members", members = "amiya,kaltsit"))
+            val before = env.database.readAllSessions()
+            for (id in listOf("gone", "foreign", "group_fake", "tmpgroup_legacy", "with_members", "")) {
+                assertFailsWith<MarkdownChatImportException> { importer.import(doc, "amiya", id) }
+            }
+            assertFailsWith<MarkdownChatImportException> {
+                importer.import(doc, "amiya", requireNewSession = true)
+            }
+            assertTrue(env.database.readAllMessages().isEmpty())
+            assertEquals(before, env.database.readAllSessions())
+            assertEquals(base.id, importer.import(doc, "amiya").sessionId)
+        } finally {
+            env.close()
+        }
+    }
+
+    @Test
+    fun deletedBetweenSelectionAndCommitCannotBeResurrected() = runBlocking {
+        val (env, _) = envWithRepository()
+        try {
+            val id = "session_amiya_story"
+            env.database.insertTestSession(ChatSession(id, "amiya", "阿米娅"))
+            val backing = TestMarkdownChatImportRepository(env.database)
+            val importer = MarkdownChatImporter(object : MarkdownChatImportRepository by backing {
+                override suspend fun runImportTransaction(block: RhodesDatabase.() -> Unit) {
+                    env.database.chatSessionsQueries.deleteSession(id)
+                    backing.runImportTransaction(block)
+                }
+            })
+            assertFailsWith<MarkdownChatImportException> {
+                importer.import(parser.parse(sampleMarkdown()), "amiya", id)
+            }
+            assertTrue(env.database.readAllMessages().isEmpty())
+            assertTrue(env.database.readAllSessions().isEmpty())
+        } finally {
+            env.close()
+        }
+    }
+
+    @Test
     fun messageIdsAllocatedFromGlobalMax() = runBlocking {
         val (env, importer) = envWithRepository()
         try {
@@ -401,10 +476,7 @@ class TestMarkdownChatImportRepository(private val database: RhodesDatabase) : M
             ChatSession(id_, operatorId, operatorName, lastMessage, lastTime, mode, isPinned != 0L, unreadCount.toInt(), members, rules, avatarUri, mutedMembers)
         }.executeAsOneOrNull()
 
-    override suspend fun getSessionByOperator(operatorId: String): ChatSession? =
-        database.chatSessionsQueries.getSessionByOperator(operatorId, operatorId) { id_, opId, operatorName, lastMessage, lastTime, mode, isPinned, unreadCount, members, rules, avatarUri, mutedMembers ->
-            ChatSession(id_, opId, operatorName, lastMessage, lastTime, mode, isPinned != 0L, unreadCount.toInt(), members, rules, avatarUri, mutedMembers)
-        }.executeAsOneOrNull()
+    override suspend fun getAllSessions(): List<ChatSession> = database.readAllSessions()
 
     override suspend fun getMessages(sessionId: String): List<ChatMessage> =
         database.chatMessagesQueries.getMessages(sessionId) { id, sid, senderId, senderName, content, type, mode, emotion, activity, location, narration, segmentGroup, intimacyChange, timestamp, isMe ->

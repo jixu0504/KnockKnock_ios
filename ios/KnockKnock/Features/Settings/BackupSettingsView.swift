@@ -84,6 +84,9 @@ struct BackupSettingsView: View {
     @State private var markdownDocument: MarkdownParsedDocument?
     @State private var showMarkdownRoleSheet = false
     @State private var markdownTargetRoleId = ""
+    @State private var markdownTargets: [SessionItem]?
+    @State private var markdownChosenSessionId = ""
+    @State private var markdownIssue = ""
     @State private var markdownFilter = ""
     @State private var lastMarkdownImport: MarkdownChatImportInfo?
 
@@ -162,6 +165,13 @@ struct BackupSettingsView: View {
         }
         .sheet(isPresented: $showMarkdownRoleSheet) {
             markdownRoleSheet
+                .task { await refreshMarkdownTargets() }
+                .interactiveDismissDisabled(busy)
+                // 角色列表需要稳定的可滚动区域。默认 sheet 从中等高度开始时，
+                // iOS 会优先把纵向拖拽解释为 sheet 的展开/收起，导致列表无法正常滚动。
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+                .presentationContentInteraction(.scrolls)
         }
         .overlay {
             importConfirmOverlay
@@ -179,7 +189,7 @@ struct BackupSettingsView: View {
             switch pending {
             case .fullBackup(_, let inspection):
                 title = "恢复完整备份？"
-                message = "将用所选备份覆盖当前全部数据（角色/会话/聊天/记忆/设置等）。\n\n文件校验：\(inspection.headerValid ? "通过" : "未通过") · \(inspection.countsText)\n\n恢复会在重启 App 后换入；暂存本身不修改当前数据，可随时撤销。"
+                message = "将替换角色、会话、聊天和记忆等数据库内容。本机设置不随文件恢复。恢复后各会话默认隔离，跨会话偏好需重新授权。\n\n文件校验：\(inspection.headerValid ? "通过" : "未通过") · \(inspection.countsText)\n\n恢复会在重启 App 后换入；暂存本身不修改当前数据，可随时撤销。"
                 confirmTitle = "确认暂存备份"
             case .roleCard(_, let preview):
                 title = "导入角色卡？"
@@ -818,10 +828,7 @@ struct BackupSettingsView: View {
         case .markdownChat:
             switch await bridge.parseMarkdownFile(path: localURL.path) {
             case .success(let document):
-                markdownDocument = document
-                markdownFilter = ""
-                markdownTargetRoleId = defaultMarkdownRoleId(for: document.preview.operatorName)
-                showMarkdownRoleSheet = true
+                openMarkdownRoleSheet(for: document)
             case .failure(let error):
                 errorText = "\(error.message)\n文件不是可解析的 Markdown 聊天记录，当前数据未受影响。"
             }
@@ -980,6 +987,7 @@ struct BackupSettingsView: View {
                         showMarkdownRoleSheet = false
                         markdownDocument = nil
                     }
+                    .disabled(busy)
 
                     KnockText("选择目标角色", role: .pageTitle, lineLimit: 1)
 
@@ -989,7 +997,7 @@ struct BackupSettingsView: View {
                         Task { await confirmMarkdownImport() }
                     }
                     .buttonStyle(KnockPrimaryButtonStyle(fullWidth: false, height: 38))
-                    .disabled(markdownTargetRoleId.isEmpty || busy)
+                    .disabled(markdownDestination == nil || busy)
                 }
                 .padding(.horizontal, KnockTokens.screenPadding)
                 .padding(.top, KnockTokens.spacingM)
@@ -1011,40 +1019,54 @@ struct BackupSettingsView: View {
                     .padding(.bottom, KnockTokens.spacingS)
                 }
 
+                markdownDestinationPicker
+                    .padding(.horizontal, KnockTokens.screenPadding)
+                    .padding(.bottom, KnockTokens.spacingS)
+
                 KnockSearchBar(placeholder: "搜索角色", text: $markdownFilter)
                     .padding(.horizontal, KnockTokens.screenPadding)
                     .padding(.bottom, KnockTokens.spacingS)
 
-                ScrollView {
-                    LazyVStack(spacing: KnockTokens.spacingS) {
-                        ForEach(filteredMarkdownRoles) { role in
-                            Button {
-                                markdownTargetRoleId = role.id
-                            } label: {
-                                KnockListRow(
-                                    title: role.name,
-                                    subtitle: "\(role.id) · \(role.title)",
-                                    height: 60,
-                                    action: nil
-                                ) {
-                                    KnockRowAvatar(avatarId: role.id, name: role.name)
-                                } trailing: {
-                                    HStack(spacing: KnockTokens.spacingS) {
-                                        if role.id == markdownTargetRoleId {
-                                            Image(systemName: "checkmark.circle.fill")
-                                                .font(.system(size: 16, weight: .heavy))
-                                                .foregroundStyle(KnockTokens.electric)
-                                                .accessibilityHidden(true)
-                                        }
+                List {
+                    ForEach(filteredMarkdownRoles) { role in
+                        Button {
+                            if role.id != markdownTargetRoleId { markdownChosenSessionId = "" }
+                            markdownTargetRoleId = role.id
+                        } label: {
+                            KnockListRow(
+                                title: role.name,
+                                subtitle: "\(role.id) · \(role.title)",
+                                height: 60,
+                                action: nil
+                            ) {
+                                KnockRowAvatar(avatarId: role.id, name: role.name)
+                            } trailing: {
+                                HStack(spacing: KnockTokens.spacingS) {
+                                    if role.id == markdownTargetRoleId {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .font(.system(size: 16, weight: .heavy))
+                                            .foregroundStyle(KnockTokens.electric)
+                                            .accessibilityHidden(true)
                                     }
                                 }
                             }
-                            .buttonStyle(.plain)
                         }
+                        .buttonStyle(.plain)
+                        .listRowInsets(EdgeInsets(
+                            top: 0,
+                            leading: KnockTokens.screenPadding,
+                            bottom: KnockTokens.spacingS,
+                            trailing: KnockTokens.screenPadding
+                        ))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                     }
-                    .padding(.horizontal, KnockTokens.screenPadding)
-                    .padding(.bottom, KnockTokens.spacingXXL)
                 }
+                .listStyle(.plain)
+                .disabled(busy)
+                .scrollContentBackground(.hidden)
+                .background(KnockTokens.canvas)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .scrollIndicators(.hidden)
                 .settingsKnockScrollEdgeHidden()
 
@@ -1063,8 +1085,93 @@ struct BackupSettingsView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .settingsKnockNavigationChrome()
         .presentationBackground(KnockTokens.canvas)
+    }
+
+    private var markdownCandidates: [SessionItem] {
+        markdownTargets?.filter { $0.operatorId == markdownTargetRoleId } ?? []
+    }
+
+    /// nil：尚未选择或无法校验；空串：预览时尚无私聊，导入时不得自动合并。
+    private var markdownDestination: String? {
+        guard markdownTargets != nil, !markdownTargetRoleId.isEmpty else { return nil }
+        let matches = markdownCandidates
+        if matches.count < 2 { return matches.first?.id ?? "" }
+        return matches.first { $0.id == markdownChosenSessionId }?.id
+    }
+
+    private func markdownSessionLabel(_ session: SessionItem) -> String {
+        let label = session.id == "session_\(session.operatorId)" ? "原会话" : String(session.id.suffix(6))
+        let preview = session.lastMessage.isEmpty ? "暂无消息" : String(session.lastMessage.prefix(20))
+        return "\(session.modeText) · \(session.lastTimeText) · \(label) · \(preview)"
+    }
+
+    private var markdownDestinationPicker: some View {
+        VStack(alignment: .leading, spacing: KnockTokens.spacingXS) {
+            if !markdownIssue.isEmpty {
+                KnockText(markdownIssue, role: .caption, color: KnockTokens.textSecondary, lineLimit: 3)
+            }
+            if markdownTargets == nil {
+                if markdownIssue.isEmpty {
+                    KnockText("正在读取私聊…", role: .caption)
+                } else {
+                    Button("重新读取私聊") { Task { await refreshMarkdownTargets() } }
+                }
+            } else if let role = roles.first(where: { $0.id == markdownTargetRoleId }) {
+                let matches = markdownCandidates
+                if matches.count > 1 {
+                    Menu {
+                        ForEach(matches) { session in
+                            Button {
+                                markdownChosenSessionId = session.id
+                            } label: {
+                                let title = markdownSessionLabel(session)
+                                if session.id == markdownChosenSessionId {
+                                    Label(title, systemImage: "checkmark")
+                                } else {
+                                    Text(verbatim: title)
+                                }
+                            }
+                        }
+                    } label: {
+                        let selected = matches.first { $0.id == markdownChosenSessionId }
+                        HStack {
+                            KnockText(
+                                "\(role.name) · \(selected.map(markdownSessionLabel) ?? "请选择目标私聊（\(matches.count) 条）")",
+                                role: .rowTitle, color: KnockTokens.electric, lineLimit: 2
+                            )
+                            Spacer(minLength: 0)
+                            Image(systemName: "chevron.up.chevron.down")
+                        }
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .disabled(busy)
+                } else {
+                    KnockText(
+                        "导入至 \(role.name) · \(matches.first.map(markdownSessionLabel) ?? "新建私聊")",
+                        role: .caption, color: KnockTokens.textSecondary, lineLimit: 2
+                    )
+                }
+            } else {
+                KnockText("请选择目标角色", role: .caption)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func refreshMarkdownTargets() async {
+        markdownTargets = nil
+        markdownChosenSessionId = ""
+        markdownIssue = ""
+        let result = await bridge.markdownImportTargets()
+        guard !Task.isCancelled else { return }
+        switch result {
+        case .success(let items): markdownTargets = items
+        case .failure(let error): markdownIssue = error.message
+        }
     }
 
     private var filteredMarkdownRoles: [RoleItem] {
@@ -1077,27 +1184,31 @@ struct BackupSettingsView: View {
 
     private func defaultMarkdownRoleId(for operatorName: String) -> String {
         let target = operatorName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !target.isEmpty, let matched = roles.first(where: { $0.name == target }) { return matched.id }
-        if !target.isEmpty,
-           let matched = roles.first(where: { $0.name.contains(target) || target.contains($0.name) }) {
-            return matched.id
-        }
-        return roles.first?.id ?? ""
+        guard !target.isEmpty else { return "" }
+        let exact = roles.filter { $0.name == target }
+        if !exact.isEmpty { return exact.count == 1 ? exact[0].id : "" }
+        let partial = roles.filter { !$0.name.isEmpty && ($0.name.contains(target) || target.contains($0.name)) }
+        return partial.count == 1 ? partial[0].id : ""
     }
 
     private func openMarkdownRoleSheet(for document: MarkdownParsedDocument) {
         markdownDocument = document
         markdownFilter = ""
         markdownTargetRoleId = defaultMarkdownRoleId(for: document.preview.operatorName)
+        markdownChosenSessionId = ""
+        markdownTargets = nil
+        markdownIssue = ""
         showMarkdownRoleSheet = true
     }
 
     private func confirmMarkdownImport() async {
-        guard let document = markdownDocument, !markdownTargetRoleId.isEmpty else { return }
+        guard !busy, let document = markdownDocument, let destination = markdownDestination else { return }
         busy = true
         errorText = ""
         importProgressText = "正在导入 Markdown 聊天记录…"
-        let result = await bridge.importMarkdown(document: document, targetOperatorId: markdownTargetRoleId)
+        let result = await bridge.importMarkdown(
+            document: document, targetOperatorId: markdownTargetRoleId, targetSessionId: destination
+        )
         busy = false
         importProgressText = ""
         switch result {
@@ -1111,7 +1222,8 @@ struct BackupSettingsView: View {
                 : "Markdown 导入完成：新增 \(info.insertedMessages) 条（\(info.warning)）"
             await loadPickers()
         case .failure(let error):
-            errorText = "\(error.message)\n单事务已回滚，现有聊天数据未受影响。"
+            markdownTargets = nil
+            markdownIssue = "\(error.message)；未导入，请重新读取私聊。"
         }
     }
 

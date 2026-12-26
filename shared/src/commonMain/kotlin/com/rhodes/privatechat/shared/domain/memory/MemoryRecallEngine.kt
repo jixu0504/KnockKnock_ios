@@ -67,26 +67,25 @@ internal class MemoryRecallEngine(
         if (query.isBlank()) return ""
         val startedAt = TimeSource.Monotonic.markNow()
         val now = nowMillis()
-        val vectorService = memoryVectorService ?: run {
-            MemoryDiagnostics.log("Memory/Recall/降级", "未配置向量服务，本轮跳过记忆召回")
-            return ""
-        }
+        val vectorService = memoryVectorService
         val budget = privateRecallBudget(settings.memoryRecallMode)
         val recentCutoff = now - 30L * 86_400_000L
-        val candidates = buildList {
-            addAll(recallPrivateTier(vectorService, operatorId, query, "memory_v2_l1", budget.recentL1, recentCutoff, Long.MAX_VALUE, true, now, allowedSources))
-            addAll(recallPrivateTier(vectorService, operatorId, query, "memory_v2_l1", budget.olderL1, 0L, recentCutoff, false, now, allowedSources))
-            addAll(recallPrivateTier(vectorService, operatorId, query, "memory_v2_l2", budget.l2, 0L, Long.MAX_VALUE, false, now, allowedSources))
-            addAll(recallPrivateTier(vectorService, operatorId, query, "memory_v2_l3", budget.l3, 0L, Long.MAX_VALUE, false, now, allowedSources))
-            if (MemorySourceKind.MANUAL_MEMORY.name in allowedSources) {
-                addAll(recallPrivateTier(
-                    vectorService, operatorId, query, "manual_memory", budget.manual, 0L,
-                    Long.MAX_VALUE, false, now, setOf(MemorySourceKind.MANUAL_MEMORY.name)
-                ))
-            }
-            if (isVisualRecallQuery(query) && allowPrivateVisualRecall) {
-                // Legacy visual anchors predate source-kind tags; they are private owner-scoped records.
-                addAll(recallPrivateTier(vectorService, operatorId, query, "anchor_vision", 10, recentCutoff, Long.MAX_VALUE, true, now, null))
+        val candidates = buildList<VectorMemory> {
+            if (vectorService != null) {
+                addAll(recallPrivateTier(vectorService, operatorId, query, "memory_v2_l1", budget.recentL1, recentCutoff, Long.MAX_VALUE, true, now, allowedSources))
+                addAll(recallPrivateTier(vectorService, operatorId, query, "memory_v2_l1", budget.olderL1, 0L, recentCutoff, false, now, allowedSources))
+                addAll(recallPrivateTier(vectorService, operatorId, query, "memory_v2_l2", budget.l2, 0L, Long.MAX_VALUE, false, now, allowedSources))
+                addAll(recallPrivateTier(vectorService, operatorId, query, "memory_v2_l3", budget.l3, 0L, Long.MAX_VALUE, false, now, allowedSources))
+                if (MemorySourceKind.MANUAL_MEMORY.name in allowedSources) {
+                    addAll(recallPrivateTier(
+                        vectorService, operatorId, query, "manual_memory", budget.manual, 0L,
+                        Long.MAX_VALUE, false, now, setOf(MemorySourceKind.MANUAL_MEMORY.name)
+                    ))
+                }
+                if (isVisualRecallQuery(query) && allowPrivateVisualRecall) {
+                    // Legacy visual anchors predate source-kind tags; they are private owner-scoped records.
+                    addAll(recallPrivateTier(vectorService, operatorId, query, "anchor_vision", 10, recentCutoff, Long.MAX_VALUE, true, now, null))
+                }
             }
         }.distinctBy { it.id }
 

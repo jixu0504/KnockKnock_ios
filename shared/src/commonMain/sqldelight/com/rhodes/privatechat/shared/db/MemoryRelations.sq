@@ -27,3 +27,6 @@ SELECT * FROM memory_relations ORDER BY id;
 
 deleteAllMemoryRelations:
 DELETE FROM memory_relations;
+
+deleteRelationsForMemory:
+DELETE FROM memory_relations WHERE fromMemoryId = :item OR toMemoryId = :item;

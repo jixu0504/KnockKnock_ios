@@ -263,14 +263,17 @@ class PrivatePromptAssembler(
             "SEG_MIN" to (settings.narSegMin + settings.diaSegMin).toString(),
             "SEG_MAX" to (settings.narSegMax + settings.diaSegMax).toString(),
         )
-        val isCustomTemplate = settings.isPromptTemplateCustom("private", mode)
         val template = settings.resolvePromptTemplate("private", mode, PromptTemplates.get("private", mode), PromptTemplates.VERSION)
-            .let { configured -> if (isCustomTemplate) configured else PromptRender.stripLegacyChatJsonInstructions(configured) }
+        // Resolve first: the shipped private director template performs a one-time migration
+        // that intentionally replaces an older custom director template. Reading the custom
+        // marker before resolution would leave this request on the stale branch for one turn.
+        val isCustomTemplate = settings.isPromptTemplateCustom("private", mode)
+        val resolvedTemplate = if (isCustomTemplate) template else PromptRender.stripLegacyChatJsonInstructions(template)
         // Default templates already contain the transition placeholder.  A user template may
         // omit it, so the application-owned runtime context gets a single fallback copy below.
-        val transitionInTemplate = template.contains("{{TRANSITION_NOTICE}}")
+        val transitionInTemplate = resolvedTemplate.contains("{{TRANSITION_NOTICE}}")
         val promptLayers = PromptRender.buildCachePromptLayers(
-            template, replacements, PromptPlaceholderRegistry.runtimeKeys("private", mode),
+            resolvedTemplate, replacements, PromptPlaceholderRegistry.runtimeKeys("private", mode),
         )
         val naturalRuntimeContext = PromptRender.buildNaturalRuntimeContext("private", replacements)
         val templateRuntimeContext = if (isCustomTemplate) promptLayers.runtimeContext else ""
@@ -295,8 +298,12 @@ class PrivatePromptAssembler(
         val previousTurnAdvance = continuityState?.turnAdvance.orEmpty().trim().take(40).takeIf { it.isNotBlank() && it != "无" }
         val behavior = settings.getCustomPromptModuleOrNull("behavior", "private", mode)
             ?: PromptModuleDefaults.behavior("private", mode, v2 = useEngineV2)
+        val intimacy = settings.getCustomPromptModuleOrNull("intimacy", "private", mode)
+            ?: PromptModuleDefaults.intimacy("private", mode)
         val safetyBoundary = applicationSafetyBoundary()
-        val foundation = safetyBoundary + "\n\n" + behavior
+        val foundation = listOf(safetyBoundary, behavior, intimacy)
+            .filter { it.isNotBlank() }
+            .joinToString("\n\n")
         val archiveNoteBlock = archiveNote.takeIf { it.isNotBlank() }?.let {
             "【续写备注】\n$it\n用户本轮明确发言与这条备注冲突时，以用户本轮发言为准。\n"
         }.orEmpty()
@@ -311,7 +318,10 @@ class PrivatePromptAssembler(
             PromptModuleDefaults.outputProtocol("private", mode),
             replacements,
         )
-        val legacyTagProtocol = if (isCustomTemplate) {
+        // The director-template migration may replace an older custom main template, but an
+        // independently saved protocol module still belongs to the user and must remain active.
+        val hasCustomProtocolModule = customProtocolModule != null
+        val legacyTagProtocol = if (isCustomTemplate || hasCustomProtocolModule) {
             """
             【用户自定义表达补充】
             $customTagProtocol
@@ -351,7 +361,7 @@ class PrivatePromptAssembler(
             // 尾部的【输出要求】降为指向该协议的指针。
             // 只有用户自定义了 protocol 模块时才追加「用户自定义表达补充」；
             // 否则固定协议本身就是唯一一份，避免把默认协议文本再注入第二遍。
-            val unifiedContract = if (isCustomTemplate && customProtocolModule != null) {
+            val unifiedContract = if (hasCustomProtocolModule) {
                 PrivatePromptContractText.customTemplateProtocol(customTagProtocol, mode, settings)
             } else {
                 PrivatePromptContractText.unified(mode, settings)
@@ -383,7 +393,9 @@ class PrivatePromptAssembler(
             lastPersonaContext = personaCtx
             val v2Values = LinkedHashMap<String, String>(mapOf(
                 PromptRegistry.ID_APP_FOUNDATION to safetyBoundary,
-                PrivatePromptSegments.ID_BEHAVIOR_BASE to behavior,
+                PrivatePromptSegments.ID_BEHAVIOR_BASE to listOf(behavior, intimacy)
+                    .filter { it.isNotBlank() }
+                    .joinToString("\n\n"),
                 PromptRegistry.ID_PERSONA_IDENTITY to if (personaCtx?.definition == null) protocol else
                     "【启用的结构化人格档案】\n身份背景保留原人设。性格与表达发生冲突时，以当前启用档案的人格、价值观和行为方式为准，结合本轮状态自然表现。\n" + protocol,
                 PromptRegistry.ID_OUTPUT_CONTRACT to unifiedContract,

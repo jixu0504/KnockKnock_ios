@@ -10,17 +10,9 @@ import com.rhodes.privatechat.shared.domain.chat.PrivatePromptAssembler
 import com.rhodes.privatechat.shared.domain.chat.PromptBuildRequest
 import com.rhodes.privatechat.shared.domain.chat.RepositoryChatStore
 import com.rhodes.privatechat.shared.domain.chat.UserProfileView
-import com.rhodes.privatechat.shared.domain.persona.context.PersonaKnowledgeSource
-import com.rhodes.privatechat.shared.domain.persona.context.PersonaMemorySource
-import com.rhodes.privatechat.shared.domain.persona.context.PersonaOptionalBlock
-import com.rhodes.privatechat.shared.domain.persona.context.PersonaContextDataClass
-import com.rhodes.privatechat.shared.domain.persona.context.PersonaContextSourceRequest
 import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblySink
 import com.rhodes.privatechat.shared.prompt.engine.PromptAssemblyReportStore
-import com.rhodes.privatechat.shared.domain.persona.context.PersonaContextSurface
-import com.rhodes.privatechat.shared.domain.persona.context.PersonaContextVisibility
 import com.rhodes.privatechat.shared.domain.persona.context.PersonaOptionalSources
-import com.rhodes.privatechat.shared.domain.persona.context.PersonaPlfSource
 import com.rhodes.privatechat.shared.domain.plf.PlfPromptPort
 import com.rhodes.privatechat.shared.domain.knowledge.KnowledgeBaseService
 import com.rhodes.privatechat.shared.domain.memory.MemoryV2Pipeline
@@ -117,53 +109,17 @@ internal class PrivatePromptWiring(
         contextBuilder = KnowledgeBaseContextBuilder(repo.knowledgeBases, vectorService),
     )
 
-    /** M2-E：可选 Persona 上下文来源（Memory V2 / impressions / PLF / Knowledge 复用既有服务；仅读）。 */
+    /**
+     * M2-E：Persona 只读取会真正映射到 Persona 段的印象。
+     *
+     * Memory V2、PLF 和知识库仍由 [PrivateContextProviders] 读取并通过既有模板占位符注入。
+     * 它们不属于 PersonaContextPromptSegments.privateRegistry() 的段，因此同时挂到 Persona
+     * optionalSources 会在同一轮重复查询，甚至在临界更新时产生两份不同快照。这里刻意不接入
+     * 这三个 optional source，保证一轮请求只有一个最终请求映射来源；PersonaContext 仍保留
+     * impressions 这一真正会渲染到 `impression.context` 段的读取。
+     */
     private val personaOptionalSources: PersonaOptionalSources = PersonaOptionalSources(
-        memory = PersonaMemorySource { request ->
-            if (request.surface != PersonaContextSurface.PRIVATE) null
-            else loadPersonaMemory(request)
-        },
         impressions = operaImpressionsSource(dbWrapper.database),
-        plf = PersonaPlfSource { request ->
-            // M2-F-02：群聊/临时群不复用私聊 PLF 查询；仅 private surface 可读取私聊 PLF。
-            if (request.surface != PersonaContextSurface.PRIVATE) return@PersonaPlfSource null
-            runCatching {
-                plfPrompt.systemSuffix(
-                    com.rhodes.privatechat.shared.domain.plf.PlfPromptRequest(
-                        operatorId = request.characterId,
-                        motive = request.mode,
-                        text = request.queryText,
-                        surface = com.rhodes.privatechat.shared.domain.plf.PlfSurface.PRIVATE,
-                    ),
-                ).takeIf { it.isNotBlank() }?.let {
-                    PersonaOptionalBlock(
-                        text = it,
-                        ownerCharacterId = request.characterId,
-                        sessionId = request.sessionId,
-                        dataClass = PersonaContextDataClass.PRIVATE_USER_CHARACTER,
-                        visibility = PersonaContextVisibility.PRIVATE,
-                        sourceSurface = request.surface,
-                    )
-                }
-            }.getOrNull()
-        },
-        knowledge = PersonaKnowledgeSource { request ->
-            if (request.surface != PersonaContextSurface.PRIVATE) null
-            else runCatching {
-                buildKnowledgeContext(request.characterId, request.queryText)
-                    .takeIf { it.isNotBlank() && it != "无" }
-                    ?.let {
-                        PersonaOptionalBlock(
-                            text = it,
-                            ownerCharacterId = request.characterId,
-                            sessionId = request.sessionId,
-                            dataClass = PersonaContextDataClass.PRIVATE_USER_CHARACTER,
-                            visibility = PersonaContextVisibility.PRIVATE,
-                            sourceSurface = request.surface,
-                        )
-                    }
-            }.getOrNull()
-        },
     )
 
     /** M2-E 生产接线：Coordinator + Builder + Hooks + Prompt Provider。 */
@@ -216,44 +172,6 @@ internal class PrivatePromptWiring(
             .afterReply(sessionId,users,reply,now,
                 maintainLife = settings.independentLifeEnabled,
                 restart = settings.getSessionRestartAt(sessionId))) postScheduleChange()
-    }
-
-    private suspend fun loadPersonaMemory(request: PersonaContextSourceRequest): PersonaOptionalBlock? {
-        val parts = ArrayList<String>()
-        val operatorId = request.characterId
-        val query = request.queryText
-        if (settings.chatAgendaEnabled() && memoryAllowed("PRIVATE_CHAT")) {
-            runCatching {
-                com.rhodes.privatechat.shared.domain.automation.NewEriduAgenda(dbWrapper.database)
-                    .privateHint(operatorId,request.sessionId,Clock.System.now().toEpochMilliseconds())
-                    .takeIf { it.isNotBlank() }?.let { parts += it }
-            }
-        }
-        runCatching {
-            if (memoryAllowed("PRIVATE_CHAT")) memoryV2.buildPrivateStableImpression(operatorId, sessionId = request.sessionId).takeIf { it.isNotBlank() }?.let { parts += it }
-        }
-        runCatching {
-            val sources = memoryV2.privateChatAllowedSources()
-            if (sources.isNotEmpty() && memoryAllowed("PRIVATE_CHAT")) {
-                memoryV2.buildPrivateChatMemoryContext(
-                    operatorId = operatorId, query = query, allowedSources = sources,
-                    allowPrivateVisualRecall = MemorySourceKind.PRIVATE_CHAT.name in sources,
-                    sessionId = request.sessionId,
-                ).takeIf { it.isNotBlank() }?.let { parts += it }
-            }
-        }
-        runCatching {
-            if (!settings.promptEngineV2Enabled && memoryAllowed("RELATIONSHIP")) memoryV2.buildRelationshipPrivateMemoryContext(operatorId, query).takeIf { it.isNotBlank() }?.let { parts += it }
-        }
-        if (parts.isEmpty()) return null
-        return PersonaOptionalBlock(
-            text = parts.joinToString("\n"),
-            ownerCharacterId = request.characterId,
-            sessionId = request.sessionId,
-            dataClass = PersonaContextDataClass.PRIVATE_USER_CHARACTER,
-            visibility = PersonaContextVisibility.PRIVATE,
-            sourceSurface = request.surface,
-        )
     }
 
     /** 当前接线状态（供自检/日志显示，不含任何密钥/隐私内容）。 */
@@ -374,8 +292,6 @@ internal class PrivatePromptWiring(
     // 记忆提取（引擎回复落库后 fire-and-forget；oracle :2250-2266 / :2748-2760）
     // ------------------------------------------------------------------
 
-    private val excludedTypes = setOf("system", "send_failed", "gift_reply_failed")
-
     /**
      * 回复落库后按 oracle 维护语义读取「游标之后」的最近消息窗口：
      * 未达到提取阈值（`privateMemoryExtractionThreshold`，默认 12）→ 直接返回 false；
@@ -391,8 +307,7 @@ internal class PrivatePromptWiring(
         val threshold = settings.privateMemoryExtractionThreshold.coerceAtLeast(1)
         val cursor = settings.getMemoryExtractionCursor(sessionId)
         val restartAt = settings.getSessionRestartAt(sessionId)
-        val page = repo.getMessagesAfterCursor(sessionId, cursor, restartAt, threshold.toLong())
-        val batch = page.filter { it.type !in excludedTypes }
+        val batch = repo.messages.getMemoryWindow(sessionId, cursor, restartAt, threshold.toLong())
         if (batch.size < threshold) return false
         val ok = memoryV2.ingestPrivateChat(
             sessionId = sessionId,
@@ -403,7 +318,8 @@ internal class PrivatePromptWiring(
         )
         if (!ok) return false
         return com.rhodes.privatechat.shared.domain.chat.ConversationTimeline.ifCurrent(settings, sessionId, timelineEpoch) {
-            batch.maxOfOrNull { it.id }?.let { settings.putMemoryExtractionCursor(sessionId, it) }
+            val lastId = batch.last().id
+            if (settings.getMemoryExtractionCursor(sessionId) < lastId) settings.putMemoryExtractionCursor(sessionId, lastId)
             settings.putBoolean("archive_private_recall_ready_$sessionId", true)
             true
         } ?: false

@@ -713,6 +713,7 @@ private val PROMPT_ENTRIES: List<PromptEntrySpec> = buildList {
         moduleNames.forEach { (module, moduleLabel) ->
             add(PromptEntrySpec("private", mode, module, "私聊", "私聊 · $label · $moduleLabel"))
         }
+        add(PromptEntrySpec("private", mode, "intimacy", "私聊", "私聊 · $label · 亲密与成人主题（NSFW）"))
     }
     groupModes.forEach { (mode, label, _) ->
         moduleNames.forEach { (module, moduleLabel) ->

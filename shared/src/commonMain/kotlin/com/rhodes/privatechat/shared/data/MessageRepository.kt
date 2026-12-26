@@ -80,6 +80,15 @@ class MessageRepository(
         db.chatMessagesQueries.countMessagesBySession(sessionId).executeAsOne()
     }
 
+    suspend fun getMemoryWindow(
+        sessionId: String, cursor: Long, restartAt: Long, limit: Long, throughId: Long = Long.MAX_VALUE,
+    ): List<ChatMessage> = withContext(DatabaseDispatcher.dispatcher) {
+        db.chatMessagesQueries.getMemoryWindow(sessionId, cursor, throughId, restartAt, limit) {
+            id, sid, senderId, senderName, content, type, mode, emotion, activity, location, narration, segmentGroup, intimacyChange, timestamp, isMe ->
+            ChatMessage(id, sid, senderId, senderName, content, type, mode, emotion, activity, location, narration, segmentGroup, intimacyChange.toInt(), timestamp, isMe != 0L)
+        }.executeAsList()
+    }
+
     suspend fun getMessagesAfterCursor(sessionId: String, cursor: Long, restartAt: Long, limit: Long): List<ChatMessage> = withContext(DatabaseDispatcher.dispatcher) {
         db.chatMessagesQueries.getMessagesAfterCursor(sessionId, cursor, restartAt, limit) { id, sid, senderId, senderName, content, type, mode, emotion, activity, location, narration, segmentGroup, intimacyChange, timestamp, isMe ->
             ChatMessage(id, sid, senderId, senderName, content, type, mode, emotion, activity, location, narration, segmentGroup, intimacyChange.toInt(), timestamp, isMe != 0L)

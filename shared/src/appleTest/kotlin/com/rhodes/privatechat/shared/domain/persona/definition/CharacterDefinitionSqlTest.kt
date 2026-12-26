@@ -3,8 +3,13 @@ package com.rhodes.privatechat.shared.domain.persona.definition
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.native.NativeSqliteDriver
+import com.rhodes.privatechat.shared.data.BuiltinPersona
+import com.rhodes.privatechat.shared.data.JiayinPersona
+import com.rhodes.privatechat.shared.data.ZzzPresets
+import com.rhodes.privatechat.shared.data.ZzzPersonaProfiles
 import com.rhodes.privatechat.shared.db.RhodesDatabase
 import platform.Foundation.NSUUID
+import platform.Foundation.NSTemporaryDirectory
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -22,6 +27,16 @@ import kotlin.test.fail
 class CharacterDefinitionSqlTest {
 
     private fun newName(): String = "cd_test_${NSUUID().UUIDString}.db"
+
+    /** Keep file-backed tests independent of the process working directory. */
+    private fun openDriver(name: String = newName()): NativeSqliteDriver =
+        NativeSqliteDriver(
+            RhodesDatabase.Schema,
+            name,
+            onConfiguration = { config ->
+                config.copy(extendedConfig = config.extendedConfig.copy(basePath = NSTemporaryDirectory().trimEnd('/')))
+            },
+        )
 
     private val profileJson = """
         {"schema_version":1,
@@ -67,11 +82,17 @@ class CharacterDefinitionSqlTest {
         }
     }
 
-    private fun seedOperator(driver: SqlDriver, id: String, privatePrompt: String, groupPrompt: String = "群聊原文") {
+    private fun seedOperator(
+        driver: SqlDriver,
+        id: String,
+        privatePrompt: String,
+        groupPrompt: String = "群聊原文",
+        name: String = "测试角色",
+    ) {
         exec(
             driver,
             "INSERT INTO operators(id, name, title, privatePrompt, groupPrompt) VALUES (?, ?, ?, ?, ?)",
-            listOf(id, "测试角色", "", privatePrompt, groupPrompt),
+            listOf(id, name, "", privatePrompt, groupPrompt),
         )
     }
 
@@ -81,8 +102,97 @@ class CharacterDefinitionSqlTest {
     // ---------- tests ----------
 
     @Test
+    fun jiayinVoiceRefinementAddsReversibleVersionOnlyForUntouchedShippedProfile() {
+        val driver = openDriver()
+        try {
+            val db = RhodesDatabase(driver)
+            val preset = ZzzPresets.operators.single { it.id == JiayinPersona.ID }
+            seedOperator(driver, preset.id, preset.privatePrompt, preset.groupPrompt, preset.name)
+            val repo = CharacterDefinitionRepository(db)
+            val old = repo.createVersion(
+                preset.id,
+                JiayinPersona.previousShippedJson,
+                source = CharacterDefinitionSource.BUILTIN,
+                nowMs = 100L,
+                activate = true,
+            )
+            assertTrue(old is CharacterDefinitionRepository.CreateResult.Created)
+
+            BuiltinPersona.upgradeRevisions(db, emptySet(), 200L)
+
+            assertEquals(listOf(2L, 1L), repo.listVersions(preset.id).map { it.version })
+            assertEquals(CharacterDefinitionSource.MIGRATED, repo.getVersion(preset.id, 2L)?.source)
+            assertTrue(repo.getVersion(preset.id, 2L)?.isActive == true)
+            assertTrue("句长随话题自然变化" in repo.getVersion(preset.id, 2L)!!.profileJson)
+            assertEquals(JiayinPersona.previousShippedJson, repo.getVersion(preset.id, 1L)?.profileJson)
+
+            // Startup may run this again; the new version and the user's rollback choice remain untouched.
+            BuiltinPersona.upgradeRevisions(db, emptySet(), 300L)
+            assertEquals(listOf(2L, 1L), repo.listVersions(preset.id).map { it.version })
+        } finally {
+            driver.close()
+        }
+    }
+
+    @Test
+    fun jiayinVoiceRefinementDoesNotReplaceUserEditedOrRolledBackProfile() {
+        val preset = ZzzPresets.operators.single { it.id == JiayinPersona.ID }
+
+        // A profile saved as manual remains manual, even if it began from the old shipped content.
+        val editedDriver = openDriver()
+        try {
+            val db = RhodesDatabase(editedDriver)
+            seedOperator(editedDriver, preset.id, preset.privatePrompt, preset.groupPrompt, preset.name)
+            val repo = CharacterDefinitionRepository(db)
+            val manual = repo.createVersion(
+                preset.id,
+                JiayinPersona.previousShippedJson,
+                source = CharacterDefinitionSource.MANUAL,
+                nowMs = 100L,
+                activate = true,
+            )
+            assertTrue(manual is CharacterDefinitionRepository.CreateResult.Created)
+            BuiltinPersona.upgradeRevisions(db, emptySet(), 200L)
+            assertEquals(listOf(1L), repo.listVersions(preset.id).map { it.version })
+            assertEquals(CharacterDefinitionSource.MANUAL, repo.getVersion(preset.id, 1L)?.source)
+        } finally {
+            editedDriver.close()
+        }
+
+        // A rollback to the original shipped profile remains selected after launch-time upgrade checks.
+        val rollbackDriver = openDriver()
+        try {
+            val db = RhodesDatabase(rollbackDriver)
+            seedOperator(rollbackDriver, preset.id, preset.privatePrompt, preset.groupPrompt, preset.name)
+            val repo = CharacterDefinitionRepository(db)
+            assertTrue(repo.createVersion(
+                preset.id,
+                ZzzPersonaProfiles.byOperatorId.getValue(preset.id),
+                source = CharacterDefinitionSource.BUILTIN,
+                nowMs = 100L,
+                activate = true,
+            ) is CharacterDefinitionRepository.CreateResult.Created)
+            assertTrue(repo.createVersion(
+                preset.id,
+                JiayinPersona.previousShippedJson,
+                source = CharacterDefinitionSource.MIGRATED,
+                nowMs = 150L,
+                activate = true,
+            ) is CharacterDefinitionRepository.CreateResult.Created)
+            assertTrue(repo.activate(preset.id, 1L, nowMs = 175L) is CharacterDefinitionRepository.ActivateResult.Activated)
+
+            BuiltinPersona.upgradeRevisions(db, emptySet(), 200L)
+
+            assertEquals(1L, repo.currentActiveVersion(preset.id))
+            assertEquals(listOf(2L, 1L), repo.listVersions(preset.id).map { it.version })
+        } finally {
+            rollbackDriver.close()
+        }
+    }
+
+    @Test
     fun editorPreviewIsolationConflictsAndRestore() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val db = RhodesDatabase(driver)
             val repo = CharacterDefinitionRepository(db)
@@ -126,7 +236,7 @@ class CharacterDefinitionSqlTest {
 
     @Test
     fun profileImportPreviewsWithoutWritingAndPreservesTheOriginalJson() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val db = RhodesDatabase(driver)
             val editor = PersonaEditor(db)
@@ -158,7 +268,7 @@ class CharacterDefinitionSqlTest {
 
     @Test
     fun freshSchemaIsVersion36WithCharacterDefinitionsTableAndIndexes() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             assertEquals(39L, RhodesDatabase.Schema.version, "38 个迁移文件 + 1 = schema 39（M2-A 35.sqm；M2-B 36/37.sqm；M2-D 38.sqm）")
             assertEquals(39L, queryLong(driver, "PRAGMA user_version"))
@@ -179,7 +289,7 @@ class CharacterDefinitionSqlTest {
 
     @Test
     fun invalidInputsAreRejectedWithoutWritingAnything() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             seedOperator(driver, "op_a", "原文")
             val repo = CharacterDefinitionRepository(RhodesDatabase(driver))
@@ -202,7 +312,7 @@ class CharacterDefinitionSqlTest {
 
     @Test
     fun versionsAccumulateOldOnesRemainAndActivateIsAtomic() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             seedOperator(driver, "op_a", "原文")
             val repo = CharacterDefinitionRepository(RhodesDatabase(driver))
@@ -251,7 +361,7 @@ class CharacterDefinitionSqlTest {
 
     @Test
     fun failedCreateDoesNotDisturbActiveAndRepeatedCreateNeverOverwrites() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             seedOperator(driver, "op_a", "原文")
             val repo = CharacterDefinitionRepository(RhodesDatabase(driver))
@@ -277,7 +387,7 @@ class CharacterDefinitionSqlTest {
 
     @Test
     fun dbPartialUniqueIndexRejectsSecondActiveForSameCharacter() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             seedOperator(driver, "op_a", "原文")
             val insert = "INSERT INTO character_definitions(character_id, version, schema_version, profile_json, source, is_active, created_at, updated_at) VALUES (?, ?, 1, ?, 'manual', 1, 0, 0)"
@@ -300,7 +410,7 @@ class CharacterDefinitionSqlTest {
 
     @Test
     fun resolverUsesLegacyUntilValidActiveThenFallsBackOnCorruption() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val legacy = "  我是原文  \n保留换行与首尾空格  "
             seedOperator(driver, "op_a", legacy)
@@ -366,7 +476,7 @@ class CharacterDefinitionSqlTest {
 
     @Test
     fun activateFromNoActiveStateWorksAndEndsWithExactlyOneActive() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             seedOperator(driver, "op_a", "原文")
             val repo = CharacterDefinitionRepository(RhodesDatabase(driver))
@@ -386,7 +496,7 @@ class CharacterDefinitionSqlTest {
         val name = newName()
         val legacy = "旧版本原文\n第二行  "
         // 1) 造一个「v35 库」：fresh v36 schema 后删掉新表/new indexes，并把 user_version 退回 35
-        val d1 = NativeSqliteDriver(RhodesDatabase.Schema, name)
+        val d1 = openDriver(name)
         try {
             seedOperator(d1, "op_old", legacy, groupPrompt = "旧群聊原文")
             exec(d1, "DROP TABLE character_definitions")
@@ -396,7 +506,7 @@ class CharacterDefinitionSqlTest {
             d1.close()
         }
         // 2) 用当前驱动重开 → SQLDelight 检测版本 35 < 36 → 执行 35.sqm 迁移
-        val d2 = NativeSqliteDriver(RhodesDatabase.Schema, name)
+        val d2 = openDriver(name)
         try {
             assertEquals(39L, queryLong(d2, "PRAGMA user_version"), "升级后 user_version 应为 39")
             val tables = queryStrings(d2, "SELECT name FROM sqlite_master WHERE type='table'").toSet()
@@ -423,7 +533,7 @@ class CharacterDefinitionSqlTest {
 
     @Test
     fun createVersionAutoFillsSourceHashesFromOriginalPrompts() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             val privatePrompt = "  带首尾空格和换行的原文\n第二行  \n"
             val groupPrompt = "\n群聊原文有前导换行\t尾随制表符  "
@@ -473,7 +583,7 @@ class CharacterDefinitionSqlTest {
 
     @Test
     fun schemaVersionColumnMismatchIsInvalidAndFallsBackToLegacy() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             seedOperator(driver, "op_s", "原文S")
             val db = RhodesDatabase(driver)
@@ -519,7 +629,7 @@ class CharacterDefinitionSqlTest {
 
     @Test
     fun versionConflictIsIdentifiableRetryBoundedAndRecoversAfterCauseRemoved() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             seedOperator(driver, "op_c", "原文C")
             val repo = CharacterDefinitionRepository(RhodesDatabase(driver))
@@ -545,7 +655,7 @@ class CharacterDefinitionSqlTest {
 
     @Test
     fun activateConflictReturnsConflictAndPreservesOldActive() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             seedOperator(driver, "op_d", "原文D")
             val repo = CharacterDefinitionRepository(RhodesDatabase(driver))
@@ -567,7 +677,7 @@ class CharacterDefinitionSqlTest {
 
     @Test
     fun nonConflictDatabaseErrorsBecomeDatabaseErrorNotConflict() {
-        val driver = NativeSqliteDriver(RhodesDatabase.Schema, newName())
+        val driver = openDriver()
         try {
             seedOperator(driver, "op_e", "原文E")
             val repo = CharacterDefinitionRepository(RhodesDatabase(driver))
@@ -589,7 +699,7 @@ class CharacterDefinitionSqlTest {
         val name = newName()
         val legacy = "旧版本文本A\n保留换行  "
         var beforeObjects: Set<String>
-        val d1 = NativeSqliteDriver(RhodesDatabase.Schema, name)
+        val d1 = openDriver(name)
         try {
             seedOperator(d1, "op_m", legacy)
             exec(d1, "DROP TABLE character_definitions")
@@ -599,7 +709,7 @@ class CharacterDefinitionSqlTest {
         } finally {
             d1.close()
         }
-        val d2 = NativeSqliteDriver(RhodesDatabase.Schema, name)
+        val d2 = openDriver(name)
         try {
             assertEquals(39L, queryLong(d2, "PRAGMA user_version"))
             val afterObjects = queryStrings(d2, "SELECT type || '|' || name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'").toSet()
@@ -622,7 +732,7 @@ class CharacterDefinitionSqlTest {
     fun reopenAfterMigrationIsIdempotent() {
         val name = newName()
         val legacy = "迁移幂等原文  "
-        val d1 = NativeSqliteDriver(RhodesDatabase.Schema, name)
+        val d1 = openDriver(name)
         try {
             seedOperator(d1, "op_r", legacy, groupPrompt = "群聊幂等原文")
             exec(d1, "DROP TABLE character_definitions")
@@ -632,7 +742,7 @@ class CharacterDefinitionSqlTest {
         }
         var definitionProfile = ""
         var definitionHash = ""
-        val d2 = NativeSqliteDriver(RhodesDatabase.Schema, name)
+        val d2 = openDriver(name)
         try {
             assertEquals(39L, queryLong(d2, "PRAGMA user_version"), "第一次迁移后应为 39")
             val repo = CharacterDefinitionRepository(RhodesDatabase(d2))
@@ -643,7 +753,7 @@ class CharacterDefinitionSqlTest {
             d2.close()
         }
         // 再次打开：不得重复迁移、不得丢数据
-        val d3 = NativeSqliteDriver(RhodesDatabase.Schema, name)
+        val d3 = openDriver(name)
         try {
             assertEquals(39L, queryLong(d3, "PRAGMA user_version"), "重开仍为 39")
             val tables = queryStrings(d3, "SELECT name FROM sqlite_master WHERE type='table'").toSet()

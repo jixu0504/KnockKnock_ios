@@ -47,11 +47,12 @@ class MemoryV2Repository(private val wrapper: DatabaseWrapper) {
     /** A derived private memory is eligible only when all recorded evidence belongs to this chat. */
     internal suspend fun verifiedPrivateRecallIds(
         items: List<MemoryItem>, operatorId: String, sessionId: String,
+        useItemSessionAsEvidenceScope: Boolean = false,
         evidenceIdsFrom: (String) -> List<Long>,
     ): Set<Long> = withContext(DatabaseDispatcher.dispatcher) {
         if (items.isEmpty() || sessionId.isBlank()) return@withContext emptySet()
         db.transactionWithResult {
-            val cache = mutableMapOf<Long, Boolean>()
+            val cache = mutableMapOf<Pair<Long, String>, Boolean>()
             fun parents(ids: Collection<Long>) = ids.chunked(100).flatMap {
                 db.memoryLinksQueries.getPromotionParentScopes(it).executeAsList()
             }.groupBy { it.childMemoryId }
@@ -62,27 +63,30 @@ class MemoryV2Repository(private val wrapper: DatabaseWrapper) {
                 .map { it.parentMemoryId }.distinct()
             val intermediate = parents(intermediateIds)
 
-            fun valid(row: MemoryItem, level: MemoryLevel): Boolean {
+            fun valid(row: MemoryItem, level: MemoryLevel, evidenceSessionId: String): Boolean {
                 val links = roots[row.id].orEmpty()
                 val evidenceIds = evidenceIdsFrom(row.rawJson).toSet()
                 val expected = if (level == MemoryLevel.L3) MemoryLevel.L2 else MemoryLevel.L1
                 return evidenceIds.isNotEmpty() && links.map { it.parentMemoryId }.toSet() == evidenceIds &&
                     links.all { link ->
-                        link.ownerType == "operator" && link.ownerId == operatorId && link.sessionId == sessionId &&
+                        link.ownerType == "operator" && link.ownerId == operatorId && link.sessionId == evidenceSessionId &&
                             link.sourceKind == MemorySourceKind.PRIVATE_CHAT.name && link.memoryLevel == expected.name &&
-                            (expected == MemoryLevel.L1 || cache.getOrPut(link.parentMemoryId) {
+                            (expected == MemoryLevel.L1 || cache.getOrPut(link.parentMemoryId to evidenceSessionId) {
                                 val l1 = intermediate[link.parentMemoryId].orEmpty()
                                 val declared = evidenceIdsFrom(link.rawJson.orEmpty()).toSet()
                                 declared.isNotEmpty() && l1.map { it.parentMemoryId }.toSet() == declared &&
                                     l1.all { it.ownerType == "operator" && it.ownerId == operatorId &&
-                                        it.sessionId == sessionId && it.sourceKind == MemorySourceKind.PRIVATE_CHAT.name &&
+                                        it.sessionId == evidenceSessionId && it.sourceKind == MemorySourceKind.PRIVATE_CHAT.name &&
                                         it.memoryLevel == MemoryLevel.L1.name }
                             })
                     }
             }
-            items.filter { it.ownerType == "operator" && it.ownerId == operatorId && it.sessionId == sessionId &&
-                it.sourceKind == MemorySourceKind.PRIVATE_CHAT && it.memoryLevel != MemoryLevel.L1 &&
-                valid(it, it.memoryLevel) }.mapTo(mutableSetOf()) { it.id }
+            items.filter { item ->
+                val evidenceSessionId = if (useItemSessionAsEvidenceScope) item.sessionId else sessionId
+                evidenceSessionId.isNotBlank() && item.ownerType == "operator" && item.ownerId == operatorId &&
+                    item.sessionId == evidenceSessionId && item.sourceKind == MemorySourceKind.PRIVATE_CHAT &&
+                    item.memoryLevel != MemoryLevel.L1 && valid(item, item.memoryLevel, evidenceSessionId)
+            }.mapTo(mutableSetOf()) { it.id }
         }
     }
 
@@ -123,14 +127,73 @@ class MemoryV2Repository(private val wrapper: DatabaseWrapper) {
     }
 
     /** No check-then-insert gap; different evidence and privacy boundaries remain separate. */
-    suspend fun insertMemoryItemIfAbsent(item: MemoryItem, now: Long): Long? = withContext(DatabaseDispatcher.dispatcher) {
+    internal data class SourceClaim(val id: Long, val token: String)
+
+    internal suspend fun isSourceClaimCurrent(claim: SourceClaim, item: MemoryItem): Boolean =
+        withContext(DatabaseDispatcher.dispatcher) {
+            db.memorySourceQueueQueries.isCurrentClaim(
+                claim.id, claim.token, item.sourceKind.name, item.sourceRefId, item.ownerType, item.ownerId,
+            ).executeAsOne()
+        }
+
+    suspend fun insertMemoryItemIfAbsent(item: MemoryItem, now: Long): Long? =
+        insertMemoryItemIfAbsent(item, now, null)
+
+    internal suspend fun insertMemoryItemIfAbsent(item: MemoryItem, now: Long, claim: SourceClaim?): Long? = withContext(DatabaseDispatcher.dispatcher) {
         db.transactionWithResult {
+            if (claim != null) {
+                val queue = db.memorySourceQueueQueries
+                if (!queue.isCurrentClaim(
+                        claim.id, claim.token, item.sourceKind.name, item.sourceRefId, item.ownerType, item.ownerId,
+                    ).executeAsOne() ||
+                    queue.forgottenWindow(item.sourceKind.name, item.ownerType, item.ownerId, item.sourceRefId)
+                        .executeAsOneOrNull() != null) return@transactionWithResult null
+            }
             val existing = db.memoryItemsQueries.findEquivalentLiveMemory(item.ownerType, item.ownerId,
                 item.memoryLevel.name, item.memoryType, item.content, item.sourceKind.name,
                 item.sourceRefId, item.sessionId, item.privacy, now).executeAsOneOrNull()
             if (existing != null) null else insertMemoryItemInternal(item)
         }
     }
+
+    /** Idempotent bridge for reviewed memory/impression bundles, including evidence links. */
+    suspend fun insertImportedImpressionWithEvidence(
+        ownerType: String,
+        ownerId: String,
+        characterId: String,
+        layer: String,
+        subject: String,
+        predicate: String,
+        value: String,
+        polarity: String,
+        factKey: String,
+        bundleId: String,
+        targetSessionId: String? = null,
+        memorySourceIds: List<String>,
+        confidence: Double,
+        tone: String,
+        firstSeenAt: Long,
+        lastConfirmedAt: Long,
+        now: Long,
+    ): ImportedImpressionResult = impressionRepository.insertImportedWithEvidenceIfAbsent(
+        ownerType = ownerType,
+        ownerId = ownerId,
+        characterId = characterId,
+        layer = layer,
+        subject = subject,
+        predicate = predicate,
+        value = value,
+        polarity = polarity,
+        factKey = factKey,
+        bundleId = bundleId,
+        targetSessionId = targetSessionId,
+        memorySourceIds = memorySourceIds,
+        confidence = confidence,
+        tone = tone,
+        firstSeenAt = firstSeenAt,
+        lastConfirmedAt = lastConfirmedAt,
+        now = now,
+    )
 
     internal fun recordSoloMemory(database: com.rhodes.privatechat.shared.db.RhodesDatabase, item: MemoryItem) {
         require(db === database && item.sourceKind == MemorySourceKind.SELF_ACTIVITY &&
@@ -385,6 +448,9 @@ class MemoryV2Repository(private val wrapper: DatabaseWrapper) {
         // Retries and duplicate UI events can submit the same extraction window more than once.
         // Reuse its unfinished task so it keeps one lease and one retry history.
         db.transactionWithResult {
+            db.memorySourceQueueQueries.forgottenWindow(
+                source.sourceKind.name, source.ownerType, source.ownerId, source.sourceRefId,
+            ).executeAsOneOrNull()?.let { return@transactionWithResult it }
             fun existingId() = db.memorySourceQueueQueries.getUnfinishedMemorySourceId(
                 source.sourceKind.name, source.ownerType, source.ownerId, source.sourceRefId,
                 source.contentText, source.timestamp,
@@ -777,17 +843,42 @@ class MemoryV2Repository(private val wrapper: DatabaseWrapper) {
         }
     }
 
-    suspend fun deleteMemoryItem(id: Long) = withContext(Dispatchers.Default) {
+    suspend fun deleteMemoryItem(id: Long) = withContext(DatabaseDispatcher.dispatcher) {
         db.transaction {
+            val existing = db.memoryItemsQueries.getMemoryItemById(id).executeAsOneOrNull()
+                ?: return@transaction
+            val now = Clock.System.now().toEpochMilliseconds()
+            // Block only this owner's exact window. A member copy must not
+            // cancel the group's queue, or affect another member's copy.
+            if (existing.sourceRefId.isNotBlank() && existing.memoryLevel == MemoryLevel.L1.name &&
+                existing.sourceKind in setOf("PRIVATE_CHAT", "GROUP_CHAT", "DIARY")) {
+                val queue = db.memorySourceQueueQueries
+                queue.deleteOwnedSourceWindow(existing.sourceKind, existing.ownerType, existing.ownerId, existing.sourceRefId)
+                queue.insertMemorySource(existing.sourceKind, existing.ownerType, existing.ownerId, existing.sourceRefId,
+                    "", 0L, 0L, 0L, "skipped", 0L, 0L, 0L, "", "forgotten", now)
+            }
             db.memoryItemsQueries.getMemoryVectorId(id).executeAsOneOrNull()
                 ?.takeIf { it.isNotBlank() }?.let { vectorId -> db.vectorMemoriesQueries.deleteVectorMemory(vectorId) }
-            val pending = ArrayDeque<Long>()
-            pending.addLast(id)
-            invalidateDescendantsInternal(pending).forEach { vectorId -> db.vectorMemoriesQueries.deleteVectorMemory(vectorId) }
+            val affected = mutableSetOf(id)
+            invalidateDescendantsInternal(ArrayDeque(listOf(id))) { affected.add(it) }
+                .forEach { db.vectorMemoriesQueries.deleteVectorMemory(it) }
+            val affectedImpressions = mutableSetOf<Long>()
+            affected.forEach { memoryId ->
+                affectedImpressions += db.impressionEvidenceQueries.impressionIdsForMemory(memoryId).executeAsList()
+                db.impressionEvidenceQueries.deleteByMemory(memoryId)
+                db.memoryRelationsQueries.deleteRelationsForMemory(memoryId)
+            }
+            db.memoryLinksQueries.deleteMemoryLinksByParent(id)
+            db.memoryLinksQueries.deleteMemoryLinksByChild(id)
+            db.memoryItemsQueries.deleteMemoryItem(id)
+            db.memoryFactsQueries.deleteOrphanedFacts()
+            db.memoryEntitiesQueries.deleteOrphanedMemoryEntities()
+            affectedImpressions.forEach { impressionId ->
+                val count = db.impressionEvidenceQueries.countForImpression(impressionId).executeAsOne()
+                db.impressionsQueries.setImportedEvidenceCountIfChanged(count, now, impressionId, count)
+                db.impressionsQueries.rejectIfNoActiveEvidence(now, impressionId, now)
+            }
         }
-        db.memoryLinksQueries.deleteMemoryLinksByParent(id)
-        db.memoryLinksQueries.deleteMemoryLinksByChild(id)
-        db.memoryItemsQueries.deleteMemoryItem(id)
     }
 
     suspend fun deleteByOwnerAndSourceKind(ownerType: String, ownerId: String, sourceKind: MemorySourceKind) = withContext(Dispatchers.Default) {

@@ -42,6 +42,7 @@ class SharedExperienceRepository(private val wrapper: DatabaseWrapper) {
             SharedExperienceParticipant(experienceId, operatorId, role)
         }.executeAsList()
     }
+
 }
 
 @Serializable

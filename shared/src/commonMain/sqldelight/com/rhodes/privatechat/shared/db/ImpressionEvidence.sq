@@ -13,6 +13,11 @@ link:
 INSERT OR REPLACE INTO memory_impression_evidence(impressionId, memoryId, weight, createdAt)
 VALUES (?, ?, ?, ?);
 
+-- Bundle import retries do not rewrite an existing evidence relation or its timestamp.
+linkIfAbsent:
+INSERT OR IGNORE INTO memory_impression_evidence(impressionId, memoryId, weight, createdAt)
+VALUES (?, ?, ?, ?);
+
 unlinkByImpression:
 DELETE FROM memory_impression_evidence WHERE impressionId = ?;
 
@@ -32,6 +37,9 @@ WHERE NOT EXISTS (SELECT 1 FROM memory_items WHERE memory_items.id = memory_impr
 
 deleteByMemory:
 DELETE FROM memory_impression_evidence WHERE memoryId = ?;
+
+impressionIdsForMemory:
+SELECT impressionId FROM memory_impression_evidence WHERE memoryId = ?;
 
 -- T88 备份全量：恢复与计数按 (impressionId, memoryId) 升序读出全部证据行。
 selectAllForBackup:

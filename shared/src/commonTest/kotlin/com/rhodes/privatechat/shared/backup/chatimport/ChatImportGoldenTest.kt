@@ -313,6 +313,68 @@ abstract class ChatImportGoldenTest {
     }
 
     @Test
+    fun importKeepsAnotherStoryOfTheSameRoleSeparate() = runBlocking {
+        val env = createEnv()
+        try {
+            val bytes = ChatImportGoldens.load("chat-text-v1.zip")
+            val source = requireNotNull(reader.read(bytes).conversation.session)
+            val other = ChatSession(id = source.id + "_story", operatorId = source.operatorId, operatorName = "另一段剧情")
+            env.database.insertTestSession(other)
+            val importer = restorer(env, mediaSink(InMemoryMediaStore()))
+            val result = importer.import(bytes)
+            assertTrue(result.success, result.reason)
+            assertEquals(source.id, result.sessionId)
+            assertEquals(8, env.repository.getMessages(source.id).size)
+            assertEquals(other, env.repository.getSession(other.id))
+            assertTrue(env.repository.getMessages(other.id).isEmpty())
+            val retry = importer.import(bytes)
+            assertTrue(retry.success, retry.reason)
+            assertEquals(8, retry.dedupedMessages)
+        } finally {
+            env.close()
+        }
+    }
+
+    @Test
+    fun importRejectsSameIdWithDifferentOwnerOrMembers() = runBlocking {
+        val bytes = ChatImportGoldens.load("chat-image-v1.zip")
+        val source = requireNotNull(reader.read(bytes).conversation.session)
+        val other = ChatSession(id = source.id, operatorId = "different_role", operatorName = "其他角色")
+        for (collision in listOf(other, other.copy(operatorId = source.operatorId, members = "role_a,role_b"))) {
+            val env = createEnv()
+            val store = InMemoryMediaStore()
+            try {
+                env.database.insertTestSession(collision)
+                val result = restorer(env, mediaSink(store)).import(bytes)
+                assertFalse(result.success)
+                assertEquals(collision, env.repository.getSession(collision.id))
+                assertTrue(env.database.readAllMessages().isEmpty())
+                assertEquals(0, store.fileCount())
+            } finally {
+                env.close()
+            }
+        }
+    }
+
+    @Test
+    fun importRechecksDestinationInsideTransaction() = runBlocking {
+        val env = createEnv()
+        try {
+            val bytes = ChatImportGoldens.load("chat-text-v1.zip")
+            val source = requireNotNull(reader.read(bytes).conversation.session)
+            val concurrent = ChatSession(id = source.id, operatorId = "different_role", operatorName = "其他角色")
+            val result = restorer(env, mediaSink(InMemoryMediaStore())).import(bytes) { progress ->
+                if (progress.stage == ChatImportStage.RESTORING_DATABASE) env.database.insertTestSession(concurrent)
+            }
+            assertFalse(result.success)
+            assertEquals(concurrent, env.repository.getSession(concurrent.id))
+            assertTrue(env.database.readAllMessages().isEmpty())
+        } finally {
+            env.close()
+        }
+    }
+
+    @Test
     fun acceptance_rollbackOnDbFailureLeavesNoResidue() = runBlocking {
         val env = createEnv()
         val store = InMemoryMediaStore()

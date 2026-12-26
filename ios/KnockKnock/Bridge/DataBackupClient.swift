@@ -553,15 +553,29 @@ extension AppGraphClient {
         }
     }
 
-    /// 导入解析结果到目标角色（`targetOperatorId` 为空 = 按解析出的角色名自动匹配 / 回退第一个角色）。
+    func markdownImportTargets() async -> Result<[SessionItem], BridgeError> {
+        await withCheckedContinuation { continuation in
+            markdownImportBridge.listImportTargets { targets, error in
+                if let error {
+                    continuation.resume(returning: .failure(BridgeError(message: error)))
+                } else {
+                    continuation.resume(returning: .success(targets.map(SessionItem.init(dto:))))
+                }
+            }
+        }
+    }
+
+    /// nil 兼容旧入口；空串只允许新建；指定私聊时不允许回落到另一条剧情。
     func importMarkdown(
         document: MarkdownParsedDocument,
-        targetOperatorId: String
+        targetOperatorId: String,
+        targetSessionId: String? = nil
     ) async -> Result<MarkdownChatImportInfo, BridgeError> {
         await withCheckedContinuation { continuation in
-            markdownImportBridge.importMarkdown(
+            markdownImportBridge.importMarkdownToSession(
                 handle: document.handle,
-                targetOperatorId: targetOperatorId
+                targetOperatorId: targetOperatorId,
+                targetSessionId: targetSessionId
             ) { info, error in
                 if let error {
                     continuation.resume(returning: .failure(BridgeError(message: error)))

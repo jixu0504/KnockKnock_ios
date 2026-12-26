@@ -7,16 +7,12 @@
 为 iPhone 打造的同人聊天应用<br />
 和代理人聊天，了解他们的性格、记忆与日常生活。
 
-<p>
-  <img alt="iOS 18+" src="https://img.shields.io/badge/iOS-18%2B-111111?style=flat-square&logo=apple&logoColor=white" />
-  <img alt="SwiftUI" src="https://img.shields.io/badge/UI-SwiftUI-F2C94C?style=flat-square" />
-  <img alt="Kotlin Multiplatform" src="https://img.shields.io/badge/Core-Kotlin%20Multiplatform-7F52FF?style=flat-square" />
-  <img alt="0.7.1 Preview" src="https://img.shields.io/badge/0.7.1-Preview-F2C94C?style=flat-square" />
-</p>
+**[⬇ 下载 iPhone 安装包 · 0.7.1（46）](https://github.com/jixu0504/KnockKnock_ios/releases/latest/download/KnockKnock.ipa)**
 
-**[下载预览版](https://github.com/jixu0504/KnockKnock_ios/releases/tag/v0.7.1-preview.38)** · **[所有版本](https://github.com/jixu0504/KnockKnock_ios/releases)** · **[反馈问题](https://github.com/jixu0504/KnockKnock_ios/issues)**
+[第一次安装](docs/START-HERE.md)　·　[旧版升级](docs/START-HERE.md#旧版升级)　·　[更新记录](https://github.com/jixu0504/KnockKnock_ios/releases/latest)　·　[反馈问题](https://github.com/jixu0504/KnockKnock_ios/issues/new/choose)
 
-[功能](#071-有什么) · [开始使用](#从这里开始) · [开发](#为开发者) · [许可](#致谢与许可)
+iOS 18 及以上 · 无需编程 · 需要电脑和自签工具<br />
+可先用演示模式体验，真实聊天需自备模型服务。
 
 </div>
 
@@ -41,7 +37,7 @@
 
 **有约定，也有自己的安排。** 在绳网看动态，在日记里了解心事，在今日日程查看个人活动。对话确认的共同活动可调整冲突安排。
 
-> **当前为 0.7.1 测试候选。** 离线验证已完成本轮回归；长期运行、真实模型表现与耗电仍待验收。升级前请备份。
+> **升级前先导出备份。** 这次加入了三种剧情衔接方式、按角色授权的长期偏好和记忆包导入。想接着昨天的场景聊，直接打开原会话即可。
 
 ## 0.7.1 有什么
 
@@ -58,8 +54,8 @@
 
 ## 从这里开始
 
-1. 到 [GitHub Releases](https://github.com/jixu0504/KnockKnock_ios/releases) 查看版本说明。标为 **Pre-release** 的构建是测试候选，请保留应用内备份后再尝试升级。
-2. 按该版本的说明安装。标有 `unsigned` 的 IPA 需要用自己的签名和描述文件重签，不能直接点击安装。GitHub 发布包不是 App Store 安装包。
+1. 下载上方的 **KnockKnock.ipa**。GitHub 的绿色 Code 按钮和 Source code 压缩包只提供源码。
+2. 用 Mac 或 Windows 电脑按[安装指南](docs/START-HERE.md)完成自签。直接在 iPhone 点开 IPA 无法安装。
 3. 在 App 设置中配置自用模型服务，例如 OpenAI 兼容 API。未配置时可先用演示模式浏览界面；真实模型由所选服务商计费。
 4. 若要试角色日程，在自动内容设置开启「维护角色日程」，然后在「今日日程」查看当天安排。iOS 后台执行由系统调度，自动生成内容和通知不保证准点。
 
@@ -71,7 +67,7 @@
 - `shared/`：Kotlin Multiplatform 领域层，包括 Persona Runtime、记忆召回、日程、SQLite 与 SQLDelight。
 - `docs/`、`specs/`：设计、开发计划与验收记录；`golden/` 提供可复现的合成夹具。
 
-应用目标为 iOS 18.0 或以上。开发需要 macOS、可用的 Xcode、JDK 21 和 Gradle 8.10.2；0.7.1 候选在 Xcode 27.3 构建。开发分支运行：
+应用目标为 iOS 18.0 或以上。开发需要 macOS、可用的 Xcode、JDK 21 和 Gradle 8.10.2；0.7.1 在 Xcode 27.3 构建。开发分支运行：
 
 ```sh
 gradle :shared:linkReleaseFrameworkIosArm64
@@ -80,15 +76,8 @@ gradle :shared:macosArm64Test
 
 在 `ios/KnockKnock.xcodeproj` 中使用 `KnockKnockBeta` scheme 做隔离测试。独立测试版显示为「敲敲β」，Bundle ID 为 `com.xsbcjx.knockknock.beta`。真机测试前请确认签名和数据容器都与既有安装隔离。
 
-开发协作与目录导航见 [协作手册](docs/AGENT_COLLABORATION.md)，待办和测试基线见 [0.7.1 验收记录](docs/0.7.1.md)。真实模型表现、耗电和长期运行仍待验收。反馈时请附版本与构建号、复现步骤和脱敏截图。
+开发协作与目录导航见 [协作手册](docs/AGENT_COLLABORATION.md)，Build 46 共享层离线回归 1,642 项通过，导入检查见 [测试说明](tools/m3_dialogue/README.md)。真实模型表现、耗电和长期运行仍待验收。反馈时请附版本与构建号、复现步骤和脱敏截图。
 
 ## 致谢与许可
 
 iOS 版沿用 RhodesLink（罗德岛通讯端）作者的原始工作；本移植的维护和版本记录见 [项目仓库](https://github.com/jixu0504/KnockKnock_ios)。绝区零及相关角色与美术版权归各权利人所有；本项目与游戏官方无关。源代码使用与分发条件见 [LICENSE](LICENSE)。
-
-<details>
-<summary>主页排版参考</summary>
-
-参考 [LobeHub](https://github.com/lobehub/lobehub)、[NextChat](https://github.com/ChatGPTNextWeb/NextChat) 和 [SillyTavern](https://github.com/SillyTavern/SillyTavern) 的品牌区、导航、界面展示与安装说明组织方式。
-
-</details>

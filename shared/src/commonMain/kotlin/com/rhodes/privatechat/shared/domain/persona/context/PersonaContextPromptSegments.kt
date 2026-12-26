@@ -18,7 +18,7 @@ import com.rhodes.privatechat.shared.prompt.engine.PromptSegmentSpec
  *
  * 新段（required 均为 false：可由预算安全裁剪/整段丢弃，不会挤掉 app.foundation / persona.identity / output.contract）：
  * 私聊（type=private）：
- * - persona.traits (priority 25, category PERSONA, maxChars 520)
+ * - persona.traits (priority 25, category PERSONA, maxChars 900)
  * - persona.values (priority 26, category PERSONA, maxChars 360)
  * - persona.canon  (priority 27, category PERSONA, maxChars 360)
  * - behavior.decision (priority 40, category BEHAVIOR, maxChars 600)
@@ -47,7 +47,7 @@ object PersonaContextPromptSegments {
             category = PromptCategory.PERSONA,
             priority = 25,
             type = "private",
-            maxChars = 520,
+            maxChars = 900,
             source = "persona_context",
             description = "结构化 Definition：核心倾向/社交倾向/稳定行为方式（非台词、非指令）",
         ),

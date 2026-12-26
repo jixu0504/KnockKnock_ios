@@ -138,6 +138,9 @@ struct KnockMenuPanel: View {
     var title: String?
     var actions: [KnockMenuAction]
     var showsChecker: Bool
+    /// 长菜单（例如角色选择器）必须在面板内部滚动，不能把整张面板撑出屏幕。
+    /// 由宿主按可用屏幕高度传入；短菜单仍按内容高度显示。
+    var maxContentHeight: CGFloat?
     var onSelect: (KnockMenuAction) -> Void
 
     /// 字号 / 图标随 Dynamic Type 放大（字重固定 `.semibold`，不跟随字重收口）。
@@ -162,11 +165,13 @@ struct KnockMenuPanel: View {
                     .accessibilityHidden(true)
             }
 
-            ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
-                if needsSeparator(at: index) {
-                    separator
+            if actions.count > 8 {
+                ScrollView(.vertical, showsIndicators: true) {
+                    actionRows
                 }
-                row(action)
+                .frame(height: min(actionRowsHeight, maxContentHeight ?? actionRowsHeight))
+            } else {
+                actionRows
             }
         }
         .padding(.vertical, 6)
@@ -191,6 +196,22 @@ struct KnockMenuPanel: View {
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityLabel(title?.isEmpty == false ? title! : "操作菜单")
+    }
+
+    private var actionRows: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
+                if needsSeparator(at: index) {
+                    separator
+                }
+                row(action)
+            }
+        }
+    }
+
+    private var actionRowsHeight: CGFloat {
+        let separatorCount = actions.indices.dropFirst().filter { needsSeparator(at: $0) }.count
+        return CGFloat(actions.count) * 44 + CGFloat(separatorCount) * KnockTokens.hairline
     }
 
     // MARK: 行
@@ -269,27 +290,31 @@ struct KnockMenuOverlay: View {
     @State private var appeared = false
 
     var body: some View {
-        ZStack {
-            // 纯黑实色遮罩（非毛玻璃）：点遮罩 = 关闭
-            Color.black.opacity(0.62)
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture { center.dismiss() }
-                .accessibilityHidden(true)
+        GeometryReader { proxy in
+            ZStack {
+                // 纯黑实色遮罩（非毛玻璃）：点遮罩 = 关闭
+                Color.black.opacity(0.62)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { center.dismiss() }
+                    .accessibilityHidden(true)
 
-            KnockMenuPanel(
-                title: presentation.title,
-                actions: presentation.actions,
-                showsChecker: presentation.showsChecker
-            ) { action in
-                center.dismiss()
-                action.action()
+                KnockMenuPanel(
+                    title: presentation.title,
+                    actions: presentation.actions,
+                    showsChecker: presentation.showsChecker,
+                    maxContentHeight: min(560, max(180, proxy.size.height - 64))
+                ) { action in
+                    center.dismiss()
+                    action.action()
+                }
+                // 轻微缩放 0.96 → 1.0；减弱动态效果时直接显示
+                .scaleEffect(appeared ? 1 : 0.96)
+                .opacity(appeared ? 1 : 0)
+                .padding(.horizontal, KnockTokens.spacingXXL)
+                .accessibilityAddTraits(.isModal)
             }
-            // 轻微缩放 0.96 → 1.0 + 淡入；减弱动态效果时直接显示
-            .scaleEffect(appeared ? 1 : 0.96)
-            .opacity(appeared ? 1 : 0)
-            .padding(.horizontal, KnockTokens.spacingXXL)
-            .accessibilityAddTraits(.isModal)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .onAppear {
             guard !appeared else { return }

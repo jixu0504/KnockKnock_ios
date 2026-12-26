@@ -22,7 +22,7 @@ import com.rhodes.privatechat.shared.model.Operator
  *  4. 变体 C：`[yyyy-MM-dd HH:mm] 名字：内容`（oracle `ReadableChatExporter.text`）。
  *
  * DTO 与解析错误语义见 [MarkdownChatDocument] / [MarkdownChatImportException]。
- * 导入执行语义见 [MarkdownChatImporter]：会话匹配 `session_<operatorId>` → 复用或新建；
+ * 导入执行语义见 [MarkdownChatImporter]：显式目标私聊 → 唯一私聊 → 尚未建聊时新建；
  * 消息去重键 `(timestamp,isMe,senderName,text)`（重复导入同文件零新增并给出警告）；
  * 单事务写入 + 自检；不触发模型、不写记忆、不增加未读。
  */
@@ -313,14 +313,21 @@ data class MarkdownChatImportOutcome(
     /** 非空 = 需要 UI 提示的警告（例如重复导入零新增），不是失败。 */
     val warning: String = "",
     val reason: String = "",
+    /** 事务内分配的首条 ID，桥接层不能再根据事务外的 MAX(id) 猜测。 */
+    val firstInsertedId: Long? = null,
 )
+
+private fun String.isPrivateTargetId() = isNotBlank() && !startsWith("group_") && !startsWith("tmpgroup_")
+
+internal fun ChatSession.isMarkdownImportTarget() =
+    id.isPrivateTargetId() && operatorId.isPrivateTargetId() && members.isBlank()
 
 /** Markdown 导入的仓储依赖面（读 + 单事务写；生产适配 `ChatRepository`，测试用内存库）。 */
 interface MarkdownChatImportRepository {
     suspend fun getAllOperators(): List<Operator>
     suspend fun getOperator(id: String): Operator?
     suspend fun getSession(id: String): ChatSession?
-    suspend fun getSessionByOperator(operatorId: String): ChatSession?
+    suspend fun getAllSessions(): List<ChatSession>
     suspend fun getMessages(sessionId: String): List<ChatMessage>
     suspend fun maxMessageId(): Long?
     suspend fun runImportTransaction(block: RhodesDatabase.() -> Unit)
@@ -337,8 +344,7 @@ class ChatRepositoryMarkdownImportAdapter(
 
     override suspend fun getSession(id: String): ChatSession? = repository.getSession(id)
 
-    override suspend fun getSessionByOperator(operatorId: String): ChatSession? =
-        repository.getSessionByOperator(operatorId)
+    override suspend fun getAllSessions(): List<ChatSession> = repository.getAllSessionsSync()
 
     override suspend fun getMessages(sessionId: String): List<ChatMessage> =
         repository.getMessagesSync(sessionId)
@@ -361,8 +367,8 @@ class ChatRepositoryMarkdownImportAdapter(
  * 语义（与 ChatMergeRestorer 的合并导入不同的「可读文本导入」从零设计）：
  *  - 目标角色：显式 `targetOperatorId` → 解析出的角色名（名称精确命中，其次包含）→ 第一个角色；
  *    没有权限/角色时明确报错；
- *  - 会话：`session_<operatorId>`（`SessionRepository.kt:42-43` 的稳定私聊 id）命中或按 operator 命中则复用，
- *    否则新建；复用会保留置顶/未读/成员/规则等现有字段（镜像 `ChatSessions.sq:45 updateLastMessageIfNotNewer`）；
+ *  - 会话：指定私聊必须仍存在且归属一致；旧入口只有唯一目标时才允许自动复用；
+ *    没有私聊才可新建；复用仅更新预览，保留置顶、未读和模式等字段；
  *  - 幂等：去重键 `(timestamp,isMe,senderName,text)`；重复导入同文件 → 新增 0 条 + warning；
  *  - 消息 id：从 `chat_messages MAX(id)+1` 起严格递增分配（不复用文件中的序号），事务内二次断言防并发；
  *  - 消息内容：纯文本 `type="text"`、`mode="online"`、保留 senderName/时间/isMe；不写 ai_json、不触发模型/记忆/未读；
@@ -374,18 +380,34 @@ class MarkdownChatImporter(
     suspend fun import(
         document: MarkdownChatDocument,
         targetOperatorId: String? = null,
+        targetSessionId: String? = null,
+        requireNewSession: Boolean = false,
     ): MarkdownChatImportOutcome {
         if (document.messages.isEmpty()) {
             throw MarkdownChatImportException("没有可导入的消息")
         }
-        val operators = repository.getAllOperators()
+        val operators = repository.getAllOperators().filter { it.id.isPrivateTargetId() }
         if (operators.isEmpty()) {
             throw MarkdownChatImportException("当前没有可用角色，请先在「联系人」中创建角色后再导入")
         }
         val operator = resolveOperator(operators, document, targetOperatorId)
         val canonicalSessionId = "session_${operator.id}"
-        val existingSession = repository.getSession(canonicalSessionId)
-            ?: repository.getSessionByOperator(operator.id)
+        val existingSession = if (targetSessionId != null) {
+            if (requireNewSession || targetOperatorId.isNullOrBlank() || !targetSessionId.isPrivateTargetId()) {
+                throw MarkdownChatImportException("请选择有效的目标角色和私聊")
+            }
+            repository.getSession(targetSessionId)?.takeIf {
+                it.operatorId == operator.id && it.isMarkdownImportTarget()
+            } ?: throw MarkdownChatImportException("目标私聊已失效或与角色不符，请重新选择")
+        } else {
+            val candidates = repository.getAllSessions().filter {
+                it.operatorId == operator.id && it.isMarkdownImportTarget()
+            }
+            if (candidates.size > 1 || (requireNewSession && candidates.isNotEmpty())) {
+                throw MarkdownChatImportException("该角色已有私聊，请选择要导入的会话")
+            }
+            candidates.singleOrNull()
+        }
         val sessionId = existingSession?.id ?: canonicalSessionId
         val existingMessages = existingSession?.let { repository.getMessages(it.id) }.orEmpty()
 
@@ -417,35 +439,49 @@ class MarkdownChatImporter(
             )
         }
 
-        val lastInserted = toInsert.lastOrNull()?.first ?: document.messages.last()
-        val lastTime = toInsert.lastOrNull()?.first?.timestamp ?: lastInserted.timestamp
-        val sessionToWrite = mergeSession(existingSession, sessionId, operator, lastInserted.text, lastTime)
+        val lastInserted = toInsert.last().first
+        val lastTime = lastInserted.timestamp
         val firstNewId = toInsert.firstOrNull()?.second
         val expectedCount = existingMessages.size + toInsert.size
 
         repository.runImportTransaction {
+            if (operatorsQueries.getOperator(operator.id).executeAsOneOrNull() == null) {
+                throw MarkdownChatImportException("目标角色已不存在，请重新选择")
+            }
+            val current = chatSessionsQueries.getSession(sessionId).executeAsOneOrNull()
+            if (targetSessionId == null) {
+                val privateIds = chatSessionsQueries.getAllSessions().executeAsList().filter {
+                    it.operatorId == operator.id && it.members.isBlank() && it.id.isPrivateTargetId()
+                }.map { it.id }
+                if (privateIds != listOfNotNull(existingSession?.id)) {
+                    throw MarkdownChatImportException("目标会话发生变化，请重新选择")
+                }
+            }
             if (firstNewId != null) {
                 val dbMax = chatMessagesQueries.getMaxId().executeAsOne().MAX
                 if (dbMax != null && dbMax >= firstNewId) {
                     throw MarkdownChatImportException("消息 ID 分配冲突，请重试")
                 }
             }
-            chatSessionsQueries.insertSession(
-                sessionToWrite.id, sessionToWrite.operatorId, sessionToWrite.operatorName,
-                sessionToWrite.lastMessage, sessionToWrite.lastTime, sessionToWrite.mode,
-                if (sessionToWrite.isPinned) 1L else 0L, sessionToWrite.unreadCount.toLong(),
-                sessionToWrite.members, sessionToWrite.rules, sessionToWrite.avatarUri,
-                sessionToWrite.mutedMembers,
-            )
+            if (existingSession == null) {
+                if (current != null) throw MarkdownChatImportException("会话标识已被占用，请重新选择")
+                chatSessionsQueries.insertSession(
+                    sessionId, operator.id, operator.name, lastInserted.text.take(200), lastTime,
+                    "online", 0L, 0L, "", "", "", "",
+                )
+            } else if (current == null || current.operatorId != operator.id || current.members.isNotBlank()) {
+                throw MarkdownChatImportException("目标私聊已失效或与角色不符，请重新选择")
+            } else if (lastTime > current.lastTime) {
+                chatSessionsQueries.updateLastMessage(lastInserted.text.take(200), lastTime, sessionId)
+            }
             toInsert.forEach { (message, messageId) ->
                 chatMessagesQueries.insertMessage(
                     messageId, sessionId, "", message.senderName, message.text, "text", "online",
                     "", "", "", "", "", 0L, message.timestamp, if (message.isMe) 1L else 0L,
                 )
             }
-            val actualCount = chatMessagesQueries.getMessages(sessionId) { id, _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> id }
-                .executeAsList().size
-            if (actualCount != expectedCount) {
+            val actualCount = chatMessagesQueries.countMessagesBySession(sessionId).executeAsOne()
+            if (actualCount != expectedCount.toLong()) {
                 throw MarkdownChatImportException("Markdown 导入自检失败：消息数量不一致（期望 $expectedCount，实际 $actualCount）")
             }
         }
@@ -459,6 +495,7 @@ class MarkdownChatImporter(
             skippedDuplicates = skipped,
             totalMessages = document.messages.size,
             createdSession = existingSession == null,
+            firstInsertedId = firstNewId,
             warning = if (skipped > 0) "跳过 $skipped 条重复消息（已存在相同时间/称呼/内容）" else "",
         )
     }
@@ -480,30 +517,6 @@ class MarkdownChatImporter(
         // 回退：第一个非群聊占位角色
         return operators.firstOrNull { !it.id.startsWith("group_") }
             ?: throw MarkdownChatImportException("找不到可用的目标角色")
-    }
-
-    private fun mergeSession(
-        existing: ChatSession?,
-        sessionId: String,
-        operator: Operator,
-        lastMessage: String,
-        lastTime: Long,
-    ): ChatSession {
-        if (existing == null) {
-            return ChatSession(
-                id = sessionId,
-                operatorId = operator.id,
-                operatorName = operator.name,
-                lastMessage = lastMessage.take(200),
-                lastTime = lastTime,
-                unreadCount = 0,
-            )
-        }
-        val newer = lastTime > existing.lastTime
-        return existing.copy(
-            lastMessage = if (newer) lastMessage.take(200) else existing.lastMessage,
-            lastTime = if (newer) lastTime else existing.lastTime,
-        )
     }
 
     private fun dedupKeyOf(message: ChatMessage): String =

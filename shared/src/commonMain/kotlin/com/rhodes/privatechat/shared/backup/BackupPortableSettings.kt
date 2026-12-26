@@ -52,11 +52,18 @@ class BackupPortableSettings {
 
     suspend fun snapshot(repository: BackupRestoreRepository, settings: com.rhodes.privatechat.shared.settings.SettingsRepository): Map<String, String> = buildMap {
         stringKeys.forEach { put(it, "s:${settings.getString(it)}") }
-        booleanKeys.forEach { put(it, "b:${settings.getBoolean(it)}") }
+        // 保留未设置状态。全量恢复会先清除白名单，回滚也会移除新增键，
+        // 让 SettingsRepository 继续决定默认值及动态/评论记忆对主开关的继承。
+        booleanKeys.forEach { key ->
+            if (settings.hasSettingKey(key)) put(key, "b:${settings.getBoolean(key)}")
+        }
         intKeys.forEach { put(it, "i:${settings.getInt(it)}") }
         put("hidden_ids", "s:${settings.hiddenIds.joinToString(",")}")
         repository.getAllOperatorsSync().forEach { operator ->
             val id = operator.id
+            val grantVersion = settings.stablePreferenceAuthorizationVersion(id)
+            put("memory_stable_preference_grant_$id", "s:$grantVersion")
+            put("memory_stable_preference_grant_generation_$id", "l:${settings.getLong("memory_stable_preference_grant_generation_$id", grantVersion)}")
             put("operator_prompt_slot_${id}_private", "i:${settings.getInt("operator_prompt_slot_${id}_private", 1)}")
             put("operator_prompt_slot_${id}_group", "i:${settings.getInt("operator_prompt_slot_${id}_group", 1)}")
             (1..3).forEach { slot ->
@@ -74,6 +81,8 @@ class BackupPortableSettings {
         }
         repository.getAllSessionsSync().forEach { session ->
             put("last_mode_${session.operatorId}", "s:${settings.getLastMode(session.operatorId)}")
+            put("session_continuity_mode_${session.id}", "s:${settings.sessionContinuityMode(session.id)}")
+            put("session_continuity_source_${session.id}", "s:${settings.sessionContinuitySource(session.id)}")
             if (session.id.startsWith("group_")) put("gbg_${session.id}", "s:${settings.getString("gbg_${session.id}")}")
         }
     }
@@ -107,12 +116,17 @@ class BackupPortableSettings {
             listOf(
                 "operator_prompt_slot_${id}_private", "operator_prompt_slot_${id}_group", "msg_$id", "dyn_$id",
                 "msg_${id}_explicit", "voice_volume_$id", "chat_tts_$id", "bg_$id", "diary_read_at_$id", "last_mode_$id",
+                "memory_stable_preference_grant_$id", "memory_stable_preference_grant_generation_$id",
             ).forEach(settings::remove)
             (1..3).forEach { slot ->
                 settings.remove("operator_prompt_slot_${id}_private_$slot")
                 settings.remove("operator_prompt_slot_${id}_group_$slot")
             }
         }
-        repository.getAllSessionsSync().filter { it.id.startsWith("group_") }.forEach { settings.remove("gbg_${it.id}") }
+        repository.getAllSessionsSync().forEach { session ->
+            settings.remove("session_continuity_mode_${session.id}")
+            settings.remove("session_continuity_source_${session.id}")
+            if (session.id.startsWith("group_")) settings.remove("gbg_${session.id}")
+        }
     }
 }

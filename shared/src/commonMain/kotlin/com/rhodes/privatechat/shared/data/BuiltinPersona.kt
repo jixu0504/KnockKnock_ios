@@ -51,8 +51,17 @@ internal object BuiltinPersona {
         val preset = ZzzPresets.operators.single { it.id == JiayinPersona.ID }
         val current = db.operatorsQueries.getOperator(JiayinPersona.ID).executeAsOneOrNull() ?: return
         if (current.name != preset.name) return
-        CharacterDefinitionRepository(db).upgradeUneditedBuiltin(
-            JiayinPersona.ID, ZzzPersonaProfiles.byOperatorId.getValue(JiayinPersona.ID), JiayinPersona.json,
+        val definitions = CharacterDefinitionRepository(db)
+        val originalPresetProfile = ZzzPersonaProfiles.byOperatorId.getValue(JiayinPersona.ID)
+        // First migration path: users whose only active profile is the earlier generic preset.
+        definitions.upgradeUneditedBuiltin(
+            JiayinPersona.ID, originalPresetProfile, JiayinPersona.json,
+            preset.privatePrompt, preset.groupPrompt, nowMs,
+        )
+        // Follow-up path: update only the exact prior shipped Jiayin profile, while preserving edits,
+        // imported profiles, disabled state, and explicit rollback choices.
+        definitions.upgradeKnownBuiltinRevision(
+            JiayinPersona.ID, originalPresetProfile, JiayinPersona.previousShippedJson, JiayinPersona.json,
             preset.privatePrompt, preset.groupPrompt, nowMs,
         )
     }

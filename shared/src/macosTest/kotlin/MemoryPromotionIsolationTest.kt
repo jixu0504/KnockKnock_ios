@@ -44,9 +44,9 @@ class MemoryPromotionIsolationTest {
 
     private fun evidence(
         session: String, marker: String, level: MemoryLevel = MemoryLevel.L1, status: String = "active",
-        kind: MemorySourceKind = MemorySourceKind.PRIVATE_CHAT, rawJson: String = "",
+        kind: MemorySourceKind = MemorySourceKind.PRIVATE_CHAT, rawJson: String = "", privacy: String = "private",
     ) = MemoryItem(ownerType = "operator", ownerId = role, memoryLevel = level, memoryType = "preference_expression",
-        sourceKind = kind, sessionId = session, sourceRefId = "$session:synthetic:$marker", content = marker, privacy = "private",
+        sourceKind = kind, sessionId = session, sourceRefId = "$session:synthetic:$marker", content = marker, privacy = privacy,
         importance = 55, createdAt = 1_700_000_000_000L, updatedAt = 1_700_000_000_000L,
         topicKey = topic, status = status, rawJson = rawJson)
 
@@ -136,5 +136,55 @@ class MemoryPromotionIsolationTest {
         assertEquals(listOf("MemoryL3"), requests)
         assertTrue("SCOPED_LONG_TERM" in pipeline.buildPrivateStableImpression(role, sessionId = first))
         assertTrue(pipeline.buildPrivateStableImpression(role, sessionId = second).isEmpty())
+    }
+
+    @Test fun authorizedCrossSessionPromotionIsVerifiedAgainstItsOriginSession() = fixture { repo, _ ->
+        val source = repo.memoryV2.insertMemoryItem(evidence(first, "OLD_STABLE_PREF", privacy = "shared", status = "archived"))
+        val derivedRow = evidence(first, "OLD_STABLE_PREF_L2", MemoryLevel.L2, privacy = "shared",
+            rawJson = """{"evidence_ids":"$source"}""")
+        val derivedId = repo.memoryV2.insertMemoryItem(derivedRow)
+        repo.memoryV2.insertMemoryLink(MemoryLink(parentMemoryId = source, childMemoryId = derivedId))
+        val derived = derivedRow.copy(id = derivedId)
+        val longTermRow = evidence(first, "OLD_STABLE_PREF_L3", MemoryLevel.L3, privacy = "shared",
+            rawJson = """{"evidence_ids":"$derivedId"}""")
+        val longTermId = repo.memoryV2.insertMemoryItem(longTermRow)
+        repo.memoryV2.insertMemoryLink(MemoryLink(parentMemoryId = derivedId, childMemoryId = longTermId))
+        val longTerm = longTermRow.copy(id = longTermId)
+        val parseEvidence: (String) -> List<Long> = { raw ->
+            Json.parseToJsonElement(raw).jsonObject.getValue("evidence_ids").jsonPrimitive.content
+                .split(',').mapNotNull(String::toLongOrNull)
+        }
+
+        assertEquals(setOf(derivedId, longTermId), repo.memoryV2.verifiedPrivateRecallIds(
+            listOf(derived, longTerm), role, first, evidenceIdsFrom = parseEvidence,
+        ))
+        assertTrue(repo.memoryV2.verifiedPrivateRecallIds(
+            listOf(derived, longTerm), role, second,
+            useItemSessionAsEvidenceScope = true, evidenceIdsFrom = parseEvidence,
+        ).containsAll(setOf(derivedId, longTermId)),
+            "authorized L2/L3 memory must be checked against its evidence's source session")
+        assertTrue(repo.memoryV2.verifiedPrivateRecallIds(
+            listOf(derived, longTerm), role, second, evidenceIdsFrom = parseEvidence,
+        ).isEmpty(), "default verification remains scoped to the destination session")
+    }
+
+    @Test fun deletingSourceArchivesDerivedChainAndPreventsRecall() = fixture { repo, pipeline ->
+        val source = repo.memoryV2.insertMemoryItem(evidence(first, "JOKE_SOURCE"))
+        val childRow = evidence(first, "JOKE_DERIVED", MemoryLevel.L2,
+            rawJson = """{"evidence_ids":"$source"}""")
+        val child = repo.memoryV2.insertMemoryItem(childRow)
+        repo.memoryV2.insertMemoryLink(MemoryLink(parentMemoryId = source, childMemoryId = child))
+        val longTermRow = evidence(first, "JOKE_LONG_TERM", MemoryLevel.L3,
+            rawJson = """{"evidence_ids":"$child"}""")
+        val longTerm = repo.memoryV2.insertMemoryItem(longTermRow)
+        repo.memoryV2.insertMemoryLink(MemoryLink(parentMemoryId = child, childMemoryId = longTerm))
+
+        assertTrue(pipeline.buildPrivateStableImpression(role, sessionId = first).contains("JOKE_LONG_TERM"))
+        repo.memoryV2.deleteBySource(MemorySourceKind.PRIVATE_CHAT, sourceRefId = "$first:synthetic:JOKE_SOURCE")
+
+        assertTrue(repo.memoryV2.getActiveMemoryItemsByLevel("operator", role, MemoryLevel.L1, 1_800_000_000_000L).none { it.content == "JOKE_SOURCE" })
+        assertTrue(repo.memoryV2.getActiveMemoryItemsByLevel("operator", role, MemoryLevel.L2, 1_800_000_000_000L).none { it.content == "JOKE_DERIVED" })
+        assertTrue(repo.memoryV2.getActiveMemoryItemsByLevel("operator", role, MemoryLevel.L3, 1_800_000_000_000L).none { it.content == "JOKE_LONG_TERM" })
+        assertFalse(pipeline.buildPrivateStableImpression(role, sessionId = first).contains("JOKE_LONG_TERM"))
     }
 }

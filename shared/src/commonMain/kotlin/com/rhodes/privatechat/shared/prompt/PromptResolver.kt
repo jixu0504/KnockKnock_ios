@@ -54,6 +54,7 @@ object PromptEditor {
         "protocol" -> PromptModuleDefaults.outputProtocol(type, mode)
         "runtime" -> PromptModuleDefaults.runtime(type, mode)
         "behavior" -> PromptModuleDefaults.behavior(type, mode)
+        "intimacy" -> PromptModuleDefaults.intimacy(type, mode)
         else -> ""
     }
 

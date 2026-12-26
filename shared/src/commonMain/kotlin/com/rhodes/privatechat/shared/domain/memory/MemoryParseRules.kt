@@ -379,7 +379,10 @@ internal class MemoryParseRules(
 
     internal fun withPromotionMeta(item: MemoryItem, topicKey: String, parents: List<MemoryItem>, targetLevel: MemoryLevel): MemoryItem {
         val primarySource = parents.firstOrNull()
+        val carry = promotionCarryMetadata(parents, targetLevel)
         val meta = buildJsonObject {
+            put("type", item.memoryType)
+            put("content", item.content)
             put("topic_key", topicKey)
             put("evidence_count", parents.size)
             put("evidence_ids", parents.map { it.id }.filter { it > 0 }.joinToString(","))
@@ -387,6 +390,13 @@ internal class MemoryParseRules(
             put("source_levels", parents.map { it.memoryLevel.name }.distinct().joinToString(","))
             put("last_evidence_at", parents.maxOfOrNull { it.createdAt } ?: item.createdAt)
             put("source_kinds", parents.map { it.sourceKind.name }.distinct().joinToString(","))
+            carry?.let {
+                put("continuity", if (it.evidence == CarryEvidence.COMPLETED) "completed_together" else "stable_preference")
+                put("continuity_subject", it.subject)
+                put("continuity_predicate", it.predicate)
+                put("continuity_polarity", it.polarity)
+                put("continuity_qualifiers", it.qualifiers)
+            }
         }.toString()
         val maxImportance = maxOf(item.importance, parents.maxOfOrNull { it.importance } ?: item.importance)
         val privacy = if (parents.any { it.privacy == "private" }) "private" else item.privacy

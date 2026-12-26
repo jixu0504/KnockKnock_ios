@@ -2,6 +2,7 @@ package com.rhodes.privatechat.shared.iosbridge
 
 import com.rhodes.privatechat.shared.data.ChatRepository
 import com.rhodes.privatechat.shared.domain.memory.MemoryPrivacyPolicy
+import com.rhodes.privatechat.shared.domain.memory.MemoryBundleImportScope
 import com.rhodes.privatechat.shared.domain.memory.beijingTimestamp
 import com.rhodes.privatechat.shared.domain.memory.currentTimeMillis
 import com.rhodes.privatechat.shared.model.MemoryAnchor
@@ -12,6 +13,9 @@ import kotlin.experimental.ExperimentalObjCName
 import kotlin.native.ObjCName
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import com.rhodes.privatechat.shared.domain.chat.ConversationTimeline
 
 // ---------------------------------------------------------------------------
 // T47 记忆管理 DTO（窄门面纪律：只用简单类型，普通 class，不导出 Flow/sealed）
@@ -107,6 +111,33 @@ class MemoryDetailDto(
 /** 写操作结果（create / edit / delete / deleteBatch 共用）。 */
 class MemoryMutationResultDto(
     val ok: Boolean,
+    val id: Long,
+    val message: String,
+)
+
+/** Opaque in Swift. Only the currently confirmed import can append to its selected private chat. */
+@OptIn(ExperimentalObjCName::class)
+@ObjCName(swiftName = "MemoryBundleImportTicket")
+class MemoryBundleImportTicket internal constructor(
+    internal val owner: String,
+    internal val session: String,
+    internal val bundle: String,
+    internal val epoch: Long,
+    internal val existing: MutableMap<String, Long>,
+) {
+    internal val accepted = mutableMapOf<String, Long>()
+}
+
+/** Result for an idempotent memory-bundle item import. */
+class MemoryBundleItemResultDto(
+    val inserted: Boolean,
+    val id: Long,
+    val message: String,
+)
+
+/** Result for an idempotent reviewed impression import. */
+class MemoryBundleImpressionResultDto(
+    val inserted: Boolean,
     val id: Long,
     val message: String,
 )
@@ -284,6 +315,197 @@ class MemoryBridge internal constructor(
                 mainScope.launch { onResult(null, t.message ?: "新建记忆失败") }
             }
         }
+    }
+
+    private val bundleLock = Mutex()
+    private var activeImport: MemoryBundleImportTicket? = null
+
+    /** Never use getSessionByOperator: it prefers the original chat over a selected new scene. */
+    fun listBundleTargets(ownerId: String, onResult: (List<SessionDto>, String?) -> Unit) {
+        workScope.launch {
+            try {
+                val targets = chatRepo.sessions.getAllSessionsSync().filter {
+                    it.operatorId == ownerId && MemoryBundleImportScope.privateSessionId(it.id, it.members) == it.id
+                }.map { it.toDto() }
+                mainScope.launch { onResult(targets, null) }
+            } catch (t: Throwable) {
+                mainScope.launch { onResult(emptyList(), t.message ?: "读取目标私聊失败") }
+            }
+        }
+    }
+
+    /** One preflight per file, not one full scan of the owner's memories per item. */
+    fun prepareBundleImport(
+        ownerId: String,
+        sessionId: String,
+        bundleId: String,
+        onResult: (MemoryBundleImportTicket?, String?) -> Unit,
+    ) = bundleOperation(onResult) {
+        val owner = ownerId.trim()
+        val key = bundleId.trim()
+        require(key.isNotBlank() && key.length <= 160 && key.none(Char::isISOControl)) { "记忆包标识无效" }
+        require(chatRepo.getOperator(owner) != null) { "找不到记忆包指定的角色" }
+        MemoryBundleImportScope.requireTarget(owner, sessionId, chatRepo.getSession(sessionId))
+        val epoch = settingsRepo.getMemoryTimelineEpoch(sessionId)
+        val rows = MemoryBundleImportScope.existingItems(
+            owner, sessionId, key, chatRepo.getMemoryItemsByOwner("operator", owner),
+        )
+        MemoryBundleImportTicket(owner, sessionId, key, epoch, rows.mapValuesTo(mutableMapOf()) { it.value.id })
+            .also { activeImport = it }
+    }
+
+    private fun <T : Any> bundleOperation(
+        onResult: (T?, String?) -> Unit,
+        ticket: MemoryBundleImportTicket? = null,
+        block: suspend () -> T,
+    ) {
+        workScope.launch {
+            try {
+                val result = bundleLock.withLock {
+                    if (ticket == null) block() else {
+                        check(activeImport === ticket) { "本次导入已失效，请重新确认目标私聊" }
+                        ConversationTimeline.ifCurrent(settingsRepo, ticket.session, ticket.epoch) {
+                            MemoryBundleImportScope.requireTarget(ticket.owner, ticket.session, chatRepo.getSession(ticket.session))
+                            block()
+                        } ?: error("私聊已变更，请重新确认目标")
+                    }
+                }
+                mainScope.launch { onResult(result, null) }
+            } catch (t: Throwable) {
+                mainScope.launch { onResult(null, t.message ?: "导入记忆包失败") }
+            }
+        }
+    }
+
+    fun importBundleItem(
+        ticket: MemoryBundleImportTicket,
+        sourceId: String,
+        content: String,
+        level: String,
+        importance: Int,
+        confidence: Double,
+        memoryType: String,
+        expiresAt: Long,
+        onResult: (MemoryBundleItemResultDto?, String?) -> Unit,
+    ) = bundleOperation(onResult, ticket) {
+        val ownerKey = ticket.owner
+        val bundleKey = ticket.bundle
+        val targetSessionId = ticket.session
+        val itemKey = sourceId.trim()
+        val clean = content.trim()
+        val normalizedLevel = normalizeLevel(level)
+        require(itemKey.isNotBlank() && itemKey.length <= 160 && itemKey.none(Char::isISOControl)) { "记忆条目标识无效" }
+        require(clean.isNotBlank() && clean.length <= 500 && normalizedLevel.isNotBlank()) { "记忆内容或层级无效" }
+        val now = currentTimeMillis()
+        require(expiresAt > now) { "记忆有效期已过" }
+        ticket.existing[itemKey]?.let { id ->
+            val row = chatRepo.memoryV2.getActiveMemoryItemsByIds(listOf(id), now).singleOrNull()
+            require(row != null && row.sessionId == targetSessionId && row.ownerId == ownerKey &&
+                row.sourceRefId == "bundle:$bundleKey:$itemKey" && row.content == clean) {
+                "同标识记忆已变更或停用，不能覆盖或关联为新证据"
+            }
+            ticket.accepted[itemKey] = id
+            return@bundleOperation MemoryBundleItemResultDto(false, id, "已存在，跳过")
+        }
+        val visibility = MemoryPrivacyPolicy.forSource(
+            sourceKind = MemorySourceKind.MANUAL_MEMORY,
+            ownerType = "operator",
+            ownerId = ownerKey,
+            content = clean,
+            explicitPrivate = true,
+        )
+        val item = MemoryItem(
+            ownerType = "operator",
+            ownerId = ownerKey,
+            memoryLevel = com.rhodes.privatechat.shared.model.MemoryLevel.valueOf(normalizedLevel),
+            memoryType = memoryType.trim().ifBlank { "event" },
+            sourceKind = MemorySourceKind.MANUAL_MEMORY,
+            sourceRefId = "bundle:$bundleKey:$itemKey",
+            // Scope reviewed imports to the current private chat. The stable
+            // bundle/source key remains independent of the session for idempotent
+            // retries, while the session gate prevents cross-chat leakage.
+            sessionId = targetSessionId,
+            content = clean,
+            importance = importance.coerceIn(0, 100),
+            privacy = visibility.privacy,
+            sourceActor = "memory_bundle",
+            sourceTarget = ownerKey,
+            createdAt = now,
+            updatedAt = now,
+            expiresAt = expiresAt,
+            status = "active",
+            confidence = confidence.coerceIn(0.0, 1.0),
+        )
+        val id = chatRepo.insertMemoryItemIfAbsent(item, now) ?: error("记忆已变更，请重试导入")
+        ticket.existing[itemKey] = id
+        ticket.accepted[itemKey] = id
+        MemoryBundleItemResultDto(true, id, "已导入")
+    }
+
+    fun importBundleImpression(
+        ticket: MemoryBundleImportTicket,
+        sourceId: String,
+        layer: String,
+        subject: String,
+        predicate: String,
+        value: String,
+        polarity: String,
+        confidence: Double,
+        memorySourceIds: List<String>,
+        onResult: (MemoryBundleImpressionResultDto?, String?) -> Unit,
+    ) = bundleOperation(onResult, ticket) {
+        val ownerKey = ticket.owner
+        val bundleKey = ticket.bundle
+        val itemKey = sourceId.trim()
+        val cleanSubject = subject.trim()
+        val cleanPredicate = predicate.trim()
+        val cleanValue = value.trim()
+        val normalizedLayer = layer.trim().lowercase().ifBlank { "ongoing" }
+        val normalizedPolarity = polarity.trim().ifBlank { "unknown" }
+        val evidenceSourceIds = memorySourceIds.map { it.trim() }
+        if (bundleKey.isBlank() || bundleKey.length > 160 || itemKey.isBlank() || itemKey.length > 160 ||
+            itemKey.any { it.isISOControl() }) {
+            error("印象包或条目标识无效")
+        }
+        if (cleanSubject.isBlank() || cleanSubject.length > 160 || cleanSubject.any { it.isISOControl() } ||
+            cleanPredicate.isBlank() || cleanPredicate.length > 160 || cleanPredicate.any { it.isISOControl() }) {
+            error("印象 subject/predicate 不能为空、不能含控制字符且不得超过 160 字")
+        }
+        if (cleanValue.isBlank() || cleanValue.length > 500 || cleanValue.any { it.isISOControl() } ||
+            normalizedLayer !in setOf("long_term", "ongoing", "interaction") || normalizedPolarity.length > 40 ||
+            !confidence.isFinite() || confidence !in 0.0..1.0) {
+            error("印象内容或层级无效")
+        }
+        if (evidenceSourceIds.size > 500 || evidenceSourceIds.any { it.isBlank() || it.length > 160 || it.any(Char::isISOControl) } ||
+            evidenceSourceIds.distinct().size != evidenceSourceIds.size) {
+            error("印象引用的记忆 sourceId 为空、过长、含控制字符或重复")
+        }
+        MemoryBundleImportScope.requireAcceptedEvidence(evidenceSourceIds, ticket.accepted)
+        val now = currentTimeMillis()
+        val imported = chatRepo.memoryV2.insertImportedImpressionWithEvidence(
+            ownerType = "operator",
+            ownerId = ownerKey,
+            characterId = ownerKey,
+            layer = normalizedLayer,
+            subject = cleanSubject,
+            predicate = cleanPredicate,
+            value = cleanValue,
+            polarity = normalizedPolarity,
+            factKey = "bundle:$bundleKey:$itemKey",
+            bundleId = bundleKey,
+            targetSessionId = ticket.session,
+            memorySourceIds = evidenceSourceIds,
+            confidence = confidence,
+            tone = if (normalizedPolarity == "unknown") "neutral" else normalizedPolarity,
+            firstSeenAt = now,
+            lastConfirmedAt = now,
+            now = now,
+        )
+        MemoryBundleImpressionResultDto(
+            inserted = imported.inserted,
+            id = imported.id,
+            message = if (imported.inserted) "已导入" else "已存在，证据已核对",
+        )
     }
 
     // ------------------------------------------------------------------
@@ -470,6 +692,25 @@ class MemoryBridge internal constructor(
 
     /** 敏感词判定（MemoryPrivacyPolicy 18 条），供详情页实时提示。 */
     fun isSensitive(text: String): Boolean = MemoryPrivacyPolicy.isSensitive(text)
+
+    /** Current per-character grant version. Zero means no cross-session stable-preference grant. */
+    fun stablePreferenceAuthorizationVersion(operatorId: String): Long =
+        settingsRepo.stablePreferenceAuthorizationVersion(operatorId)
+
+    /**
+     * Enable or revoke the same-character stable-preference grant.
+     * Enabling always advances the version so a revoked grant can never be
+     * silently reused by an in-flight request created under an older version.
+     */
+    fun setStablePreferenceAuthorization(operatorId: String, enabled: Boolean): Long {
+        val clean = operatorId.trim()
+        if (clean.isBlank()) return 0L
+        if (!enabled) {
+            settingsRepo.revokeStablePreferenceAuthorization(clean)
+            return 0L
+        }
+        return settingsRepo.grantStablePreferenceAuthorization(clean)
+    }
 
     // ------------------------------------------------------------------
     // 内部：读取 / 映射

@@ -3,6 +3,7 @@ package com.rhodes.privatechat.shared.domain.chat
 import com.rhodes.privatechat.shared.model.ChatMessage
 import com.rhodes.privatechat.shared.model.ChatSession
 import com.rhodes.privatechat.shared.model.Operator
+import com.rhodes.privatechat.shared.prompt.PromptTemplates
 import com.rhodes.privatechat.shared.settings.SettingsRepository
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
@@ -147,10 +148,10 @@ class PromptAssemblyOrderTest {
     @Test
     fun currentContractOverridesFixedShapeTextInLegacyCustomProtocol() = runBlocking {
         val (harness, _) = harness()
-        harness.settingsRepository.saveCustomPromptTemplate("private", "director", "你是{{OPERATOR_NAME}}。", 41)
+        harness.settingsRepository.saveCustomPromptTemplate("private", "director", "你是{{OPERATOR_NAME}}。", PromptTemplates.VERSION)
         harness.settingsRepository.savePromptModule(
             "protocol", "private", "director",
-            "旧要求：每轮必须先旁白再台词，最后一段必须是台词。", 41,
+            "旧要求：每轮必须先旁白再台词，最后一段必须是台词。\n用户自定义的成人场景表达补充应保留。", PromptTemplates.VERSION,
         )
         val assembler = PrivatePromptAssembler(
             store = harness.store,
@@ -163,14 +164,51 @@ class PromptAssemblyOrderTest {
             .first { it.role == "system" }.content
 
         assertTrue(system.contains("旧要求：每轮必须先旁白再台词"))
+        assertTrue(system.contains("用户自定义的成人场景表达补充应保留。"))
         assertTrue(system.contains("本协议优先，当前轮不要求采用任何一种旁白/台词组合"))
         assertTrue(system.contains("只输出有意义的自然片段"))
 
         harness.settingsRepository.promptEngineV2Enabled = true
         val v2System = assembler.build(PromptBuildRequest(session = session, userContent = "继续。", mode = "director"))
             .first { it.role == "system" }.content
-        assertTrue(v2System.contains("这些仅适用于历史格式；本协议优先，当前轮不要求采用任何一种组合"))
+        assertTrue(v2System.contains("若旧模板或自定义协议中写有每轮必须旁白、固定段数、动作开头/台词结尾、交叉或配对，这些仅适用于历史格式；本协议优先"))
         assertTrue(v2System.contains("不设旁白/台词比例"))
+        assertTrue(v2System.contains("用户自定义的成人场景表达补充应保留。"))
+    }
+
+    @Test
+    fun directorPromptKeepsNaturalRoleVoiceAndDoesNotReintroduceFixedShape() = runBlocking {
+        val (harness, assembler) = harness()
+        for (v2 in listOf(false, true)) {
+            harness.settingsRepository.promptEngineV2Enabled = v2
+            val system = assembler.build(PromptBuildRequest(session = session, userContent = "接着刚才的话说。", mode = "director"))
+                .first { it.role == "system" }.content
+            if (v2) {
+                assertTrue(system.contains("旁白只用简单、温和、能体现角色性格的短句"), "voice v2=$v2")
+                assertTrue(system.contains("动作、神态和台词可以按当下节奏自由交错"), "natural mix v2=$v2")
+            } else {
+                assertTrue(system.contains("动作和神态用简单、温和、能体现角色性格的短旁白表达"), "voice v2=$v2")
+                assertTrue(system.contains("动作、神态与台词按当下互动自然组合"), "natural mix v2=$v2")
+            }
+            assertTrue(system.contains("不设旁白/台词比例"), "ratio v2=$v2")
+            assertTrue(!system.contains("本轮必须输出1~3段【旁白】"), "legacy min narration v2=$v2")
+            assertTrue(!system.contains("默认按【旁白】→【台词】→【旁白】→【台词】交叉排列"), "legacy cross v2=$v2")
+            assertTrue(!system.contains("第一段应为【旁白】"), "legacy first v2=$v2")
+        }
+    }
+
+    @Test
+    fun directorPromptIncludesIndependentEditableIntimacyModuleInBothEngines() = runBlocking {
+        val (harness, assembler) = harness()
+        for (v2 in listOf(false, true)) {
+            harness.settingsRepository.promptEngineV2Enabled = v2
+            val system = assembler.build(PromptBuildRequest(session = session, userContent = "顺着刚才的话自然回应。", mode = "director"))
+                .first { it.role == "system" }.content
+            assertTrue(system.contains("【亲密与成人主题（NSFW）】"), "nsfw title v2=$v2")
+            assertTrue(system.contains("不必每次确认或解释"), "nsfw natural confirmation v2=$v2")
+            assertTrue(system.contains("用户是场外导演"), "director boundary v2=$v2")
+            assertEquals(1, Regex("【亲密与成人主题（NSFW）】").findAll(system).count())
+        }
     }
 
     @Test

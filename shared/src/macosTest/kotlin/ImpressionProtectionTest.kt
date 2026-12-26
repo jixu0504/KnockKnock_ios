@@ -63,6 +63,43 @@ class ImpressionProtectionTest {
         assertTrue(source.load(request).isEmpty())
     }
 
+    @Test fun reviewedBundleImpressionUsesOnlyItsPrivateManualEvidence() = testDb { db, repo ->
+        val memory = MemoryV2Repository(DatabaseWrapper().also { it.injectForTest(db) })
+        val evidence = ImpressionEvidenceRepository(db)
+        val key = "bundle:bundle-a:item-1"
+        val id = repo.upsert(
+            draft.copy(
+                factKey = key,
+                subject = "用户",
+                predicate = "prefer",
+                value = "柠檬茶",
+                evidenceCount = 1,
+            ),
+            10,
+        )
+        val memoryId = memory.insertMemoryItem(
+            MemoryItem(
+                ownerType = "operator",
+                ownerId = "a",
+                memoryLevel = MemoryLevel.L1,
+                memoryType = "preference_expression",
+                sourceKind = MemorySourceKind.MANUAL_MEMORY,
+                sourceRefId = key,
+                sessionId = "one",
+                content = "用户喜欢柠檬茶",
+                createdAt = 10,
+                updatedAt = 10,
+                expiresAt = Long.MAX_VALUE,
+            ),
+        )
+        evidence.link(id, memoryId)
+        val source = operaImpressionsSource(db)
+        val request = PersonaContextSourceRequest("a", "one", "t", "pre", "private", "online", "")
+        assertEquals("柠檬茶", source.load(request).single().value)
+        assertTrue(source.load(request.copy(sessionId = "two")).isEmpty())
+        assertTrue(source.load(request.copy(surface = "group", groupMemberIds = setOf("a"))).isEmpty())
+    }
+
     @Test fun privateImpressionChangesWithEvidence() = testDb { db, repo ->
         val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
         val memory = MemoryV2Repository(DatabaseWrapper().also { it.injectForTest(db) })

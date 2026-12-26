@@ -52,7 +52,7 @@ data class ChatImportResult(
  *
  * 与 T10 全量恢复（删+插）不同，本类实现**合并**语义（无 Android oracle，T6 §2.2 唯一从零设计的部分）：
  *  1. 媒体先落运行时媒体库（T17 [com.rhodes.privatechat.shared.domain.media.MediaStore]），引用重写为运行时媒体 ID；
- *  2. 会话匹配：`session.id` 精确 → 私聊确定性 `session_<operatorId>`（SessionRepository.kt:42-43）→ 新建；
+ *  2. 会话匹配：仅同 ID、同角色、同成员合并；其他剧情即使属于同一角色也单独新建；
  *  3. 幂等去重：`sha256(sessionId,timestamp,senderId,type,isMe,content)`（T6 开放问题 2 的收敛键）；
  *  4. 非重复消息经 T17 [MessageIdAllocator] 重分配 id（三源 max 自愈，oracle MessageRepository.kt:296-305），
  *     displayEvents / 存档 / 历史片段按 old→new 重映射；
@@ -157,6 +157,13 @@ class ChatMergeRestorer(
             )
             val firstNewId = toInsert.firstOrNull()?.second
             repository.runImportTransaction {
+                // INSERT OR REPLACE must not overwrite a target created or changed after preflight.
+                val current = chatSessionsQueries.getSession(sessionId).executeAsOneOrNull()
+                if ((current == null) != (targetSession == null) ||
+                    (current != null && (current.operatorId != exportSession.operatorId ||
+                        current.members != exportSession.members))) {
+                    throw BackupFormatException("目标会话已变更，请重新导入")
+                }
                 if (firstNewId != null) {
                     val dbMax = chatMessagesQueries.getMaxId().executeAsOne().MAX
                     // 事务内断言：并发写入者没有抢走已分配的 id（否则重试）。
@@ -245,13 +252,13 @@ class ChatMergeRestorer(
     // ---- 会话匹配/合并（契约 B12） ----
 
     private suspend fun resolveTargetSession(exportSession: SessionExport): ChatSession? {
-        repository.getSession(exportSession.id)?.let { return it }
-        if (!exportSession.operatorId.startsWith("group_")) {
-            val canonicalId = "session_${exportSession.operatorId}"
-            repository.getSession(canonicalId)?.let { return it }
-            repository.getSessionByOperator(exportSession.operatorId)?.let { return it }
+        // One character can now have multiple independent stories. Never infer a
+        // destination from the character alone, even for a legacy canonical ID.
+        val existing = repository.getSession(exportSession.id) ?: return null
+        if (existing.operatorId != exportSession.operatorId || existing.members != exportSession.members) {
+            throw BackupFormatException("同名会话的角色或成员不同，无法安全合并聊天记录")
         }
-        return null
+        return existing
     }
 
     private fun mergeSession(target: ChatSession?, export: SessionExport, sessionId: String): ChatSession {

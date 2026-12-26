@@ -169,6 +169,63 @@ class MemoryParsePromotionTest {
     }
 
     @Test
+    fun explicitContinuitySurvivesPromotionOnlyForUniformVerifiedEvidence() {
+        val r = rules()
+        fun l1(id: Long, type: String, content: String, subject: String, predicate: String, continuity: String) =
+            item(id, type, content).copy(
+                sourceRefId = "s1:epoch:1-3", sessionId = "s1",
+                rawJson = """{"type":"$type","content":"$content","subject":"$subject","predicate":"$predicate","polarity":"positive","continuity":"$continuity","sourceMessageIds":[101,102]}""",
+            )
+
+        val completed = l1(41, "event", "我们已经一起去了光映广场", "relationship", "visit", "completed_together")
+        val l2 = r.parsePromotionItems(
+            """[{"type":"event","content":"我们共同去过光映广场","evidence_ids":[41]}]""",
+            "operator", "op1", MemoryLevel.L2, MemorySourceKind.PRIVATE_CHAT, "event:visit", listOf(completed),
+        ).single()
+        assertEquals(CarryEvidence.COMPLETED, l2.crossSessionEvidence())
+
+        val l2WithId = l2.copy(id = 51)
+        val l3 = r.parsePromotionItems(
+            """[{"type":"event","content":"一起逛过光映广场","evidence_ids":[51]}]""",
+            "operator", "op1", MemoryLevel.L3, MemorySourceKind.PRIVATE_CHAT, "event:visit", listOf(l2WithId),
+        ).single()
+        assertEquals(CarryEvidence.COMPLETED, l3.crossSessionEvidence(), "L1→L2→L3 必须保留已完成经历标记")
+
+        val preference = l1(61, "preference_expression", "用户喜欢柠檬茶", "user", "prefer", "stable_preference")
+        val promotedPreference = r.parsePromotionItems(
+            """[{"type":"preference_expression","content":"用户偏好柠檬茶","evidence_ids":[61]}]""",
+            "operator", "op1", MemoryLevel.L2, MemorySourceKind.PRIVATE_CHAT, "preference:tea", listOf(preference),
+        ).single()
+        assertEquals(CarryEvidence.PREFERENCE, promotedPreference.crossSessionEvidence())
+
+        val differentEvent = l1(42, "event", "我们已经一起看过电影", "relationship", "watch_movie", "completed_together")
+        val mixed = r.parsePromotionItems(
+            """[{"type":"event","content":"共同活动摘要","evidence_ids":[41,42]}]""",
+            "operator", "op1", MemoryLevel.L2, MemorySourceKind.PRIVATE_CHAT, "event:mixed", listOf(completed, differentEvent),
+        ).single()
+        assertNull(mixed.crossSessionEvidence(), "语义不同的混合父证据不得继承跨会话资格")
+
+        val planned = l1(43, "event", "我们计划下周一起去光映广场", "relationship", "plan", "completed_together")
+        val uncompleted = r.parsePromotionItems(
+            """[{"type":"event","content":"一起去光映广场的安排","evidence_ids":[43]}]""",
+            "operator", "op1", MemoryLevel.L2, MemorySourceKind.PRIVATE_CHAT, "event:plan", listOf(planned),
+        ).single()
+        assertNull(uncompleted.crossSessionEvidence(), "计划或未完成的活动不得成为共同经历继承")
+    }
+
+    @Test
+    fun l1CarryFieldsAreSelectedByPersistedLevelNotForgedPromotionMarker() {
+        val l1 = item(71, "event", "我们已经一起去了光映广场").copy(
+            sourceRefId = "s1:epoch:1-3",
+            sessionId = "s1",
+            // A legacy/imported row may contain a stale derived marker. L1 must still
+            // read its own source fields and never switch to continuity_* fields.
+            rawJson = """{"type":"event","content":"我们已经一起去了光映广场","subject":"relationship","predicate":"visit","polarity":"positive","continuity":"completed_together","promoted_to":"L2","sourceMessageIds":[101]}""",
+        )
+        assertEquals(CarryEvidence.COMPLETED, l1.crossSessionEvidence())
+    }
+
+    @Test
     fun structuredFieldsProduceFactTopicKeyWithCanonicalPredicate() {
         val r = rules()
         val parsed = r.parseMemoryItems(

@@ -55,6 +55,20 @@ class PromptAssemblyReportStore(private val maxReports: Int = 64) : PromptAssemb
     }
 
     /**
+     * 诊断面板只需要知道受控的原因枚举；不能把 assembler/provider 返回的任意 warning 原样带出。
+     * 生产 warning 允许带 segment id，因此仅保留原因前缀，避免误把正文、URL 或 provider payload 写入诊断。
+     */
+    private fun safeWarning(raw: String): String = when {
+        raw == "optional_trimmed" -> raw
+        raw == "budget_applied" -> raw
+        raw == "core_budget_exceeded" -> raw
+        raw.startsWith("condition_failed:") -> "condition_failed"
+        raw.startsWith("provider_failed:") -> "provider_failed"
+        raw.startsWith("required_segment_exceeds_max_chars:") -> "required_segment_exceeds_max_chars"
+        else -> "warning"
+    }
+
+    /**
      * 脱敏 JSON（最近 [limit] 条，按时间顺序旧→新）：供 Beta 诊断 UI / 本地导出。
      * 只包含 surface/mode/turn 标签/耗时/字符与估算 token/hash/段统计/warnings/成员预算固定块名；
      * 不含 Prompt 正文、聊天正文、记忆、密钥、路径、完整 sessionId 或成员姓名。
@@ -83,7 +97,7 @@ class PromptAssemblyReportStore(private val maxReports: Int = 64) : PromptAssemb
                     put("includedCount", r.segments.count { it.included })
                     put("skippedCount", r.segments.count { !it.included })
                     put("trimmedCount", r.segments.count { it.trimmedChars > 0 })
-                    put("warnings", buildJsonArray { r.warnings.forEach { add(JsonPrimitive(it.take(120))) } })
+                    put("warnings", buildJsonArray { r.warnings.forEach { add(JsonPrimitive(safeWarning(it))) } })
                     put("segments", buildJsonArray {
                         for (s in r.segments) {
                             add(buildJsonObject {

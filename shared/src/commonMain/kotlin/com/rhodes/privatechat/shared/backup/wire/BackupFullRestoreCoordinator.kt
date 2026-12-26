@@ -101,10 +101,14 @@ class BackupFullRestoreCoordinator(
                 settingsRestorer.clearForRestore(repository, settings)
                 settingsRestorer.apply(settings, appliedSettings)
             } else if (selection.roles || selection.chats) {
-                val roleLocal = settingsRestorer.select(settingsValues, full = false)
-                if (roleLocal.isNotEmpty()) {
-                    appliedSettings = roleLocal
+                val restoredSessionIds = if (selection.chats) {
+                    filtered.content.sessions.orEmpty().mapTo(mutableSetOf()) { it.id }
+                } else emptySet()
+                val partial = settingsRestorer.select(settingsValues, full = false, restoredSessionIds = restoredSessionIds)
+                if (selection.chats || partial.isNotEmpty()) {
+                    appliedSettings = partial
                     previousSettings = settingsRestorer.snapshot(repository, settings)
+                    if (selection.chats) settingsRestorer.clearSessionContinuity(settings, restoredSessionIds)
                     settingsRestorer.apply(settings, appliedSettings)
                 }
             }

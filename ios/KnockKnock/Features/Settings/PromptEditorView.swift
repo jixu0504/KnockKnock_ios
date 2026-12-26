@@ -110,7 +110,7 @@ struct PromptEditorView: View {
     }
 
     /// T18 出厂模板版本号常量（`PromptTemplates.VERSION`）；详情页会读取每条真实 version。
-    private var promptVersionText: String { "39" }
+    private var promptVersionText: String { "42" }
 
     // MARK: - 分组列表（胶囊行）
 

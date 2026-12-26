@@ -83,9 +83,12 @@ class GroupPromptSnapshotTest {
     @Test
     fun regularGroupDirectorPromptMatchesPre043SnapshotByteForByte() = runBlocking {
         val text = snapshot("director")
-        assertEquals(10704, text.length, "当前 group_ 导演提示词长度发生非预期漂移")
+        kotlin.test.assertTrue("当前为导演群聊" in text)
+        kotlin.test.assertFalse("【亲密与成人主题（NSFW）】" in text)
+        kotlin.test.assertFalse("直接回应用户这轮的内容；根据情境选择台词" in text)
+        assertEquals(10816, text.length, "当前 group_ 导演提示词长度发生非预期漂移")
         assertEquals(
-            27013666673946296L,
+            4477184137215379363L,
             fnv1a(text),
             "当前 group_ 导演提示词发生非预期漂移（已更新自由片段结构基线）",
         )

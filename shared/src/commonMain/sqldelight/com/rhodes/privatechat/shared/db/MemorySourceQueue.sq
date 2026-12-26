@@ -130,6 +130,22 @@ OR (sourceKind = 'PRIVATE_CHAT' AND substr(sourceRefId, 1, length(:sessionId) + 
 deleteMemorySourcesBySource:
 DELETE FROM memory_source_queue WHERE sourceKind = ? AND sourceRefId = ?;
 
+deleteOwnedSourceWindow:
+DELETE FROM memory_source_queue WHERE sourceKind = ? AND ownerType = ? AND ownerId = ? AND sourceRefId = ?;
+
+-- A body-free marker survives ordinary processed-queue pruning. Clearing the
+-- owning timeline still removes it, just like the original extraction window.
+forgottenWindow:
+SELECT id FROM memory_source_queue
+WHERE sourceKind = ? AND ownerType = ? AND ownerId = ? AND sourceRefId = ?
+  AND status = 'skipped' AND contentText = '' AND lastError = 'forgotten'
+LIMIT 1;
+
+isCurrentClaim:
+SELECT EXISTS(SELECT 1 FROM memory_source_queue
+ WHERE id = ? AND claimToken = ? AND claimToken != '' AND status = 'running'
+ AND sourceKind = ? AND sourceRefId = ? AND ownerType = ? AND ownerId = ? AND processedL1 = 0);
+
 deleteMemorySourcesBySourcePrefix:
 DELETE FROM memory_source_queue WHERE sourceKind = ? AND sourceRefId LIKE ?;
 

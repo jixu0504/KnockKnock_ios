@@ -279,6 +279,22 @@ struct MemoryMutationResult {
     let message: String
 }
 
+struct PreparedMemoryBundle {
+    fileprivate let ticket: MemoryBundleImportTicket
+}
+
+struct MemoryBundleItemResult {
+    let inserted: Bool
+    let id: Int64
+    let message: String
+}
+
+struct MemoryBundleImpressionResult {
+    let inserted: Bool
+    let id: Int64
+    let message: String
+}
+
 // MARK: - AppGraphClient 记忆管理扩展（T47）
 
 extension AppGraphClient {
@@ -339,6 +355,110 @@ extension AppGraphClient {
                     continuation.resume(returning: .success(MemoryMutationResult(ok: result.ok, id: result.id, message: result.message)))
                 } else {
                     continuation.resume(returning: .failure(BridgeError(message: "新建记忆失败")))
+                }
+            }
+        }
+    }
+
+    func memoryBundleTargets(ownerId: String) async throws -> [SessionItem] {
+        try await withCheckedThrowingContinuation { continuation in
+            memoryBridge.listBundleTargets(ownerId: ownerId) { sessions, error in
+                assertMainQueue()
+                if let error {
+                    continuation.resume(throwing: BridgeError(message: error))
+                } else {
+                    continuation.resume(returning: sessions.map(SessionItem.init(dto:)))
+                }
+            }
+        }
+    }
+
+    func prepareMemoryBundleImport(ownerId: String, sessionId: String, bundleId: String) async throws -> PreparedMemoryBundle {
+        try await withCheckedThrowingContinuation { continuation in
+            memoryBridge.prepareBundleImport(ownerId: ownerId, sessionId: sessionId, bundleId: bundleId) { ticket, error in
+                assertMainQueue()
+                guard let ticket, error == nil else {
+                    continuation.resume(throwing: BridgeError(message: error ?? "记忆包校验失败"))
+                    return
+                }
+                continuation.resume(returning: PreparedMemoryBundle(ticket: ticket))
+            }
+        }
+    }
+
+    /// 幂等导入记忆包中的一条记录；sourceId 与 bundleId 构成稳定去重键。
+    func importMemoryBundleItem(
+        batch: PreparedMemoryBundle,
+        sourceId: String,
+        content: String,
+        level: String,
+        importance: Int,
+        confidence: Double,
+        memoryType: String,
+        expiresAt: Int64
+    ) async -> Result<MemoryBundleItemResult, BridgeError> {
+        await withCheckedContinuation { continuation in
+            memoryBridge.importBundleItem(
+                ticket: batch.ticket,
+                sourceId: sourceId,
+                content: content,
+                level: level,
+                importance: Int32(importance),
+                confidence: confidence,
+                memoryType: memoryType,
+                expiresAt: expiresAt
+            ) { result, error in
+                assertMainQueue()
+                if let error {
+                    continuation.resume(returning: .failure(BridgeError(message: error)))
+                } else if let result {
+                    continuation.resume(returning: .success(MemoryBundleItemResult(
+                        inserted: result.inserted,
+                        id: result.id,
+                        message: result.message
+                    )))
+                } else {
+                    continuation.resume(returning: .failure(BridgeError(message: "导入记忆失败")))
+                }
+            }
+        }
+    }
+
+    /// 幂等导入记忆包中的一条结构化印象；bundleId 与 sourceId 构成稳定事实键。
+    func importMemoryBundleImpression(
+        batch: PreparedMemoryBundle,
+        sourceId: String,
+        layer: String,
+        subject: String,
+        predicate: String,
+        value: String,
+        polarity: String,
+        confidence: Double,
+        memorySourceIds: [String]
+    ) async -> Result<MemoryBundleImpressionResult, BridgeError> {
+        await withCheckedContinuation { continuation in
+            memoryBridge.importBundleImpression(
+                ticket: batch.ticket,
+                sourceId: sourceId,
+                layer: layer,
+                subject: subject,
+                predicate: predicate,
+                value: value,
+                polarity: polarity,
+                confidence: confidence,
+                memorySourceIds: memorySourceIds
+            ) { result, error in
+                assertMainQueue()
+                if let error {
+                    continuation.resume(returning: .failure(BridgeError(message: error)))
+                } else if let result {
+                    continuation.resume(returning: .success(MemoryBundleImpressionResult(
+                        inserted: result.inserted,
+                        id: result.id,
+                        message: result.message
+                    )))
+                } else {
+                    continuation.resume(returning: .failure(BridgeError(message: "导入印象失败")))
                 }
             }
         }
@@ -420,5 +540,16 @@ extension AppGraphClient {
     /// 敏感词判定（MemoryPrivacyPolicy 18 条）
     func isSensitiveMemoryText(_ text: String) -> Bool {
         memoryBridge.isSensitive(text: text)
+    }
+
+    /// Same-character stable-preference carryover. Zero means disabled.
+    func stablePreferenceAuthorizationVersion(operatorId: String) -> Int64 {
+        memoryBridge.stablePreferenceAuthorizationVersion(operatorId: operatorId)
+    }
+
+    /// Explicitly grant or revoke cross-session use of ordinary stable preferences.
+    @discardableResult
+    func setStablePreferenceAuthorization(operatorId: String, enabled: Bool) -> Int64 {
+        memoryBridge.setStablePreferenceAuthorization(operatorId: operatorId, enabled: enabled)
     }
 }

@@ -61,6 +61,9 @@ data class ImpressionMemoryRef(
     val topic: String = "",
 )
 
+/** Result of an idempotent, evidence-linked import. */
+data class ImportedImpressionResult(val id: Long, val inserted: Boolean)
+
 /**
  * 印象读写（T81）。唯一键是 (ownerType, ownerId, factKey)：同一事实重复写入只累加证据，
  * 不产生第二行。SQLite 3.18 无 UPSERT，所以 [upsert] 在同一个事务里先查后写。
@@ -70,6 +73,107 @@ data class ImpressionMemoryRef(
 class ImpressionRepository(private val db: RhodesDatabase) {
 
     private val queries get() = db.impressionsQueries
+
+    /**
+     * 写入经过人工审核的导入印象。factKey 由导入包稳定生成，因此重复导入只会跳过，
+     * 不会像普通 upsert 那样重复累加证据或覆盖人工裁决。
+     */
+    suspend fun insertImportedWithEvidenceIfAbsent(
+        ownerType: String,
+        ownerId: String,
+        characterId: String,
+        layer: String,
+        subject: String,
+        predicate: String,
+        value: String,
+        polarity: String,
+        factKey: String,
+        bundleId: String,
+        targetSessionId: String? = null,
+        memorySourceIds: List<String>,
+        confidence: Double,
+        tone: String,
+        firstSeenAt: Long,
+        lastConfirmedAt: Long,
+        now: Long,
+    ): ImportedImpressionResult = withContext(Dispatchers.Default) {
+        val bundleKey = bundleId.trim()
+        targetSessionId?.let { require(it.isNotBlank()) { "目标私聊无效" } }
+        val sourceIds = memorySourceIds.map { it.trim() }
+        require(bundleKey.isNotEmpty() && bundleKey.length <= 160) { "记忆包标识无效" }
+        require(targetSessionId == null || sourceIds.isNotEmpty()) {
+            "绑定私聊的导入印象必须引用本记忆包的私聊记忆"
+        }
+        require(sourceIds.all { it.isNotEmpty() && it.length <= 160 } && sourceIds.distinct().size == sourceIds.size) {
+            "印象引用的记忆 sourceId 为空、过长或重复"
+        }
+        db.transactionWithResult {
+            // Resolve references inside the same transaction as the impression and evidence
+            // writes. This rejects dangling IDs and prevents cross-role evidence links.
+            val memoryIds = sourceIds.map { sourceId ->
+                val sourceRef = "bundle:$bundleKey:$sourceId"
+                db.memoryItemsQueries.findImportedBundleMemory(ownerId, sourceRef).executeAsOneOrNull()
+                    ?: error("印象引用的记忆不存在或不属于目标角色：$sourceId")
+            }
+            if (targetSessionId != null) {
+                val scopedRows = memoryIds.mapNotNull { memoryId ->
+                    db.memoryItemsQueries.getMemoryItemById(memoryId).executeAsOneOrNull()
+                }
+                require(scopedRows.size == memoryIds.size && scopedRows.all {
+                    it.ownerType == "operator" && it.ownerId == ownerId &&
+                        it.sessionId == targetSessionId && it.sourceActor == "memory_bundle" &&
+                        it.privacy == "private" && it.status == "active" && it.expiresAt > now
+                }) { "印象引用的记忆不属于所选私聊或权限不符" }
+            }
+            val existing = queries.selectByFactKey(ownerType, ownerId, factKey).executeAsOneOrNull()
+            if (existing != null && targetSessionId != null) {
+                val linked = db.impressionEvidenceQueries.listForImpression(existing.id).executeAsList()
+                require(linked.isNotEmpty()) { "该印象缺少可验证的原私聊证据，无法安全重用" }
+                val linkedRows = linked.mapNotNull { evidence ->
+                    db.memoryItemsQueries.getMemoryItemById(evidence.memoryId).executeAsOneOrNull()
+                }
+                require(linkedRows.size == linked.size && linkedRows.all {
+                    it.ownerType == "operator" && it.ownerId == ownerId &&
+                        it.sessionId == targetSessionId && it.sourceKind == "MANUAL_MEMORY" &&
+                        it.sourceActor == "memory_bundle" && it.privacy == "private" &&
+                        it.sourceRefId.startsWith("bundle:$bundleKey:") &&
+                        it.status == "active" && it.expiresAt > now
+                }) { "该印象已有的证据与所选私聊不一致，已停止导入" }
+            }
+            val impressionId: Long
+            val inserted: Boolean
+            if (existing != null) {
+                impressionId = existing.id
+                inserted = false
+            } else {
+                queries.insertImpression(
+                    ownerType,
+                    ownerId,
+                    characterId,
+                    layer,
+                    subject,
+                    predicate,
+                    value,
+                    polarity,
+                    factKey,
+                    confidence.coerceIn(0.0, 1.0),
+                    tone,
+                    0L,
+                    firstSeenAt.coerceAtLeast(0),
+                    lastConfirmedAt.coerceAtLeast(0),
+                    now,
+                )
+                impressionId = queries.lastInsertedImpressionId().executeAsOne()
+                inserted = true
+            }
+            memoryIds.distinct().forEach { memoryId ->
+                db.impressionEvidenceQueries.linkIfAbsent(impressionId, memoryId, 1.0, now)
+            }
+            val linkedCount = db.impressionEvidenceQueries.countForImpression(impressionId).executeAsOne()
+            queries.setImportedEvidenceCountIfChanged(linkedCount, now, impressionId, linkedCount)
+            ImportedImpressionResult(impressionId, inserted)
+        }
+    }
 
     suspend fun upsert(draft: ImpressionDraft, now: Long): Long = withContext(Dispatchers.Default) {
         db.transactionWithResult {

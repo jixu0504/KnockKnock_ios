@@ -231,7 +231,10 @@ enum ChatRefreshAutomation {
             log("IMPORT \(tag) FAIL parse")
             return nil
         }
-        switch await bridge.importMarkdown(document: document, targetOperatorId: operatorId) {
+        switch await bridge.importMarkdown(
+            document: document, targetOperatorId: operatorId,
+            targetSessionId: model.sessionIdForAutomation
+        ) {
         case .failure(let error):
             log("IMPORT \(tag) FAIL error=\(error.message)")
             return nil

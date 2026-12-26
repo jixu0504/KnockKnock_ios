@@ -227,6 +227,12 @@ AND content = ? AND sourceKind = ? AND sourceRefId = ? AND sessionId = ?
 AND privacy IS ? AND status = 'active' AND expiresAt > ?
 ORDER BY id DESC LIMIT 1;
 
+-- Resolve only an operator-owned memory created by a specific reviewed bundle item.
+findImportedBundleMemory:
+SELECT id FROM memory_items
+WHERE ownerType = 'operator' AND ownerId = ? AND sourceKind = 'MANUAL_MEMORY' AND sourceRefId = ?
+ORDER BY id DESC LIMIT 1;
+
 hasUsableMemoryVector:
 SELECT COUNT(*) > 0 FROM memory_items m JOIN vector_memories v ON v.id = m.vectorId
 WHERE m.id = ? AND m.status = 'active' AND v.embeddingSignature = ? AND v.expiresAt > ?;

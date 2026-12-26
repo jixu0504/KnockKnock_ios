@@ -421,6 +421,62 @@ class SettingsRepository(private val settings: ObservableSettings) {
     fun setMemoryInjectionAllowed(surface: String, source: String, enabled: Boolean) =
         putBoolean("memory_inject_${surface}_${source.lowercase()}", enabled)
 
+    /** Explicit, revocable authorization for ordinary stable preferences to cross
+     * private sessions of the same character. Zero means no cross-session grant. */
+    fun stablePreferenceAuthorizationVersion(operatorId: String): Long =
+        if (operatorId.isBlank()) 0L else getString("memory_stable_preference_grant_${operatorId.trim()}", "0").toLongOrNull() ?: 0L
+
+    fun grantStablePreferenceAuthorization(operatorId: String, requestedVersion: Long = 0L): Long {
+        if (operatorId.isBlank()) return 0L
+        val id = operatorId.trim()
+        val activeKey = "memory_stable_preference_grant_$id"
+        val generationKey = "memory_stable_preference_grant_generation_$id"
+        val current = stablePreferenceAuthorizationVersion(id)
+        val next = maxOf(getLong(generationKey, 0L) + 1L, current + 1L, requestedVersion)
+        putLong(generationKey, next)
+        putString(activeKey, next.toString())
+        return next
+    }
+
+    /** A raw SQLite snapshot carries no settings. Matching IDs in the new database
+     * do not prove that the user authorized sharing for those rows. Keep grant
+     * generation counters so a later grant cannot reuse an old request version. */
+    internal fun isolateRestoredDatabase() {
+        allSettingKeys().filter { key ->
+            key.startsWith("session_continuity_mode_") ||
+                key.startsWith("session_continuity_source_") ||
+                (key.startsWith("memory_stable_preference_grant_") &&
+                    !key.startsWith("memory_stable_preference_grant_generation_"))
+        }.forEach { remove(it) }
+    }
+
+    fun revokeStablePreferenceAuthorization(operatorId: String) {
+        if (operatorId.isNotBlank()) putString("memory_stable_preference_grant_${operatorId.trim()}", "0")
+    }
+
+    /** Persist the user-selected continuity semantics for a newly-created private chat.
+     * This is deliberately kept in settings rather than the chat schema so old backups and
+     * old chat rows remain readable. The value is advisory metadata consumed by prompt/memory
+     * assembly; it never grants access to another operator's data. */
+    fun setSessionContinuity(sessionId: String, mode: String, sourceSessionId: String? = null) {
+        if (sessionId.isBlank()) return
+        val id = sessionId.trim()
+        putString("session_continuity_mode_$id", mode.trim().lowercase())
+        putString("session_continuity_source_$id", sourceSessionId?.trim().orEmpty())
+    }
+
+    fun sessionContinuityMode(sessionId: String): String =
+        if (sessionId.isBlank()) "" else getString("session_continuity_mode_${sessionId.trim()}", "").orEmpty()
+
+    fun sessionContinuitySource(sessionId: String): String =
+        if (sessionId.isBlank()) "" else getString("session_continuity_source_${sessionId.trim()}", "").orEmpty()
+
+    fun clearSessionContinuity(sessionId: String) {
+        if (sessionId.isBlank()) return
+        putString("session_continuity_mode_${sessionId.trim()}", "")
+        putString("session_continuity_source_${sessionId.trim()}", "")
+    }
+
     private fun defaultMemoryInjection(surface: String, source: String): Boolean = when (surface) {
         "private_chat" -> when (source) {
             "PRIVATE_CHAT", "GROUP_CHAT", "MOMENT", "MOMENT_COMMENT", "DIARY", "MANUAL_MEMORY", "RELATIONSHIP" -> true
@@ -1386,6 +1442,9 @@ class SettingsRepository(private val settings: ObservableSettings) {
      * from the editor are marked custom and are never replaced during an app upgrade.
      */
     fun resolvePromptTemplate(type: String, mode: String, defaultTemplate: String, defaultVersion: Int): String {
+        if (type == "private" && mode == "director") {
+            enforceOptimizedPrivateDirectorTemplate(defaultTemplate, defaultVersion)
+        }
         val key = if (mode.isNotBlank()) "prompt_${type}_${mode}" else "prompt_$type"
         val saved = getString(key, "").orEmpty()
         if (getBoolean("${key}_custom", false)) return saved
@@ -1393,6 +1452,30 @@ class SettingsRepository(private val settings: ObservableSettings) {
         // A saved template without the custom marker is an old shipped default. Upgrade it so
         // protocol fixes reach users, while explicitly custom templates remain untouched.
         return if (getPromptTemplateVersion(type, mode) < defaultVersion) defaultTemplate else saved
+    }
+
+    /**
+     * One-time migration for the shipped private director template. The current product
+     * decision is to make the reviewed natural-dialogue template authoritative even when an
+     * older custom director template exists. Preserve the old value in settings before replacing
+     * it, so a future recovery tool can restore it without touching the database or Git.
+     */
+    private fun enforceOptimizedPrivateDirectorTemplate(defaultTemplate: String, defaultVersion: Int) {
+        val migrationKey = "prompt_private_director_optimized_migration"
+        if (getInt(migrationKey, 0) >= defaultVersion) return
+
+        val key = "prompt_private_director"
+        val saved = getString(key, "").orEmpty()
+        val wasCustom = getBoolean("${key}_custom", false)
+        if (wasCustom && saved.isNotBlank() && saved != defaultTemplate) {
+            putString("${key}_backup_v$defaultVersion", saved)
+            putBoolean("${key}_backup_v${defaultVersion}_custom", true)
+            putInt("${key}_backup_v${defaultVersion}_version", getPromptTemplateVersion("private", "director"))
+        }
+        putString(key, defaultTemplate)
+        putBoolean("${key}_custom", false)
+        putPromptTemplateVersion("private", "director", defaultVersion)
+        putInt(migrationKey, defaultVersion)
     }
 
     fun getPromptTemplateVersion(type: String, mode: String = ""): Int {

@@ -1,6 +1,7 @@
 package com.rhodes.privatechat.shared.domain.memory
 
 import com.rhodes.privatechat.shared.data.ChatRepository
+import com.rhodes.privatechat.shared.data.MemoryV2Repository.SourceClaim
 import com.rhodes.privatechat.shared.domain.chat.ConversationTimeline
 import com.rhodes.privatechat.shared.model.AiMessage
 import com.rhodes.privatechat.shared.model.ChatMessage
@@ -215,7 +216,7 @@ class MemoryV2Pipeline(
         }
         return try {
             if (l1.isNotEmpty()) {
-                val saved = saveMemoryItems(withMessageEvidence(l1, messages), sessionId to timelineEpoch)
+                val saved = saveMemoryItems(withMessageEvidence(l1, messages), sessionId to timelineEpoch, claim = SourceClaim(sourceId, claimToken))
                 MemoryDiagnostics.conversationStep(operationId, "私聊记忆提取", "本地保存", "成功", "模型有效=${l1.size}条，新增=${saved.size}条，重复=${l1.size - saved.size}条")
                 repository.saveMemoryBatch(MemoryBatch(
                     ownerType = "operator",
@@ -253,12 +254,13 @@ class MemoryV2Pipeline(
     suspend fun ingestGroupChat(groupId: String, groupName: String, messages: List<ChatMessage>, memberIds: List<String>): Boolean {
         if (!settings.memoryV2Enabled || !settings.groupMemoryGenerationEnabled) return false
         if (messages.isEmpty()) return true
+        val timelineEpoch = settings.getMemoryTimelineEpoch(groupId)
         val operationId = MemoryDiagnostics.beginOperation("群聊记忆提取", groupName, groupId)
         MemoryDiagnostics.conversationStep(operationId, "群聊记忆提取", "提取窗口", "进行中", "消息=${messages.size}，范围=${messages.first().id}-${messages.last().id}，阈值=${settings.groupMemoryExtractionThreshold}")
         val sourceText = messages.joinToString("\n") { formatGroupMessage(groupName, it) }
         // A group has many extraction windows.  Use the window identity rather than the group
         // identity so deleting one source in memory management cannot purge the whole group.
-        val sourceRefId = "$groupId:epoch${settings.getMemoryTimelineEpoch(groupId)}:${messages.first().id}-${messages.last().id}"
+        val sourceRefId = "$groupId:epoch$timelineEpoch:${messages.first().id}-${messages.last().id}"
         val source = MemorySourceItem(
             sourceKind = MemorySourceKind.GROUP_CHAT,
             ownerType = "group",
@@ -268,7 +270,14 @@ class MemoryV2Pipeline(
             timestamp = messages.lastOrNull()?.timestamp ?: nowMillis(),
             createdAt = nowMillis()
         )
-        val sourceId = repository.insertMemorySource(source)
+        val sourceId = ConversationTimeline.ifCurrent(settings, groupId, timelineEpoch) {
+            val stillPresent = messages.all { original ->
+                val current = repository.getMessageById(original.id)
+                original.sessionId == groupId && current?.sessionId == groupId &&
+                    current.content == original.content && current.isMe == original.isMe && current.mode == original.mode
+            }
+            if (stillPresent) repository.insertMemorySource(source) else null
+        } ?: return false
         if (repository.isMemorySourceFinished(sourceId)) {
             MemoryDiagnostics.conversationStep(operationId, "群聊记忆提取", "本轮总览", "成功", "重复窗口已处理")
             return true
@@ -290,7 +299,7 @@ class MemoryV2Pipeline(
             MemoryDiagnostics.conversationStep(operationId, "群聊记忆提取", "本轮总览", "失败", "${e::class.simpleName}；$retryMessage")
             return false
         }
-        if (settings.getMemoryTimelineEpoch(groupId) > source.createdAt) {
+        if (settings.getMemoryTimelineEpoch(groupId) != timelineEpoch) {
             repository.skipMemorySource(sourceId, claimToken, "群聊时间线已失效")
             leaseRenewal.cancel()
             MemoryDiagnostics.conversationStep(operationId, "群聊记忆提取", "本轮总览", "已跳过", "群聊时间线已变化，本批记忆不再保存")
@@ -298,7 +307,7 @@ class MemoryV2Pipeline(
         }
         return try {
             if (l1.isNotEmpty()) {
-                val savedGroupItems = saveMemoryItems(withMessageEvidence(l1, messages))
+                val savedGroupItems = saveMemoryItems(withMessageEvidence(l1, messages), groupId to timelineEpoch, claim = SourceClaim(sourceId, claimToken))
                 MemoryDiagnostics.conversationStep(operationId, "群聊记忆提取", "本地保存", "成功", "模型有效=${l1.size}条，新增=${savedGroupItems.size}条，重复=${l1.size - savedGroupItems.size}条")
                 repository.saveMemoryBatch(MemoryBatch(
                     ownerType = "group",
@@ -312,10 +321,16 @@ class MemoryV2Pipeline(
                     promptVersion = "memory_v2_group_l1_v2",
                     createdAt = nowMillis()
                 ))
-                copyGroupMemoriesToMembers(savedGroupItems, memberIds)
+                copyGroupMemoriesToMembers(savedGroupItems, memberIds, groupId to timelineEpoch, SourceClaim(sourceId, claimToken))
+            }
+            if (settings.getMemoryTimelineEpoch(groupId) != timelineEpoch) {
+                repository.skipMemorySource(sourceId, claimToken, "群聊时间线已变化")
+                leaseRenewal.cancel()
+                MemoryDiagnostics.conversationStep(operationId, "群聊记忆提取", "本轮总览", "已跳过", "群聊时间线已变化，本批记忆不再保存")
+                return false
             }
             repository.completeMemorySource(sourceId, claimToken)
-            if (settings.groupMemoryPromotionEnabled) {
+            if (settings.groupMemoryPromotionEnabled && settings.getMemoryTimelineEpoch(groupId) == timelineEpoch) {
                 runCatching {
                     maybePromoteOwnerMemory("group", groupId, MemorySourceKind.GROUP_CHAT, settings.memoryV2PromoteL1Threshold, settings.memoryV2PromoteL2Threshold)
                 }.onFailure { error ->
@@ -422,7 +437,7 @@ class MemoryV2Pipeline(
         if (repository.isMemorySourceFinished(sourceId)) return
         val token = repository.claimMemorySource(sourceId, now) ?: return
         try {
-            saveDiaryMemory(operatorId, operatorName, diaryId, content, now)
+            saveDiaryMemory(operatorId, operatorName, diaryId, content, now, SourceClaim(sourceId, token))
             repository.completeMemorySource(sourceId, token)
         } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
         catch (error: Exception) {
@@ -430,13 +445,13 @@ class MemoryV2Pipeline(
         }
     }
 
-    private suspend fun saveDiaryMemory(operatorId: String, operatorName: String, diaryId: String, content: String, now: Long) {
+    private suspend fun saveDiaryMemory(operatorId: String, operatorName: String, diaryId: String, content: String, now: Long, claim: SourceClaim) {
         saveMemoryItems(listOf(MemoryItem(
             ownerType = "operator", ownerId = operatorId, memoryLevel = MemoryLevel.L1,
             memoryType = "event", sourceKind = MemorySourceKind.DIARY, sourceRefId = diaryId,
             content = "$operatorName 的日记：${content.take(180)}", importance = 45, privacy = "private",
             sourceActor = operatorName, sourceTarget = operatorId, topicKey = parseRules.topicKey("event", content),
-            createdAt = now, updatedAt = now, expiresAt = now + 30L * 86_400_000L)))
+            createdAt = now, updatedAt = now, expiresAt = now + 30L * 86_400_000L)), claim = claim)
         if (settings.diaryMemoryPromotionEnabled) {
             maybePromoteOwnerMemory("operator", operatorId, MemorySourceKind.DIARY,
                 settings.memoryV2PromoteL1Threshold, settings.memoryV2PromoteL2Threshold)
@@ -616,7 +631,6 @@ class MemoryV2Pipeline(
         if (!settings.memoryV2Enabled || query.isBlank()) return emptyList()
         val now = nowMillis()
         val hits = repository.memoryV2.searchLexical("operator", operatorId, query, limit = 120, now = now)
-        if (hits.isEmpty()) return emptyList()
         val allowed = listOf(
             MemorySourceKind.PRIVATE_CHAT,
             MemorySourceKind.GROUP_CHAT,
@@ -775,7 +789,9 @@ class MemoryV2Pipeline(
         if (sessionId.isNullOrBlank()) return ""
         val items = repository.getActiveMemoryItemsByLevel("operator", operatorId, MemoryLevel.L3, nowMillis())
             .filter { it.sourceKind == MemorySourceKind.PRIVATE_CHAT && it.sessionId == sessionId }
-        val verified = repository.memoryV2.verifiedPrivateRecallIds(items, operatorId, sessionId, parseRules::evidenceIdsFrom)
+        val verified = repository.memoryV2.verifiedPrivateRecallIds(
+            items, operatorId, sessionId, evidenceIdsFrom = parseRules::evidenceIdsFrom,
+        )
         return recallEngine.buildStableImpressionText(items.filter { it.id in verified }.take(limit))
     }
 
@@ -787,30 +803,55 @@ class MemoryV2Pipeline(
         allowPrivateVisualRecall: Boolean = settings.privateRecallPrivateChatMemory,
         sessionId: String? = null,
     ): String {
-        // Never broaden unscoped recall. Solo experiences inherit diary permission only in a verified private session.
+        if (sessionId.isNullOrBlank() || query.isBlank() || !settings.memoryV2Enabled) return ""
+        val epoch = settings.getMemoryTimelineEpoch(sessionId)
+        val grant = settings.stablePreferenceAuthorizationVersion(operatorId)
+        val scope = RecallScope(operatorId, sessionId, grant)
+        val inherit = settings.sessionContinuityMode(sessionId) == "inherit_long_term"
         val solo = MemorySourceKind.SELF_ACTIVITY.name
-        val scopedSources = if (!sessionId.isNullOrBlank() && MemorySourceKind.DIARY.name in allowedSources &&
+        val scopedSources = if (MemorySourceKind.DIARY.name in allowedSources &&
             settings.isMemoryInjectionAllowed("private_chat", solo)) allowedSources + solo else allowedSources - solo
-        val filter: (suspend (List<Long>) -> Set<Long>)? = sessionId?.let { scopedSession ->
-            { ids ->
-                val items = repository.memoryV2.getActiveMemoryItemsByIds(ids, nowMillis())
-                val ownPrivate = items.any { it.sourceKind == MemorySourceKind.SELF_ACTIVITY } &&
-                    repository.getSession(scopedSession)?.let {
-                        it.operatorId == operatorId && it.members.isBlank() && !it.id.startsWith("group") && !it.id.startsWith("tmpgroup")
-                    } == true
-                val scoped = items.filter { item ->
-                    item.ownerType == "operator" && item.ownerId == operatorId && item.sourceKind.name in scopedSources &&
-                        if (item.sourceKind == MemorySourceKind.SELF_ACTIVITY) ownPrivate && item.sessionId.isBlank() &&
-                            item.privacy == "private" && settings.isMemoryInjectionAllowed("private_chat","SELF_ACTIVITY")
-                        else item.sessionId == scopedSession
-                }
-                val derived = scoped.filter { it.sourceKind == MemorySourceKind.PRIVATE_CHAT && it.memoryLevel != MemoryLevel.L1 }
-                val verified = repository.memoryV2.verifiedPrivateRecallIds(derived, operatorId, scopedSession, parseRules::evidenceIdsFrom)
-                val derivedIds = derived.mapTo(mutableSetOf()) { it.id }
-                scoped.mapTo(mutableSetOf()) { it.id }.apply { removeAll(derivedIds - verified) }
-            }
+        if (scopedSources.isEmpty()) return ""
+        suspend fun ownsPrivateChat(id: String): Boolean {
+            val chat = repository.getSession(id) ?: return false
+            return chat.operatorId == operatorId && MemoryBundleImportScope.privateSessionId(chat.id, chat.members) == id
         }
-        return recallEngine.buildPrivateChatMemoryContext(operatorId, query, scopedSources, allowPrivateVisualRecall, filter)
+        if (!ownsPrivateChat(sessionId)) return ""
+        val result = recallEngine.buildPrivateChatMemoryContext(operatorId, query, scopedSources, allowPrivateVisualRecall) { ids ->
+            val items = repository.memoryV2.getActiveMemoryItemsByIds(ids, nowMillis())
+            val origins = mutableMapOf<String, Boolean>()
+            val scoped = items.filter { item ->
+                if (item.ownerType != "operator" || item.ownerId != operatorId || item.sourceKind.name !in scopedSources ||
+                    !settings.isMemoryInjectionAllowed("private_chat", item.sourceKind.name) ||
+                    MemoryPrivacyPolicy.isSensitive(item.content)) return@filter false
+                if (item.sourceKind == MemorySourceKind.SELF_ACTIVITY)
+                    return@filter item.sessionId.isBlank() && item.privacy == "private"
+                if (item.sessionId == sessionId) return@filter true
+                if (item.sourceKind != MemorySourceKind.PRIVATE_CHAT || item.sessionId.isBlank() ||
+                    (!inherit && grant <= 0L)) return@filter false
+                val carry = item.crossSessionEvidence() ?: return@filter false
+                val permitted = when (carry) {
+                    CarryEvidence.COMPLETED -> inherit
+                    CarryEvidence.PREFERENCE -> scope.allows(item, stablePreferenceConfirmed = true,
+                        currentGrantVersion = settings.stablePreferenceAuthorizationVersion(operatorId), implicitUse = true)
+                }
+                permitted && origins.getOrPut(item.sessionId) { ownsPrivateChat(item.sessionId) } &&
+                    MemorySourceTimelinePolicy.isCurrent(item.sourceKind, item.sourceRefId, item.createdAt,
+                        settings.getMemoryTimelineEpoch(item.sessionId))
+            }
+            val derived = scoped.filter { it.sourceKind == MemorySourceKind.PRIVATE_CHAT && it.memoryLevel != MemoryLevel.L1 }
+            val verified = repository.memoryV2.verifiedPrivateRecallIds(
+                derived, operatorId, sessionId, useItemSessionAsEvidenceScope = true,
+                evidenceIdsFrom = parseRules::evidenceIdsFrom,
+            )
+            scoped.mapTo(mutableSetOf()) { it.id }.apply { removeAll(derived.map { it.id } - verified) }
+        }
+        // Revocation or clearing while retrieval was suspended invalidates this snapshot.
+        return result.takeIf {
+            settings.memoryV2Enabled && settings.getMemoryTimelineEpoch(sessionId) == epoch &&
+                settings.stablePreferenceAuthorizationVersion(operatorId) == grant &&
+                (!inherit || settings.sessionContinuityMode(sessionId) == "inherit_long_term")
+        }.orEmpty()
     }
 
     fun privateChatAllowedSources(): Set<String> = recallEngine.privateChatAllowedSources()
@@ -881,8 +922,10 @@ class MemoryV2Pipeline(
         val first = range.getOrNull(0)?.toLongOrNull() ?: return items
         val last = range.getOrNull(1)?.toLongOrNull() ?: return items
         val sessionId = sourceRefId.substringBefore(":epoch")
-        val messages = repository.getMessagesAfterCursor(sessionId, first - 1, 0L, (last - first + 1).coerceAtMost(10000L))
-            .filter { it.id <= last }
+        if (first <= 0L || last < first) return items
+        val messages = repository.messages.getMemoryWindow(
+            sessionId, first - 1, settings.getSessionRestartAt(sessionId), 10000L, throughId = last,
+        )
         return if (messages.isEmpty()) items else withMessageEvidence(items, messages)
     }
 
@@ -998,14 +1041,15 @@ class MemoryV2Pipeline(
                 MemorySourceKind.GROUP_CHAT -> source.ownerId
                 else -> ""
             }
-            val sourceEpoch = if (source.sourceKind == MemorySourceKind.PRIVATE_CHAT)
-                source.sourceRefId.substringAfter(":epoch", "").substringBefore(':').toLongOrNull() else null
-            if (timelineId.isNotBlank() && (settings.getMemoryTimelineEpoch(timelineId) > source.createdAt ||
-                    (sourceEpoch != null && settings.getMemoryTimelineEpoch(timelineId) != sourceEpoch))) {
+            // Validate and commit against the same snapshot even if a clear races the retry.
+            val timelineEpoch = if (timelineId.isBlank()) 0L else settings.getMemoryTimelineEpoch(timelineId)
+            if (timelineId.isNotBlank() && !MemorySourceTimelinePolicy.isCurrent(
+                    source.sourceKind, source.sourceRefId, source.createdAt,
+                    timelineEpoch,
+                )) {
                 repository.skipMemorySource(source.id, token, "来源时间线已失效")
                 return@coroutineScope
             }
-            val timelineEpoch = settings.getMemoryTimelineEpoch(timelineId)
             var retryScheduled = false
             val completed = runCatching {
                 when (source.sourceKind) {
@@ -1014,18 +1058,21 @@ class MemoryV2Pipeline(
                         val sessionId = source.sourceRefId.substringBefore(":epoch")
                         val l1 = extractL1(source.sourceKind, source.contentText, source.ownerType, source.ownerId, source.sourceRefId, sessionId, operator.name)
                         if (settings.getMemoryTimelineEpoch(sessionId) != timelineEpoch) return@runCatching false
-                        if (l1.isNotEmpty()) saveMemoryItems(withSourceEvidence(l1, source.sourceRefId), sessionId to timelineEpoch)
+                        if (l1.isNotEmpty()) saveMemoryItems(withSourceEvidence(l1, source.sourceRefId), sessionId to timelineEpoch, claim = SourceClaim(source.id, token))
                         if (settings.privateMemoryPromotionEnabled) maybePromotePrivateMemory(source.ownerId, sessionId, settings.memoryV2PromoteL1Threshold, settings.memoryV2PromoteL2Threshold)
                         true
                     }
                     MemorySourceKind.GROUP_CHAT -> {
                         val group = repository.getSession(source.ownerId) ?: return@runCatching false
                         val l1 = extractGroupL1(source.ownerId, group.operatorName, source.contentText, source.sourceRefId)
-                        if (settings.getMemoryTimelineEpoch(source.ownerId) > source.createdAt) return@runCatching false
+                        if (settings.getMemoryTimelineEpoch(source.ownerId) != timelineEpoch) return@runCatching false
                         if (l1.isNotEmpty()) {
-                            val saved = saveMemoryItems(withSourceEvidence(l1, source.sourceRefId))
+                            val saved = saveMemoryItems(
+                                withSourceEvidence(l1, source.sourceRefId),
+                                source.ownerId to timelineEpoch, claim = SourceClaim(source.id, token),
+                            )
                             val memberIds = group.members.split(',').map { it.trim() }.filter { it.isNotBlank() }
-                            copyGroupMemoriesToMembers(saved, memberIds)
+                            copyGroupMemoriesToMembers(saved, memberIds, source.ownerId to timelineEpoch, SourceClaim(source.id, token))
                         }
                         if (settings.groupMemoryPromotionEnabled) maybePromoteOwnerMemory("group", source.ownerId, source.sourceKind, settings.memoryV2PromoteL1Threshold, settings.memoryV2PromoteL2Threshold)
                         true
@@ -1035,7 +1082,7 @@ class MemoryV2Pipeline(
                         val diary = source.sourceRefId.removePrefix("diary_").toLongOrNull()?.let { repository.diaries.getDiaryById(it) }
                             ?: return@runCatching false
                         if (diary.operatorId != source.ownerId) return@runCatching false
-                        saveDiaryMemory(op.id, op.name, source.sourceRefId, source.contentText, source.createdAt)
+                        saveDiaryMemory(op.id, op.name, source.sourceRefId, source.contentText, source.createdAt, SourceClaim(source.id, token))
                         true
                     }
                     else -> false
@@ -1061,7 +1108,7 @@ class MemoryV2Pipeline(
         return succeeded
     }
 
-    private suspend fun copyGroupMemoriesToMembers(items: List<MemoryItem>, memberIds: List<String>) {
+    private suspend fun copyGroupMemoriesToMembers(items: List<MemoryItem>, memberIds: List<String>, timeline: Pair<String, Long>, claim: SourceClaim) {
         if (!settings.groupMemoryCopyToMembersEnabled) return
         val longTermShared = items.filter {
             it.importance >= 70 && it.memoryType in setOf(
@@ -1076,7 +1123,7 @@ class MemoryV2Pipeline(
                     sourceTarget = memberId, vectorId = "",
                     createdAt = nowMillis(), updatedAt = nowMillis(),
                 )
-            })
+            }, timeline, claim = claim)
         }
     }
 
@@ -1087,19 +1134,23 @@ class MemoryV2Pipeline(
         }
     }
 
-    private suspend fun saveMemoryItems(items: List<MemoryItem>, timeline: Pair<String, Long>? = null, indexVectors: Boolean = true): List<MemoryItem> {
+    private suspend fun saveMemoryItems(items: List<MemoryItem>, timeline: Pair<String, Long>? = null, indexVectors: Boolean = true, claim: SourceClaim? = null): List<MemoryItem> {
         if (timeline != null) {
             val saved = ConversationTimeline.ifCurrent(settings, timeline.first, timeline.second) {
-                saveMemoryItems(items, indexVectors = false)
+                saveMemoryItems(items, indexVectors = false, claim = claim)
             }.orEmpty()
             // Embedding may use a remote provider. Only the final local commit holds the timeline lock.
-            saved.forEach { saveMemoryItemToVector(it.id, it, timeline) }
+            saved.forEach {
+                if (claim == null || repository.memoryV2.isSourceClaimCurrent(claim, it)) {
+                    saveMemoryItemToVector(it.id, it, timeline)
+                }
+            }
             return saved
         }
         val saved = mutableListOf<MemoryItem>()
         items.forEach { item ->
             val id = try {
-                repository.insertMemoryItemIfAbsent(item, nowMillis()) ?: return@forEach
+                repository.memoryV2.insertMemoryItemIfAbsent(item, nowMillis(), claim) ?: return@forEach
             } catch (e: Exception) {
                 MemoryDiagnostics.log("Memory/SaveError", "记忆保存失败：${e::class.simpleName}，原因=${e.message?.take(160) ?: "未知原因"}")
                 throw e

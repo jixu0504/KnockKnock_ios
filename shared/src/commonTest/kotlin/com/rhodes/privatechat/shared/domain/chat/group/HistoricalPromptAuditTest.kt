@@ -60,7 +60,7 @@ class HistoricalPromptAuditTest {
         assertEquals(164, addition.length)
         // 0.7.1 intentionally changes the group output protocol to remove fixed narration/dialogue
         // ordering. Keep the audit against the new approved baseline after removing the language rule.
-        for ((mode, hash) in listOf("online" to 1182939731619227698L, "director" to 6778275220135295829L)) {
+        for ((mode, hash) in listOf("online" to 1182939731619227698L, "director" to -3195170167653222490L)) {
             val actual = snapshot(mode)
             assertEquals(2, actual.split(addition).size)
             assertEquals(hash, fnv1a(actual.replaceFirst(addition, "")), mode)
